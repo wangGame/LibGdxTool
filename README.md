@@ -167,8 +167,8 @@ implementation 'com.github.wangGame.LibGdxTool:desktop:pre-release1.0.0'
 
 ## Desktop 案例文档
 
-- [Desktop 案例完整文档](DESKTOP_CASES_DOC.md)
-- [Desktop 案例运行说明](DESKTOP_CASES_RUNBOOK.md)
+- [Desktop 案例完整文档](doc/DESKTOP_CASES_DOC.md)
+- [Desktop 案例运行说明](doc/DESKTOP_CASES_RUNBOOK.md)
 
 ## spine插入任意类型的显示
 

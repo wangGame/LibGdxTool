@@ -11,7 +11,7 @@
 ### 1.1 通用启动入口
 大多数案例都继承自：
 
-- `desktop/src/com/libGdx/test/base/LibGdxTestMain.java`
+- `../desktop/src/com/libGdx/test/base/LibGdxTestMain.java`
 
 标准写法一般是：
 
@@ -65,7 +65,7 @@ public class XxxApp extends LibGdxTestMain {
 - **适合看什么**：窗口创建、Stage 生命周期、基础 UI 接入
 
 ### 2.2 `action`
-- **启动方式**：运行 `desktop/src/com/libGdx/test/action/NumActionTest.java`
+- **启动方式**：运行 `../desktop/src/com/libGdx/test/action/NumActionTest.java`
 - **依赖**：Scene2D Action
 - **注意**：重点看自定义 Action 的 `act()` / `getValue()` 更新逻辑
 - **适合看什么**：数值动画、缓动、进度变化
@@ -742,5 +742,5 @@ public class XxxApp extends LibGdxTestMain {
 如果你愿意，我下一步可以继续帮你做两件事中的任意一个：
 
 1. **把这份运行说明再压缩成更适合 GitHub README 阅读的简版**
-2. **把这份运行说明真正合并进仓库的 `README.md` / 主文档索引结构里**
+2. **把这份运行说明真正合并进仓库的 `../README.md` / 主文档索引结构里**
 
