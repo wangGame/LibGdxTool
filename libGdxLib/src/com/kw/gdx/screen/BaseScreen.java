@@ -159,7 +159,6 @@ public class BaseScreen implements Screen {
         initAnnotation();
         initData();
         initView();
-        adpterAll();
         inited = true;
     }
 
