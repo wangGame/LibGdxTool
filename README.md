@@ -11,6 +11,12 @@
 - Maven 地址: `https://maven.pkg.github.com/wangGame/LibGdxTool`
 - 最新 Release: [![Release](https://img.shields.io/github/v/release/wangGame/LibGdxTool?display_name=tag)](https://github.com/wangGame/LibGdxTool/releases)
 
+## 目前推荐使用的方式
+
+BaseGame+BaseScreen的方式，目前存在的问题是适配问题。
+
+对于折叠屏的适配，目前认为最优解。
+
 ## 使用本地gradle
 
 ```xml

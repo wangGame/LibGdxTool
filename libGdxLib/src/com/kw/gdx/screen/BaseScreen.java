@@ -16,6 +16,7 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.kw.gdx.BaseGame;
+import com.kw.gdx.adapter.ViewAdapterAll;
 import com.kw.gdx.constant.Configuration;
 import com.kw.gdx.constant.Constant;
 import com.kw.gdx.resource.annotation.AnnotationInfo;
@@ -55,9 +56,11 @@ public class BaseScreen implements Screen {
     protected boolean activeScreen;
     protected Vector2 screenSize;
     protected Array<ScreenLife> screenLifes;
+    private boolean inited;
 
     public BaseScreen(BaseGame game){
         activeScreen = true;
+        this.inited = false;
         this.screenLifes = new Array<>();
         this.game = game;
         this.screenSize = new Vector2(Constant.GAMEWIDTH,Constant.GAMEHIGHT);
@@ -116,6 +119,9 @@ public class BaseScreen implements Screen {
         Constant.offsetTop = offsetTop;
         Constant.offsetLeft = offsetLeft;
         Constant.offsetRight = offsetRight;
+
+        ViewAdapterAll.setOffsetX(offsetLeft);
+        ViewAdapterAll.setOffsetY(offsetTop);
     }
 
     protected void r() {
@@ -153,6 +159,7 @@ public class BaseScreen implements Screen {
         initAnnotation();
         initData();
         initView();
+        inited = true;
     }
 
     protected void initData() {
@@ -223,7 +230,17 @@ public class BaseScreen implements Screen {
             if (dialogManager != null) {
                 dialogManager.resize(width, height);
             }
+            if (inited) {
+                adpterAll();
+            }
         }
+    }
+
+    /**
+     * 一定要注意，次方法可能调用多次，不要加入add方法。
+     */
+    protected void adpterAll(){
+
     }
 
     @Override

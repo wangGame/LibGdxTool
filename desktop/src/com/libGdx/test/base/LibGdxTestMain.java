@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.viewport.ExtendViewport;
 import com.kw.gdx.BaseGame;
@@ -49,7 +50,12 @@ public class LibGdxTestMain extends BaseGame {
         public void show() {
             super.show();
             useShow(stage);
+            useShow(rootView);
         }
+    }
+
+    public void useShow(Group group){
+
     }
 
     public void useShow(Stage stage) {
