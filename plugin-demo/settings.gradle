@@ -1,0 +1,5 @@
+pluginManagement {
+    // 允许只运行这个案例，无需配置主项目的 Android/iOS 模块。
+    includeBuild('../gradle-plugin-demo')
+}
+rootProject.name = 'plugin-demo'

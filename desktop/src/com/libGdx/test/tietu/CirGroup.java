@@ -13,7 +13,7 @@ public class CirGroup extends Group {
     private int blendDstFunc = GL20.GL_ONE_MINUS_SRC_ALPHA;
     private int blendSrcFuncAlpha = GL20.GL_SRC_ALPHA;
     private int blendDstFuncAlpha = GL20.GL_ONE_MINUS_SRC_ALPHA;
-
+    private Color tempColor = Color.valueOf("FF000000");
     protected ShapeRenderer sr;
     public CirGroup(){
         setPosition(200,200);
@@ -34,7 +34,7 @@ public class CirGroup extends Group {
         Gdx.gl.glStencilFunc(GL20.GL_ALWAYS, 1, 0xFF);
         sr.setProjectionMatrix(batch.getProjectionMatrix());
         sr.setTransformMatrix(batch.getTransformMatrix());
-        sr.setColor(Color.valueOf("FF000000"));
+        sr.setColor(tempColor);
         sr.begin(ShapeRenderer.ShapeType.Filled);
         drawCir();
         Gdx.gl.glEnable(GL20.GL_BLEND);

@@ -1,0 +1,25 @@
+plugins {
+    id 'java-gradle-plugin'
+}
+
+group = 'com.github.wanggame.learning'
+version = '1.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+gradlePlugin {
+    plugins {
+        greeting {
+            // 使用方通过这个 ID 应用插件，不需要手写 META-INF 描述文件。
+            id = 'com.github.wanggame.learning'
+            implementationClass = 'com.github.wanggame.learning.LearningPlugin'
+        }
+    }
+}

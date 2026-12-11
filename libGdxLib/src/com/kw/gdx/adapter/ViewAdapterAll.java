@@ -6,6 +6,8 @@ import com.badlogic.gdx.utils.Align;
 /**
  * 推荐一种适配方式  通过此类来管理，在使用此类的适配的时候，他会将actor的参数进行缓存。
  *
+ * 不过这种
+ *
  */
 public class ViewAdapterAll {
     private static float offsetX;

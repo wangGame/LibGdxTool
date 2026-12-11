@@ -1,0 +1,14 @@
+plugins {
+    id 'com.github.wanggame.learning'
+}
+
+// 插件提供的 DSL，对应 LearningExtension 中的两个 Property。
+learning {
+    recipient = providers.gradleProperty('greetingRecipient').orElse('LibGdxTool learner')
+    message = 'Hello from my first Gradle plugin'
+}
+
+// 可以针对某个任务覆盖扩展默认值，例如：
+// tasks.named('learningGreeting') {
+//     message = 'Welcome'
+// }
