@@ -83,6 +83,7 @@ public class LibGdxTestMain extends BaseGame {
 
     @Override
     protected void initViewport() {
-        stageViewport = new ExtendViewport(Constant.WIDTH,Constant.HIGHT);
+        super.initViewport();
+//        stageViewport = new ExtendViewport(Constant.WIDTH,Constant.HIGHT);
     }
 }
