@@ -19,6 +19,13 @@ public final class FrameHooks {
     private static boolean dirty, present = true;
     private static int width, height;
     private static SceneModel scene;
+    private static ActorDrag drag;
+
+    private static void pointerChanged() {
+        dirty = true;
+        refreshAt = 0;
+        Gdx.graphics.requestRendering();
+    }
     private static Thread renderer;
     private static boolean highlight = true, anchor = true;
     private static GameOverlay overlay;
@@ -30,6 +37,7 @@ public final class FrameHooks {
         if (Gdx.app == null) return;
         Gdx.app.postRunnable(() -> {
             if (scene == null || !InspectorAgent.enabled) return;
+            if (drag != null) drag.finish();
             edits.apply(scene, patch, undo);
             dirty = true;
             refreshAt = 0;
@@ -44,6 +52,10 @@ public final class FrameHooks {
         }
         Gdx.app.postRunnable(() -> {
             if (scene == null) return;
+            if (drag != null && (command > 0 || command == Snapshot.DRAG_OFF)) drag.finish();
+            if (command == Snapshot.DRAG_ON && drag == null)
+                drag = new ActorDrag(scene, edits, FrameHooks::pointerChanged);
+            if (command == Snapshot.DRAG_OFF) drag = null;
             clock.command(command);
             if (command > 0 || command <= Snapshot.HIDE_OUTLINE && command >= Snapshot.SHOW_ANCHOR) dirty = true;
             if (command == Snapshot.CLEAR_TRACE) TraceLog.clear();
@@ -63,7 +75,9 @@ public final class FrameHooks {
     public static boolean swap() { return !InspectorAgent.enabled || present; }
 
     public static InputProcessor input(InputProcessor current) {
-        return InspectorAgent.enabled && clock.paused ? null : current;
+        if (!InspectorAgent.enabled) return current;
+        if (drag != null) return drag;
+        return clock.paused ? null : current;
     }
 
     public static void render(ApplicationListener game) {
@@ -103,7 +117,10 @@ public final class FrameHooks {
     }
 
     public static void stage(Stage stage) {
-        if (renderer == Thread.currentThread()) scene.stageDrawn(stage);
+        if (renderer == Thread.currentThread()) {
+            scene.stageDrawn(stage);
+            if (drag != null) drag.beforeDraw(stage);
+        }
     }
 
     private static void end() {
@@ -119,6 +136,8 @@ public final class FrameHooks {
                 snapshot.window = window;
                 snapshot.width = Gdx.graphics.getWidth();
                 snapshot.height = Gdx.graphics.getHeight();
+                if (drag != null) drag.checkTarget();
+                snapshot.dragging = drag != null && drag.active();
                 clock.describe(snapshot);
                 edits.describe(snapshot);
                 InspectorAgent.publish(snapshot);
@@ -139,6 +158,7 @@ public final class FrameHooks {
 
     public static void dispose() {
         renderer = null;
+        drag = null;
         scene = null;
         if (overlay != null) overlay.dispose();
         overlay = null;

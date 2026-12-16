@@ -15,7 +15,8 @@ final class ActorEditor extends JPanel {
     private final EnumMap<Field, JComponent> controls = new EnumMap<>(Field.class);
     private final JLabel message = label("", SMALL, GOLD);
     private final JButton apply = new JButton("应用修改");
-    private Snapshot initial;
+    private final EnumMap<Field, String> baseline = new EnumMap<>(Field.class);
+    private int actorId, moveSerial;
 
     ActorEditor(Commands command, Runnable close) {
         super(new BorderLayout(0, 12));
@@ -73,11 +74,11 @@ final class ActorEditor extends JPanel {
         cancel.addActionListener(e -> close.run());
         apply.addActionListener(e -> {
             try {
-                Edit edit = new Edit(initial.selected);
+                Edit edit = new Edit(actorId);
                 for (Field f : Field.values()) {
                     JComponent c = controls.get(f);
                     String v = c instanceof JButton ? ((JButton)c).getText() : ((JTextField)c).getText().trim();
-                    if (!v.equals(f.value(initial))) edit.changes.put(f, v);
+                    if (!v.equals(baseline.get(f))) edit.changes.put(f, v);
                 }
                 edit.validate();
                 command.send(Snapshot.EDIT, edit);
@@ -92,9 +93,25 @@ final class ActorEditor extends JPanel {
         add(bottom, BorderLayout.SOUTH);
     }
 
+    private boolean following;
+
+    void followPosition(Snapshot snapshot) {
+        if (actorId != snapshot.selected || (!snapshot.dragging && !following && moveSerial == snapshot.moveSerial)) return;
+        moveSerial = snapshot.moveSerial;
+        following = snapshot.dragging;
+        // Preserve other draft fields while updating the position and its comparison baseline.
+        for (Field f : new Field[]{Field.X, Field.Y}) {
+            baseline.put(f, f.value(snapshot));
+            ((JTextField)controls.get(f)).setText(baseline.get(f));
+        }
+    }
+
     void begin(Snapshot snapshot) {
-        initial = snapshot;
+        following = false;
+        actorId = snapshot.selected;
+        moveSerial = snapshot.moveSerial;
         for (Field f : Field.values()) {
+            baseline.put(f, f.value(snapshot));
             JComponent c = controls.get(f);
             if (c instanceof JButton) ((JButton)c).setText(f.value(snapshot));
             else ((JTextField)c).setText(f.value(snapshot));

@@ -129,7 +129,8 @@ final class DetailsPanel extends JPanel implements Scrollable {
         latest = data;
         if (selected != data.selected) editing(false);
         undo.setEnabled(data.undoActor == data.selected && data.selected > 0);
-        feedback.setText(data.editActor == data.selected ? data.feedback : "");
+        if (editor.isVisible()) editor.followPosition(data);
+        feedback.setText(data.dragging ? "拖动中" : data.editActor == data.selected ? data.feedback : "");
         feedback.setToolTipText(feedback.getText());
         selected = data.selected;
         details.setVisible(selected != 0);

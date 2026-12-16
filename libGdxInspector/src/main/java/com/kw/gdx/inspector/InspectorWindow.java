@@ -20,6 +20,7 @@ final class InspectorWindow extends JFrame {
     private final Canvas canvas = new Canvas();
     private final JLabel hint = label("", SMALL, MINT), dimensions = label("", NUMBER, MUTED);
     private final JLabel separate = label("游戏正在独立窗口运行", BODY, MUTED);
+    private final JToggleButton drag = new JToggleButton("拖动");
     private final JToggleButton outline = new JToggleButton("轮廓", true);
     private final JToggleButton anchor = new JToggleButton("锚点", true);
     private final JButton dock = new JButton();
@@ -72,11 +73,16 @@ final class InspectorWindow extends JFrame {
         right.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, LINE));
         add(right, BorderLayout.EAST);
         add(center((double) Math.max(1, first.width) / Math.max(1, first.height)), BorderLayout.CENTER);
-        timer = new Timer(65, e -> {
+        timer = new Timer(32, e -> {
             Snapshot data = latest.getAndSet(null);
             if (data != null) refresh(data);
         });
         outline.addActionListener(e -> command.accept(outline.isSelected() ? Snapshot.SHOW_OUTLINE : Snapshot.HIDE_OUTLINE));
+        drag.addActionListener(e -> {
+            if (drag.isSelected()) right.showProperties();
+            command.accept(drag.isSelected() ? Snapshot.DRAG_ON : Snapshot.DRAG_OFF);
+            updateHint();
+        });
         anchor.addActionListener(e -> command.accept(anchor.isSelected() ? Snapshot.SHOW_ANCHOR : Snapshot.HIDE_ANCHOR));
         dock.addActionListener(e -> setEmbedded(!embedded));
         canvas.addComponentListener(new ComponentAdapter() {
@@ -124,7 +130,12 @@ final class InspectorWindow extends JFrame {
         dock.setText(embedded ? "分离窗口" : "嵌入窗口");
         canvas.setVisible(embedded);
         separate.setVisible(!embedded);
-        hint.setText(embedded ? "已嵌入" : "独立窗口");
+        updateHint();
+    }
+
+    private void updateHint() {
+        hint.setForeground(drag.isSelected() ? GOLD : MINT);
+        hint.setText(drag.isSelected() ? "左键拖动 Actor" : embedded ? "已嵌入" : "独立窗口");
     }
 
     private JPanel toolbar() {
@@ -145,6 +156,8 @@ final class InspectorWindow extends JFrame {
         bar.add(info);
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 0));
         tools.setOpaque(false);
+        style(drag, null, GOLD);
+        drag.setToolTipText("左键拖动画面中的控件。先在树中选择可移动整个容器。关闭后恢复游戏输入。");
         style(outline, Glyph.OUTLINE, MINT);
         style(anchor, Glyph.TARGET, GOLD);
         style(dock, Glyph.WINDOW, BLUE);
@@ -159,6 +172,7 @@ final class InspectorWindow extends JFrame {
         tools.add(step);
         tools.add(speed);
         tools.add(Box.createHorizontalStrut(3));
+        tools.add(drag);
         tools.add(outline);
         tools.add(anchor);
         tools.add(dock);

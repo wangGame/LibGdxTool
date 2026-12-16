@@ -12,7 +12,7 @@ import static com.kw.gdx.inspector.protocol.Edit.Field.*;
 final class ActorEdits {
     private Edit undo;
     private Color undoColor;
-    private int target;
+    private int target, moveSerial;
     private String feedback = "";
 
     void apply(SceneModel scene, Edit edit, boolean revert) {
@@ -84,7 +84,18 @@ final class ActorEdits {
         }
     }
 
+    void moved(int actor, float x, float y) {
+        moveSerial++;
+        target = actor;
+        undo = new Edit(actor);
+        undo.changes.put(X, Float.toString(x));
+        undo.changes.put(Y, Float.toString(y));
+        undoColor = null;
+        feedback = "已移动";
+    }
+
     void describe(Snapshot s) {
+        s.moveSerial = moveSerial;
         s.undoActor = undo == null ? 0 : undo.actor;
         s.editActor = target;
         s.feedback = feedback;

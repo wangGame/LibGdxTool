@@ -26,6 +26,7 @@ final class TracePanel extends JPanel {
     private final JButton clear = new JButton("清空");
     private Snapshot latest;
     private int tab;
+    private JToggleButton properties;
 
     TracePanel(Commands command) {
         super(new BorderLayout());
@@ -38,6 +39,7 @@ final class TracePanel extends JPanel {
         for (int i = 0; i < titles.length; i++) {
             final int index = i;
             JToggleButton b = new JToggleButton(titles[i], i == 0);
+            if (index == 0) properties = b;
             style(b, null, MINT);
             b.setBorder(createEmptyBorder(7, 0, 7, 0));
             b.addActionListener(e -> showTab(index));
@@ -94,6 +96,11 @@ final class TracePanel extends JPanel {
         history.add(pane);
         body.add(history, "history");
         add(body);
+    }
+
+    void showProperties() {
+        properties.setSelected(true);
+        showTab(0);
     }
 
     private void showTab(int index) {

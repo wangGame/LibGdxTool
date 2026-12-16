@@ -2,6 +2,8 @@ package com.kw.gdx.inspector.agent;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.utils.viewport.Viewport;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -21,6 +23,7 @@ final class SceneModel {
     private int nextId = 1;
     private int selection;
     private Actor selected;
+    private boolean fromTree;
 
     void beginFrame() {
         stages.clear();
@@ -33,7 +36,43 @@ final class SceneModel {
 
     void select(int id) {
         selection = id;
+        fromTree = true;
     }
+
+    // Picking uses the actual viewports, including letterboxing and the game's camera.
+    Actor pick(int x, int y, Vector2 point) {
+        for (int i = stages.size() - 1; i >= 0; i--) {
+            Stage stage = stages.get(i);
+            Viewport view = stage.getViewport();
+            int bottomY = Gdx.graphics.getHeight() - 1 - y;
+            if (x < view.getScreenX() || x >= view.getScreenX() + view.getScreenWidth()
+                || bottomY < view.getScreenY() || bottomY >= view.getScreenY() + view.getScreenHeight()) continue;
+            stage.screenToStageCoordinates(point.set(x, y));
+            // A tree selection lets the user move a whole panel, even when a child covers it.
+            if (fromTree && selected != null && selected.hasParent() && selected.getStage() == stage
+                    && visible(selected)) {
+                Vector2 local = selected.stageToLocalCoordinates(new Vector2(point));
+                if (local.x >= 0 && local.x < selected.getWidth() && local.y >= 0 && local.y < selected.getHeight())
+                    return selected;
+            }
+            Actor hit = stage.hit(point.x, point.y, false);
+            if (hit == null || !hit.hasParent()) continue;
+            Integer id = ids.get(hit);
+            if (id == null) return null;
+            selected = hit;
+            selection = id;
+            fromTree = false;
+            return hit;
+        }
+        return null;
+    }
+
+    private static boolean visible(Actor actor) {
+        for (Actor p = actor; p != null; p = p.getParent()) if (!p.isVisible()) return false;
+        return true;
+    }
+
+    int selectedId() { return selection; }
 
     Actor selected() {
         return selected != null && stages.contains(selected.getStage()) ? selected : null;
@@ -65,7 +104,10 @@ final class SceneModel {
             visit(stage.getRoot(), 0, "Stage " + (i + 1) + "  /  root", false, live, s);
         }
         ids = live; // Release detached actors and roots from the previous screen.
-        if (selected == null && !stages.isEmpty()) selected = stages.get(0).getRoot();
+        if (selected == null) {
+            fromTree = false;
+            if (!stages.isEmpty()) selected = stages.get(0).getRoot();
+        }
         if (selected != null) {
             s.selected = selection = ids.get(selected);
             s.title = ActorInfo.name(selected);

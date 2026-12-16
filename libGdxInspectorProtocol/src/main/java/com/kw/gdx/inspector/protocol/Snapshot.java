@@ -8,7 +8,8 @@ import java.util.List;
 
 /** A render-thread sample. All coordinates are Scene2D units, with +Y pointing up. */
 public final class Snapshot {
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
+    public static final int DRAG_ON = -12, DRAG_OFF = -13;
     public static final int PAUSE = -7, RESUME = -8, STEP = -9, EDIT = -10, UNDO = -11, SPEED = -20;
     public static final float[] SPEEDS = {.1f, .25f, .5f, 1f, 1.5f, 2f, 4f};
     public static final int CLEAR_TRACE = -6;
@@ -48,7 +49,8 @@ public final class Snapshot {
     public final List<Row> rows = new ArrayList<>();
     public final Transform transform = new Transform();
     public long window, frame;
-    public boolean paused;
+    public boolean paused, dragging;
+    public int moveSerial;
     public int speed = 3, undoActor, editActor;
     public String feedback = "";
     public int width, height, selected, stageCount, fps, z;
@@ -61,6 +63,8 @@ public final class Snapshot {
         out.writeLong(window);
         out.writeLong(frame);
         out.writeBoolean(paused);
+        out.writeBoolean(dragging);
+        out.writeInt(moveSerial);
         out.writeInt(speed);
         out.writeInt(undoActor);
         out.writeInt(editActor);
@@ -117,6 +121,8 @@ public final class Snapshot {
         s.window = in.readLong();
         s.frame = in.readLong();
         s.paused = in.readBoolean();
+        s.dragging = in.readBoolean();
+        s.moveSerial = in.readInt();
         s.speed = in.readInt();
         s.undoActor = in.readInt();
         s.editActor = in.readInt();
