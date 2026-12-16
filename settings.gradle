@@ -1,11 +1,13 @@
 pluginManagement {
-    includeBuild('gradle-plugin-demo')
     plugins {
         id 'org.jetbrains.kotlin.jvm' version '1.8.22'
     }
 }
 include 'libGdxLib',
         'libGdx',
+        'libGdxInspector',
+        'libGdxInspectorAgent',
+        'libGdxInspectorProtocol',
         'desktop',
         'libGdxMultDown',
         'android' ,
@@ -26,4 +28,3 @@ include ':playreview'
 include ':html'
 include ':ios'
 include ':ios-moe'
-include ':plugin-demo'
