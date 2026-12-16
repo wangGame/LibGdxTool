@@ -1,0 +1,249 @@
+package com.kw.gdx.inspector;
+
+import com.kw.gdx.inspector.protocol.Snapshot;
+
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntConsumer;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+
+import static com.kw.gdx.inspector.Theme.*;
+import static javax.swing.BorderFactory.createEmptyBorder;
+
+final class InspectorWindow extends JFrame {
+    private final Canvas canvas = new Canvas();
+    private final JLabel hint = label("", SMALL, MINT), dimensions = label("", NUMBER, MUTED);
+    private final JLabel separate = label("游戏正在独立窗口运行", BODY, MUTED);
+    private final JToggleButton outline = new JToggleButton("轮廓", true);
+    private final JToggleButton anchor = new JToggleButton("锚点", true);
+    private final JButton dock = new JButton();
+    private GameWindow game;
+    private boolean embedded;
+    private final ActorTree tree;
+    private final JLabel screenName = label("", BODY, TEXT);
+    private final JLabel fps = label("", BODY, MINT), counts = label("", SMALL, DIM);
+    private final TracePanel right;
+    private final Timer timer;
+
+    InspectorWindow(Snapshot first, int pid, AtomicReference<Snapshot> latest, IntConsumer command) {
+        super("Scene2D Inspector  /  PID " + pid);
+        tree = new ActorTree(command);
+        BufferedImage icon = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = icon.createGraphics();
+        Glyph.LAYERS.paintIcon(this, g, 0, 0);
+        g.dispose();
+        setIconImage(icon);
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int width = Math.min(screen.width, Math.max(1180, Math.min(1620, first.width + 748)));
+        int height = Math.min(screen.height, Math.max(800, first.height + 160));
+        setMinimumSize(new Dimension(Math.min(width, 950), Math.min(height, 590)));
+        setSize(width, height);
+        setLocation(screen.x + (screen.width - width) / 2, screen.y + (screen.height - height) / 2);
+        add(toolbar(), BorderLayout.NORTH);
+        add(hierarchy(Math.min(316, width / 4)), BorderLayout.WEST);
+        right = new TracePanel(command);
+        right.setPreferredSize(new Dimension(Math.min(370, Math.max(316, width / 3)), 0));
+        right.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, LINE));
+        add(right, BorderLayout.EAST);
+        add(center((double) Math.max(1, first.width) / Math.max(1, first.height)), BorderLayout.CENTER);
+        timer = new Timer(65, e -> {
+            Snapshot data = latest.getAndSet(null);
+            if (data != null) refresh(data);
+        });
+        outline.addActionListener(e -> command.accept(outline.isSelected() ? Snapshot.SHOW_OUTLINE : Snapshot.HIDE_OUTLINE));
+        anchor.addActionListener(e -> command.accept(anchor.isSelected() ? Snapshot.SHOW_ANCHOR : Snapshot.HIDE_ANCHOR));
+        dock.addActionListener(e -> setEmbedded(!embedded));
+        canvas.addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent e) {
+                if (embedded) game.resize();
+            }
+        });
+        addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent event) {
+                dispose();
+                command.accept(Snapshot.CLOSE);
+            }
+        });
+    }
+
+    void open(Snapshot first, int pid) {
+        refresh(first);
+        setVisible(true);
+        if (first.window != 0 && pid > 0) {
+            try {
+                game = new GameWindow(canvas, pid, first.window);
+            } catch (RuntimeException | LinkageError e) {
+                System.err.println("[Inspector] Native embedding unavailable: " + e);
+            }
+        }
+        setEmbedded(game != null);
+        timer.start();
+    }
+
+    private void setEmbedded(boolean target) {
+        if (target) {
+            canvas.setVisible(true);
+            try {
+                game.attach();
+                embedded = true;
+            } catch (RuntimeException | LinkageError e) {
+                System.err.println("[Inspector] Separate game window: " + e);
+                embedded = false;
+            }
+        } else if (embedded) {
+            game.detach();
+            embedded = false;
+        }
+        dock.setEnabled(game != null);
+        dock.setText(embedded ? "分离窗口" : "嵌入窗口");
+        canvas.setVisible(embedded);
+        separate.setVisible(!embedded);
+        hint.setText(embedded ? "已嵌入" : "独立窗口");
+    }
+
+    private JPanel toolbar() {
+        JPanel bar = panel(BAR);
+        bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE),
+            createEmptyBorder(11, 17, 11, 14)));
+        JLabel brand = label("Scene2D Inspector", new Font("Segoe UI", Font.BOLD, 16), TEXT);
+        brand.setIcon(Glyph.LAYERS);
+        brand.setIconTextGap(10);
+        brand.setBorder(createEmptyBorder(0, 0, 0, 23));
+        bar.add(brand, BorderLayout.WEST);
+        JPanel info = panel(BAR);
+        screenName.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, LINE),
+            createEmptyBorder(0, 19, 0, 10)));
+        info.add(screenName);
+        fps.setBorder(createEmptyBorder(0, 10, 0, 18));
+        info.add(fps, BorderLayout.EAST);
+        bar.add(info);
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 7, 0));
+        tools.setOpaque(false);
+        style(outline, Glyph.OUTLINE, MINT);
+        style(anchor, Glyph.TARGET, GOLD);
+        style(dock, Glyph.WINDOW, BLUE);
+        outline.setToolTipText("显示选中 Actor 的矩形轮廓");
+        anchor.setToolTipText("显示选中 Actor 的变换原点");
+        tools.add(outline);
+        tools.add(anchor);
+        tools.add(dock);
+        bar.add(tools, BorderLayout.EAST);
+        return bar;
+    }
+
+    private JPanel hierarchy(int width) {
+        JPanel left = panel(PANEL);
+        left.setPreferredSize(new Dimension(width, 0));
+        left.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, LINE));
+        JPanel header = panel(PANEL);
+        header.setBorder(createEmptyBorder(13, 13, 7, 13));
+        JPanel title = panel(PANEL);
+        title.setBorder(createEmptyBorder(0, 3, 11, 3));
+        title.add(label("场景树", HEADING, TEXT));
+        title.add(counts, BorderLayout.EAST);
+        header.add(title, BorderLayout.NORTH);
+        JTextField search = new JTextField() {
+            @Override protected void paintComponent(Graphics graphics) {
+                super.paintComponent(graphics);
+                if (getText().isEmpty()) {
+                    Graphics2D g = smooth(graphics);
+                    g.setColor(DIM);
+                    g.setFont(SMALL);
+                    g.drawString("名称、类型或 #编号", 4, (getHeight() + 9) / 2);
+                    g.dispose();
+                }
+            }
+        };
+        search.setFont(BODY);
+        search.setForeground(TEXT);
+        search.setBackground(FIELD);
+        search.setCaretColor(MINT);
+        search.setSelectionColor(ACTIVE);
+        search.setSelectedTextColor(TEXT);
+        search.setToolTipText("按 Enter 查找下一个");
+        search.setBorder(createEmptyBorder(5, 4, 5, 4));
+        JButton find = new JButton("查找");
+        style(find, Glyph.SEARCH, MINT);
+        find.setForeground(MINT);
+        find.addActionListener(e -> {
+            boolean ok = search.getText().trim().isEmpty() || tree.findNext(search.getText());
+            search.setForeground(ok ? TEXT : new Color(0xFF907C));
+        });
+        search.addActionListener(e -> find.doClick());
+        JPanel field = new JPanel(new BorderLayout(5, 0)) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = smooth(graphics);
+                g.setColor(FIELD);
+                g.fillRoundRect(0, 0, getWidth(), getHeight(), 9, 9);
+                g.dispose();
+            }
+        };
+        field.setOpaque(false);
+        field.setBorder(createEmptyBorder(0, 7, 0, 0));
+        field.add(search);
+        field.add(find, BorderLayout.EAST);
+        header.add(field);
+        left.add(header, BorderLayout.NORTH);
+        left.add(scroll(tree));
+        return left;
+    }
+
+    private JPanel center(double aspect) {
+        JPanel center = panel(BACK);
+        JPanel status = panel(BACK);
+        status.setBorder(createEmptyBorder(9, 15, 9, 15));
+        JLabel view = label("游戏视图", BODY.deriveFont(Font.BOLD), TEXT);
+        view.setBorder(createEmptyBorder(0, 0, 0, 12));
+        status.add(view, BorderLayout.WEST);
+        status.add(hint);
+        status.add(dimensions, BorderLayout.EAST);
+        center.add(status, BorderLayout.NORTH);
+        canvas.setIgnoreRepaint(true);
+        canvas.setBackground(Color.BLACK);
+        JPanel viewport = new JPanel(null) {
+            @Override public void doLayout() {
+                int w = Math.min(getWidth(), (int) (getHeight() * aspect));
+                int h = Math.min(getHeight(), (int) (getWidth() / aspect));
+                separate.setBounds(0, 0, getWidth(), getHeight());
+                canvas.setBounds((getWidth() - w) / 2, (getHeight() - h) / 2, Math.max(1, w), Math.max(1, h));
+            }
+            @Override protected void paintComponent(Graphics graphics) {
+                super.paintComponent(graphics);
+                graphics.setColor(new Color(0x28313F));
+                for (int x = 10; x < getWidth(); x += 18) {
+                    for (int y = 8; y < getHeight(); y += 18) graphics.fillRect(x, y, 1, 1);
+                }
+            }
+        };
+        viewport.setBackground(BACK);
+        viewport.add(canvas);
+        separate.setHorizontalAlignment(SwingConstants.CENTER);
+        separate.setVisible(false);
+        viewport.add(separate);
+        center.add(viewport);
+        return center;
+    }
+
+    private void refresh(Snapshot data) {
+        dimensions.setText(data.width + " × " + data.height);
+        screenName.setText(data.screen);
+        fps.setText(data.fps + " FPS");
+        counts.setText(data.stageCount + " Stage    /    " + data.rows.size() + " Actor");
+        tree.refresh(data);
+        right.refresh(data);
+    }
+
+    @Override public void dispose() {
+        timer.stop();
+        if (game != null) game.detach();
+        super.dispose();
+    }
+
+}

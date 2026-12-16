@@ -5,6 +5,20 @@ sourceSets.main.java.srcDirs = [ "src/" ]
 sourceSets.main.resources.srcDirs = ["../android/assets"]
 sourceCompatibility = 1.8
 
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// The optional demo stays outside main. Neither launcher links to inspector code.
+sourceSets {
+    inspector {
+        java.srcDirs = ['inspector']
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations.inspectorImplementation.extendsFrom(configurations.implementation)
+
 project.ext.mainClassName = "com.tony.puzzle.DesktopLauncher"
 project.ext.assetsDir = new File("../android/assets");
 
@@ -55,6 +69,27 @@ dependencies {
     implementation group: 'com.badlogicgames.gdx', name: 'gdx-backend-lwjgl', version: '1.13.1'
     implementation project(':core')
     implementation "com.github.mgsx-dev.gdx-gltf:gltf:-SNAPSHOT"
+}
+
+tasks.register('inspect', JavaExec) {
+    group = 'application'
+    description = 'Run the original desktop game with the inspector agent. Use --args=demo for Orbit.'
+    dependsOn ':libGdxInspectorAgent:jar'
+    mainClass.set(providers.provider {
+        args == ['demo'] ? 'com.kw.gdx.InspectorLauncher' : 'com.kw.gdx.GameTestApp'
+    })
+    classpath = sourceSets.inspector.runtimeClasspath
+    workingDir = rootProject.file('assets')
+    // LWJGL 2 calls System.exit(-1) after its normal forceExit teardown.
+    ignoreExitValue = true
+    doFirst {
+        def agent = project(':libGdxInspectorAgent').tasks.named('jar').get().archiveFile.get().asFile
+        jvmArgs "-javaagent:${agent.absolutePath}"
+    }
+    doLast {
+        def result = executionResult.get()
+        if (result.exitValue != -1) result.assertNormalExitValue()
+    }
 }
 
 task dist(type: Jar) {

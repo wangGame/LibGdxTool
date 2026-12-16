@@ -1,0 +1,28 @@
+apply plugin: 'java'
+
+sourceCompatibility = 1.8
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+dependencies {
+    compileOnly project(':libGdx')
+    testImplementation project(':libGdx')
+    testRuntimeOnly('com.badlogicgames.gdx:gdx-backend-lwjgl:1.13.1') { transitive = false }
+    implementation project(':libGdxInspectorProtocol')
+    implementation 'org.ow2.asm:asm:9.7.1'
+    runtimeOnly project(':libGdxInspector')
+}
+
+// A single file to pass to -javaagent. The second JVM only runs the Swing entry point.
+jar {
+    archiveFileName = 'libGdxInspectorAgent.jar'
+    manifest {
+        attributes 'Premain-Class': 'com.kw.gdx.inspector.agent.InspectorAgent',
+                   'Main-Class': 'com.kw.gdx.inspector.InspectorMain'
+    }
+    dependsOn configurations.runtimeClasspath
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from { configurations.runtimeClasspath.collect { it.directory ? it : zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class', 'META-INF/versions/**/module-info.class'
+}
