@@ -14,6 +14,8 @@ public class SnapshotTest {
         Snapshot s = new Snapshot();
         s.frame = 5023;
         s.paused = true;
+        s.dragging = true;
+        s.moveSerial = 12;
         s.speed = 6;
         s.editActor = s.undoActor = 11;
         s.feedback = "已应用";
@@ -30,6 +32,8 @@ public class SnapshotTest {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
         Snapshot result = Snapshot.read(in);
         assertEquals(5023, result.frame);
+        assertTrue(result.dragging);
+        assertEquals(12, result.moveSerial);
         assertEquals(6, result.speed);
         assertEquals(11, result.undoActor);
         assertTrue(result.paused && result.visible && result.parentBlocked);
