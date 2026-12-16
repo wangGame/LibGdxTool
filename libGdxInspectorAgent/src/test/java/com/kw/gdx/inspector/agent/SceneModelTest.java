@@ -120,7 +120,10 @@ public class SceneModelTest {
         assertTrue(s.rows.get(2).hidden);
         assertEquals(60f, s.transform.stageX, .001f);
         assertEquals(60f, s.transform.stageY, .001f);
-        assertTrue(s.touchable.contains("父级禁用"));
+        assertTrue(s.parentBlocked);
+        assertTrue(s.parentHidden);
+        assertTrue(s.visible);
+        assertEquals("enabled", s.touchable);
         assertTrue(s.actions.contains("SequenceAction"));
         assertTrue(s.actions.contains("ParallelAction"));
         assertTrue(s.actions.contains("MoveToAction"));

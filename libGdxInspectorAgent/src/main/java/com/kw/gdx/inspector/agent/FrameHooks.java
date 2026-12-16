@@ -2,6 +2,8 @@ package com.kw.gdx.inspector.agent;
 
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Game;
+import com.badlogic.gdx.InputProcessor;
+import com.kw.gdx.inspector.protocol.Edit;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -10,8 +12,12 @@ import com.kw.gdx.inspector.protocol.Snapshot;
 
 import java.lang.reflect.Field;
 
-/** Entry points for the two transformed classes. The game's render call itself is never wrapped or suppressed. */
+/** Playback and scene operations run on the LWJGL thread. */
 public final class FrameHooks {
+    private static final Playback clock = new Playback();
+    private static final ActorEdits edits = new ActorEdits();
+    private static boolean dirty, present = true;
+    private static int width, height;
     private static SceneModel scene;
     private static Thread renderer;
     private static boolean highlight = true, anchor = true;
@@ -19,6 +25,16 @@ public final class FrameHooks {
     private static long refreshAt;
     private static long window = -1;
     private static boolean reported;
+
+    static void edit(Edit patch, boolean undo) {
+        if (Gdx.app == null) return;
+        Gdx.app.postRunnable(() -> {
+            if (scene == null || !InspectorAgent.enabled) return;
+            edits.apply(scene, patch, undo);
+            dirty = true;
+            refreshAt = 0;
+        });
+    }
 
     static void command(int command) {
         if (Gdx.app == null) return;
@@ -28,6 +44,8 @@ public final class FrameHooks {
         }
         Gdx.app.postRunnable(() -> {
             if (scene == null) return;
+            clock.command(command);
+            if (command > 0 || command <= Snapshot.HIDE_OUTLINE && command >= Snapshot.SHOW_ANCHOR) dirty = true;
             if (command == Snapshot.CLEAR_TRACE) TraceLog.clear();
             if (command > 0) scene.select(command);
             if (command == Snapshot.SHOW_OUTLINE || command == Snapshot.HIDE_OUTLINE) {
@@ -40,22 +58,55 @@ public final class FrameHooks {
         });
     }
 
-    public static void begin() {
+    public static float delta(float raw) { return InspectorAgent.enabled ? clock.delta(raw) : raw; }
+    public static float limit(float cap) { return InspectorAgent.enabled ? clock.limit(cap) : cap; }
+    public static boolean swap() { return !InspectorAgent.enabled || present; }
+
+    public static InputProcessor input(InputProcessor current) {
+        return InspectorAgent.enabled && clock.paused ? null : current;
+    }
+
+    public static void render(ApplicationListener game) {
+        present = true;
         if (!InspectorAgent.enabled) {
             if (scene != null) dispose();
+            game.render();
             return;
         }
         if (scene == null) scene = new SceneModel();
-        renderer = Thread.currentThread();
-        scene.beginFrame();
+        dirty |= width != Gdx.graphics.getWidth() || height != Gdx.graphics.getHeight();
+        width = Gdx.graphics.getWidth();
+        height = Gdx.graphics.getHeight();
+        if (clock.advance()) {
+            renderer = Thread.currentThread();
+            scene.beginFrame();
+            try {
+                game.render();
+            } finally {
+                renderer = null;
+                clock.finish();
+            }
+            if (clock.paused) refreshAt = 0;
+            if (clock.pending()) Gdx.graphics.requestRendering();
+        } else {
+            present = false;
+            if (dirty) {
+                try {
+                    present = scene.redraw();
+                } catch (RuntimeException | LinkageError e) {
+                    System.err.println("[Inspector] Cannot redraw paused stages: " + e);
+                }
+            }
+        }
+        dirty = false;
+        end();
     }
 
     public static void stage(Stage stage) {
         if (renderer == Thread.currentThread()) scene.stageDrawn(stage);
     }
 
-    public static void end() {
-        renderer = null;
+    private static void end() {
         if (!InspectorAgent.enabled) return;
         try {
             long now = System.nanoTime();
@@ -68,10 +119,12 @@ public final class FrameHooks {
                 snapshot.window = window;
                 snapshot.width = Gdx.graphics.getWidth();
                 snapshot.height = Gdx.graphics.getHeight();
+                clock.describe(snapshot);
+                edits.describe(snapshot);
                 InspectorAgent.publish(snapshot);
             }
             Actor actor = scene.selected();
-            if ((highlight || anchor) && actor != null && actor.hasParent()) {
+            if (present && (highlight || anchor) && actor != null && actor.hasParent()) {
                 if (overlay == null) overlay = new GameOverlay();
                 overlay.draw(actor, highlight, anchor);
             }

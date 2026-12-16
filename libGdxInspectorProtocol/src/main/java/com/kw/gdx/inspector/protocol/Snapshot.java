@@ -8,7 +8,9 @@ import java.util.List;
 
 /** A render-thread sample. All coordinates are Scene2D units, with +Y pointing up. */
 public final class Snapshot {
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
+    public static final int PAUSE = -7, RESUME = -8, STEP = -9, EDIT = -10, UNDO = -11, SPEED = -20;
+    public static final float[] SPEEDS = {.1f, .25f, .5f, 1f, 1.5f, 2f, 4f};
     public static final int CLEAR_TRACE = -6;
     public static final int CLOSE = -1, HIDE_OUTLINE = -2, SHOW_OUTLINE = -3, HIDE_ANCHOR = -4, SHOW_ANCHOR = -5;
     public static final int MAX_ROWS = 100_000;
@@ -45,14 +47,24 @@ public final class Snapshot {
 
     public final List<Row> rows = new ArrayList<>();
     public final Transform transform = new Transform();
-    public long window;
+    public long window, frame;
+    public boolean paused;
+    public int speed = 3, undoActor, editActor;
+    public String feedback = "";
     public int width, height, selected, stageCount, fps, z;
     public String title = "未选中 Actor", type = "", actions = "", listeners = "", screen = "";
     public String history = "", recent = "", listenerEvents = "", paths = "";
-    public String rgba = "", visibility = "", touchable = "";
+    public String rgba = "", touchable = "";
+    public boolean visible, parentHidden, parentBlocked;
 
     public void write(DataOutput out) throws IOException {
         out.writeLong(window);
+        out.writeLong(frame);
+        out.writeBoolean(paused);
+        out.writeInt(speed);
+        out.writeInt(undoActor);
+        out.writeInt(editActor);
+        text(out, feedback);
         out.writeInt(width);
         out.writeInt(height);
         out.writeInt(selected);
@@ -69,7 +81,9 @@ public final class Snapshot {
         text(out, actions);
         text(out, listeners);
         text(out, rgba);
-        text(out, visibility);
+        out.writeBoolean(visible);
+        out.writeBoolean(parentHidden);
+        out.writeBoolean(parentBlocked);
         text(out, touchable);
         Transform t = transform;
         out.writeFloat(t.x);
@@ -101,6 +115,12 @@ public final class Snapshot {
     public static Snapshot read(DataInput in) throws IOException {
         Snapshot s = new Snapshot();
         s.window = in.readLong();
+        s.frame = in.readLong();
+        s.paused = in.readBoolean();
+        s.speed = in.readInt();
+        s.undoActor = in.readInt();
+        s.editActor = in.readInt();
+        s.feedback = in.readUTF();
         s.width = in.readInt();
         s.height = in.readInt();
         s.selected = in.readInt();
@@ -117,7 +137,9 @@ public final class Snapshot {
         s.actions = in.readUTF();
         s.listeners = in.readUTF();
         s.rgba = in.readUTF();
-        s.visibility = in.readUTF();
+        s.visible = in.readBoolean();
+        s.parentHidden = in.readBoolean();
+        s.parentBlocked = in.readBoolean();
         s.touchable = in.readUTF();
         Transform t = s.transform;
         t.x = in.readFloat();

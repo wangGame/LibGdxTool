@@ -19,7 +19,7 @@ BaseGame+BaseScreen的方式，目前存在的问题是适配问题。
 
 ## 桌面 Scene2D 调试面板
 
-在项目根目录执行 `./gradlew :desktop:inspect`，Java Agent 会随原有的 `GameTestApp` 启动，并自动打开独立的调试进程。Windows 上可以将 LWJGL 2 游戏窗口嵌入调试面板，从场景树选择 Actor，查看实时属性、锚点、动作和监听器。画面中的轮廓和锚点可独立开关。右侧还可追踪动作和监听器的生命周期、源码行号及点击事件传播路径。普通启动不加载调试器。
+在项目根目录执行 `./gradlew :desktop:inspect`，Java Agent 会随原有的 `GameTestApp` 启动，并自动打开独立的调试进程。Windows 上可以将 LWJGL 2 游戏窗口嵌入调试面板，从场景树选择 Actor，查看实时属性、锚点、动作和监听器。画面中的轮廓和锚点可独立开关。右侧还可追踪动作和监听器的生命周期、源码行号及点击事件传播路径。支持运行时编辑 Actor、暂停、单帧和 0.1× 至 4× 倍速。普通启动不加载调试器。
 
 运行 `./gradlew :desktop:inspect --args=demo` 可体验轨道示例。其他游戏可直接配置 `-javaagent`，详见 [libGdxInspector 接入指南](libGdxInspector/README.md)。
 

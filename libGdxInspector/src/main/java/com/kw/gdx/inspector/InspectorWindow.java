@@ -7,7 +7,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.IntConsumer;
+
 
 import javax.swing.*;
 import java.awt.*;
@@ -30,10 +30,29 @@ final class InspectorWindow extends JFrame {
     private final JLabel fps = label("", BODY, MINT), counts = label("", SMALL, DIM);
     private final TracePanel right;
     private final Timer timer;
+    private final JButton pause = new JButton("暂停"), step = new JButton("单帧"), speed = new JButton("1× ▾");
+    private final JLabel frame = label("", NUMBER, GOLD);
+    private boolean paused;
 
-    InspectorWindow(Snapshot first, int pid, AtomicReference<Snapshot> latest, IntConsumer command) {
+    InspectorWindow(Snapshot first, int pid, AtomicReference<Snapshot> latest, Commands command) {
         super("Scene2D Inspector  /  PID " + pid);
         tree = new ActorTree(command);
+        pause.addActionListener(e -> command.accept(paused ? Snapshot.RESUME : Snapshot.PAUSE));
+        step.addActionListener(e -> command.accept(Snapshot.STEP));
+        step.setToolTipText("暂停时精确推进 1/60 秒");
+        JPopupMenu menu = new JPopupMenu();
+        menu.setBorder(BorderFactory.createLineBorder(LINE));
+        for (int i = 0; i < Snapshot.SPEEDS.length; i++) {
+            int index = i;
+            JMenuItem item = new JMenuItem(speedLabel(i));
+            item.setBackground(FIELD);
+            item.setForeground(TEXT);
+            item.setFont(BODY);
+            item.setBorder(createEmptyBorder(6, 18, 6, 18));
+            item.addActionListener(e -> command.accept(Snapshot.SPEED - index));
+            menu.add(item);
+        }
+        speed.addActionListener(e -> menu.show(speed, 0, speed.getHeight()));
         BufferedImage icon = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = icon.createGraphics();
         Glyph.LAYERS.paintIcon(this, g, 0, 0);
@@ -131,6 +150,15 @@ final class InspectorWindow extends JFrame {
         style(dock, Glyph.WINDOW, BLUE);
         outline.setToolTipText("显示选中 Actor 的矩形轮廓");
         anchor.setToolTipText("显示选中 Actor 的变换原点");
+        style(pause, null, GOLD);
+        style(step, null, BLUE);
+        style(speed, null, MINT);
+        speed.setForeground(MINT);
+        speed.setPreferredSize(new Dimension(80, pause.getPreferredSize().height));
+        tools.add(pause);
+        tools.add(step);
+        tools.add(speed);
+        tools.add(Box.createHorizontalStrut(3));
         tools.add(outline);
         tools.add(anchor);
         tools.add(dock);
@@ -203,7 +231,11 @@ final class InspectorWindow extends JFrame {
         view.setBorder(createEmptyBorder(0, 0, 0, 12));
         status.add(view, BorderLayout.WEST);
         status.add(hint);
-        status.add(dimensions, BorderLayout.EAST);
+        frame.setBorder(createEmptyBorder(0, 6, 0, 12));
+        JPanel metrics = panel(BACK);
+        metrics.add(frame);
+        metrics.add(dimensions, BorderLayout.EAST);
+        status.add(metrics, BorderLayout.EAST);
         center.add(status, BorderLayout.NORTH);
         canvas.setIgnoreRepaint(true);
         canvas.setBackground(Color.BLACK);
@@ -231,10 +263,20 @@ final class InspectorWindow extends JFrame {
         return center;
     }
 
+    private static String speedLabel(int index) {
+        return Float.toString(Snapshot.SPEEDS[index]).replace(".0", "") + "×";
+    }
+
     private void refresh(Snapshot data) {
+        paused = data.paused;
+        pause.setText(paused ? "继续" : "暂停");
+        pause.setForeground(paused ? GOLD : TEXT);
+        step.setEnabled(paused);
+        speed.setText(speedLabel(data.speed) + " ▼");
+        frame.setText(paused ? "PAUSED  #" + data.frame : "");
         dimensions.setText(data.width + " × " + data.height);
         screenName.setText(data.screen);
-        fps.setText(data.fps + " FPS");
+        fps.setText(paused ? "已暂停" : data.fps + " FPS");
         counts.setText(data.stageCount + " Stage    /    " + data.rows.size() + " Actor");
         tree.refresh(data);
         right.refresh(data);

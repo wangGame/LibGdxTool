@@ -5,14 +5,14 @@ import com.kw.gdx.inspector.protocol.Snapshot;
 import javax.swing.*;
 import javax.swing.text.*;
 import java.awt.*;
-import java.util.function.IntConsumer;
+
 
 import static com.kw.gdx.inspector.Theme.*;
 import static javax.swing.BorderFactory.createEmptyBorder;
 
 /** History remains readable when a click removes its target or changes the screen. */
 final class TracePanel extends JPanel {
-    private final DetailsPanel details = new DetailsPanel();
+    private final DetailsPanel details;
     private final CardLayout cards = new CardLayout();
     private final JPanel body = new JPanel(cards);
     private final JLabel heading = label("", BODY, MINT);
@@ -27,8 +27,9 @@ final class TracePanel extends JPanel {
     private Snapshot latest;
     private int tab;
 
-    TracePanel(IntConsumer command) {
+    TracePanel(Commands command) {
         super(new BorderLayout());
+        details = new DetailsPanel(command);
         JPanel tabs = new JPanel(new GridLayout(1, 4, 4, 0));
         tabs.setBackground(PANEL);
         tabs.setBorder(createEmptyBorder(10, 9, 7, 9));

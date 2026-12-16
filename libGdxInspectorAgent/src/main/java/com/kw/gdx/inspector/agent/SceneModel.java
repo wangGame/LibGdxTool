@@ -1,5 +1,7 @@
 package com.kw.gdx.inspector.agent;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -35,6 +37,23 @@ final class SceneModel {
 
     Actor selected() {
         return selected != null && stages.contains(selected.getStage()) ? selected : null;
+    }
+
+    Actor target(int id) {
+        Actor actor = selected();
+        if (actor == null || selection != id || !Integer.valueOf(id).equals(ids.get(actor))) return null;
+        return actor;
+    }
+
+    boolean redraw() {
+        if (stages.isEmpty()) return false;
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT
+            | GL20.GL_DEPTH_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
+        for (Stage stage : stages) {
+            stage.getViewport().apply();
+            stage.draw();
+        }
+        return true;
     }
 
     Snapshot capture(String screen, int fps) {

@@ -26,13 +26,7 @@ public final class InspectorMain {
             DataInputStream input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
             Snapshot first = Snapshot.read(input);
             SwingUtilities.invokeLater(() -> {
-                window = new InspectorWindow(first, pid, latest, command -> {
-                    try {
-                        output.writeInt(command);
-                    } catch (IOException disconnected) {
-                        window.dispose();
-                    }
-                });
+                window = new InspectorWindow(first, pid, latest, new Commands(output, () -> window.dispose()));
                 window.open(first, pid);
             });
             while (true) latest.set(Snapshot.read(input));

@@ -1,6 +1,7 @@
 package com.kw.gdx.inspector;
 
 import com.kw.gdx.inspector.protocol.Snapshot;
+import com.kw.gdx.inspector.protocol.Edit;
 
 import javax.swing.*;
 import java.awt.*;
@@ -33,7 +34,13 @@ final class DetailsPanel extends JPanel implements Scrollable {
     private final JLabel empty = label("等待 Stage 绘制…", BODY, MUTED);
     private int selected;
 
-    DetailsPanel() {
+    private final ActorEditor editor;
+    private final JPanel live = column();
+    private final JLabel feedback = label("", SMALL, GOLD);
+    private final JButton undo = new JButton("撤销"), edit = new JButton("编辑属性");
+    private Snapshot latest;
+
+    DetailsPanel(Commands command) {
         super(new BorderLayout());
         setBackground(PANEL);
         JPanel identity = panel(PANEL);
@@ -46,6 +53,28 @@ final class DetailsPanel extends JPanel implements Scrollable {
         type.setBorder(createEmptyBorder(4, 0, 0, 0));
         identity.add(type);
         details.add(identity);
+        JPanel edits = panel(PANEL);
+        edits.setBorder(createEmptyBorder(0, 16, 10, 16));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        buttons.setOpaque(false);
+        style(undo, null, GOLD);
+        style(edit, null, MINT);
+        edit.setForeground(MINT);
+        undo.setToolTipText("撤销最近一次编辑，只恢复被修改的字段");
+        undo.addActionListener(e -> command.send(Snapshot.UNDO, new Edit(selected)));
+        editor = new ActorEditor(command, () -> editing(false));
+        edit.addActionListener(e -> {
+            editor.begin(latest);
+            editing(true);
+        });
+        buttons.add(undo);
+        buttons.add(edit);
+        edits.add(feedback);
+        edits.add(buttons, BorderLayout.EAST);
+        live.add(edits);
+        details.add(live);
+        details.add(editor);
+        editor.setVisible(false);
 
         JPanel anchors = section("锚点", preset);
         JPanel coordinates = panel(PANEL);
@@ -59,7 +88,7 @@ final class DetailsPanel extends JPanel implements Scrollable {
         coordinates.add(preview, BorderLayout.WEST);
         coordinates.add(ratios);
         anchors.add(coordinates);
-        details.add(anchors);
+        live.add(anchors);
 
         JPanel transform = section("变换", null);
         JPanel values = column();
@@ -70,7 +99,7 @@ final class DetailsPanel extends JPanel implements Scrollable {
             values.add(pair);
         }
         transform.add(values);
-        details.add(transform);
+        live.add(transform);
 
         JPanel state = section("外观与交互", null);
         JPanel flags = column();
@@ -78,18 +107,30 @@ final class DetailsPanel extends JPanel implements Scrollable {
         flags.add(property("可见", visible));
         flags.add(property("触摸", touch));
         state.add(flags);
-        details.add(state);
+        live.add(state);
 
-        details.add(list("当前动作", Glyph.PLAY, actions));
-        details.add(list("事件监听器", Glyph.EVENT, listeners));
+        live.add(list("当前动作", Glyph.PLAY, actions));
+        live.add(list("事件监听器", Glyph.EVENT, listeners));
         add(details, BorderLayout.NORTH);
         empty.setHorizontalAlignment(SwingConstants.CENTER);
         empty.setBorder(createEmptyBorder(48, 0, 0, 0));
         add(empty);
     }
 
+    private void editing(boolean active) {
+        live.setVisible(!active);
+        editor.setVisible(active);
+        revalidate();
+        repaint();
+        scrollRectToVisible(new Rectangle(0, 0, 1, 1));
+    }
+
     void refresh(Snapshot data) {
-        if (selected != data.selected) scrollRectToVisible(new Rectangle(0, 0, 1, 1));
+        latest = data;
+        if (selected != data.selected) editing(false);
+        undo.setEnabled(data.undoActor == data.selected && data.selected > 0);
+        feedback.setText(data.editActor == data.selected ? data.feedback : "");
+        feedback.setToolTipText(feedback.getText());
         selected = data.selected;
         details.setVisible(selected != 0);
         empty.setVisible(selected == 0);
@@ -115,8 +156,8 @@ final class DetailsPanel extends JPanel implements Scrollable {
             color.setText(data.rgba);
             color.setIcon(new Swatch(data.rgba));
         }
-        visible.setText(data.visibility);
-        touch.setText(data.touchable);
+        visible.setText((data.visible ? "是" : "否") + (data.parentHidden ? " · 父级隐藏" : ""));
+        touch.setText(data.touchable + (data.parentBlocked ? " · 父级禁用" : ""));
         update(actions, data.actions, "暂无动作");
         update(listeners, data.listeners, "暂无监听器");
     }

@@ -10,6 +10,37 @@ import java.net.Socket;
 import static org.junit.Assert.*;
 
 public class SnapshotTest {
+    @Test public void playbackAndEditMessagesKeepTheirBoundaries() throws IOException {
+        Snapshot s = new Snapshot();
+        s.frame = 5023;
+        s.paused = true;
+        s.speed = 6;
+        s.editActor = s.undoActor = 11;
+        s.feedback = "已应用";
+        s.visible = true;
+        s.parentBlocked = true;
+        Edit edit = new Edit(11);
+        edit.changes.put(Edit.Field.ANCHOR_X, ".5");
+        edit.changes.put(Edit.Field.VISIBLE, "否");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        s.write(out);
+        edit.write(out);
+        out.writeInt(Snapshot.STEP);
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+        Snapshot result = Snapshot.read(in);
+        assertEquals(5023, result.frame);
+        assertEquals(6, result.speed);
+        assertEquals(11, result.undoActor);
+        assertTrue(result.paused && result.visible && result.parentBlocked);
+        assertEquals("已应用", result.feedback);
+        Edit copy = Edit.read(in);
+        copy.validate();
+        assertEquals(11, copy.actor);
+        assertEquals(edit.changes, copy.changes);
+        assertEquals(Snapshot.STEP, in.readInt());
+    }
+
     @Test(timeout = 5000) public void twoFramesAndSelectionRoundTripOnLoopback() throws IOException {
         InetAddress address = InetAddress.getLoopbackAddress();
         try (ServerSocket server = new ServerSocket(0, 1, address);

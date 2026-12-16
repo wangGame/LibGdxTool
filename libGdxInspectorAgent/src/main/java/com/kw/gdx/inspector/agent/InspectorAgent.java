@@ -1,6 +1,7 @@
 package com.kw.gdx.inspector.agent;
 
 import com.kw.gdx.inspector.protocol.Snapshot;
+import com.kw.gdx.inspector.protocol.Edit;
 
 import java.io.*;
 import java.lang.instrument.Instrumentation;
@@ -66,7 +67,9 @@ public final class InspectorAgent {
                 try {
                     while (true) {
                         int command = input.readInt();
-                        FrameHooks.command(command);
+                        if (command == Snapshot.EDIT) FrameHooks.edit(Edit.read(input), false);
+                        else if (command == Snapshot.UNDO) FrameHooks.edit(new Edit(input.readInt()), true);
+                        else FrameHooks.command(command);
                         if (command == Snapshot.CLOSE) break;
                     }
                 } finally {

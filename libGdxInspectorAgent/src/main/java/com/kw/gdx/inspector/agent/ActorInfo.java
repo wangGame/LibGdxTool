@@ -62,8 +62,10 @@ final class ActorInfo {
         }
         s.z = actor.getZIndex();
         s.rgba = "#" + actor.getColor().toString().toUpperCase(Locale.ROOT);
-        s.visibility = (actor.isVisible() ? "是" : "否") + (hidden ? " · 父级隐藏" : "");
-        s.touchable = actor.getTouchable() + (blocked ? " · 父级禁用" : "");
+        s.visible = actor.isVisible();
+        s.parentHidden = hidden;
+        s.parentBlocked = blocked;
+        s.touchable = actor.getTouchable().name();
     }
 
     String actions(Actor actor) {
