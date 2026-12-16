@@ -19,6 +19,16 @@ final class Commands implements IntConsumer {
 
     @Override public void accept(int code) { send(code, null); }
 
+    void diagnostic(int code, int id) {
+        try {
+            output.writeInt(code);
+            output.writeInt(id);
+            output.flush();
+        } catch (IOException failure) {
+            disconnected.run();
+        }
+    }
+
     void send(int code, Edit edit) {
         try {
             output.writeInt(code);

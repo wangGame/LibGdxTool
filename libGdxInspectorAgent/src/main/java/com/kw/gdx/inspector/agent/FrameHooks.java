@@ -33,6 +33,15 @@ public final class FrameHooks {
     private static long window = -1;
     private static boolean reported;
 
+    static void diagnostic(int command, int arg) {
+        if (Gdx.app == null) return;
+        Gdx.app.postRunnable(() -> {
+            if (scene == null || !InspectorAgent.enabled) return;
+            scene.diagnostics.command(command, arg, scene);
+            refreshAt = 0;
+        });
+    }
+
     static void edit(Edit patch, boolean undo) {
         if (Gdx.app == null) return;
         Gdx.app.postRunnable(() -> {
@@ -94,15 +103,18 @@ public final class FrameHooks {
         if (clock.advance()) {
             renderer = Thread.currentThread();
             scene.beginFrame();
+            long start = System.nanoTime();
             try {
                 game.render();
             } finally {
+                scene.diagnostics.frame(start, System.nanoTime(), clock.paused);
                 renderer = null;
                 clock.finish();
             }
             if (clock.paused) refreshAt = 0;
             if (clock.pending()) Gdx.graphics.requestRendering();
         } else {
+            scene.diagnostics.frame(0, 0, true);
             present = false;
             if (dirty) {
                 try {
@@ -140,6 +152,7 @@ public final class FrameHooks {
                 snapshot.dragging = drag != null && drag.active();
                 clock.describe(snapshot);
                 edits.describe(snapshot);
+                snapshot.profile = scene.diagnostics.sample(snapshot, scene, screen, now);
                 InspectorAgent.publish(snapshot);
             }
             Actor actor = scene.selected();

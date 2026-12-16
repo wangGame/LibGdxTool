@@ -8,7 +8,8 @@ import java.util.List;
 
 /** A render-thread sample. All coordinates are Scene2D units, with +Y pointing up. */
 public final class Snapshot {
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
+    public Profile profile;
     public static final int DRAG_ON = -12, DRAG_OFF = -13;
     public static final int PAUSE = -7, RESUME = -8, STEP = -9, EDIT = -10, UNDO = -11, SPEED = -20;
     public static final float[] SPEEDS = {.1f, .25f, .5f, 1f, 1.5f, 2f, 4f};
@@ -60,6 +61,8 @@ public final class Snapshot {
     public boolean visible, parentHidden, parentBlocked;
 
     public void write(DataOutput out) throws IOException {
+        out.writeBoolean(profile != null);
+        if (profile != null) profile.write(out);
         out.writeLong(window);
         out.writeLong(frame);
         out.writeBoolean(paused);
@@ -118,6 +121,7 @@ public final class Snapshot {
 
     public static Snapshot read(DataInput in) throws IOException {
         Snapshot s = new Snapshot();
+        if (in.readBoolean()) s.profile = Profile.read(in);
         s.window = in.readLong();
         s.frame = in.readLong();
         s.paused = in.readBoolean();

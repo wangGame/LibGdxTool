@@ -10,7 +10,8 @@ final class Sources {
         String first = null;
         for (StackTraceElement frame : new Throwable().getStackTrace()) {
             String name = frame.getClassName();
-            if (name.equals(Sources.class.getName()) || name.equals(TraceLog.class.getName())
+            if (name.equals("com.badlogic.gdx.graphics.Texture") || name.equals(ResourceMonitor.class.getName())
+                || name.equals(Sources.class.getName()) || name.equals(TraceLog.class.getName())
                 || name.startsWith(TraceLog.class.getName() + "$") || name.equals("com.badlogic.gdx.scenes.scene2d.Actor")) continue;
             String location = frame.getMethodName() + "  (" + (frame.getFileName() == null ? name : frame.getFileName())
                 + (frame.getLineNumber() > 0 ? ":" + frame.getLineNumber() : "") + ")";

@@ -25,6 +25,8 @@ public class SceneTransformerTest {
         assertEquals(Arrays.asList("delta"), calls("com/badlogic/gdx/backends/lwjgl/LwjglGraphics"));
         assertEquals(Arrays.asList("input"), calls("com/badlogic/gdx/backends/lwjgl/DefaultLwjglInput"));
         assertNotNull(calls("com/badlogic/gdx/scenes/scene2d/Actor"));
+        assertTrue(calls("com/badlogic/gdx/assets/AssetManager").contains("manager"));
+        assertEquals(Arrays.asList("created", "deleted"), calls("com/badlogic/gdx/graphics/Texture"));
         assertNull(transformer.transform(null, "com/kw/gdx/BaseGame", null, null, null));
     }
 
@@ -45,7 +47,7 @@ public class SceneTransformerTest {
             @Override public MethodVisitor visitMethod(int flags, String method, String desc, String sig, String[] errors) {
                 return new MethodVisitor(ASM9) {
                     @Override public void visitMethodInsn(int op, String owner, String call, String desc, boolean itf) {
-                        if (owner.endsWith("/FrameHooks") ||
+                        if (owner.endsWith("/ResourceMonitor") || owner.endsWith("/FrameHooks") ||
                             (owner.equals("com/badlogic/gdx/ApplicationListener") && call.equals("render"))) calls.add(call);
                     }
                 };

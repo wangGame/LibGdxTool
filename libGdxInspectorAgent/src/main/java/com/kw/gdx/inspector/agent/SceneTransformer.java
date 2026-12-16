@@ -13,6 +13,9 @@ import static org.objectweb.asm.Opcodes.*;
 
 /** Observe the original call sites without modifying the game or its framework on disk. */
 final class SceneTransformer implements ClassFileTransformer {
+    private static final String MANAGER = "com/badlogic/gdx/assets/AssetManager";
+    private static final String TEXTURE = "com/badlogic/gdx/graphics/Texture";
+    private static final String RESOURCES = "com/kw/gdx/inspector/agent/ResourceMonitor";
     private static final String STAGE = "com/badlogic/gdx/scenes/scene2d/Stage";
     private static final String BACKEND = "com/badlogic/gdx/backends/lwjgl/LwjglApplication";
     private static final String GRAPHICS = "com/badlogic/gdx/backends/lwjgl/LwjglGraphics";
@@ -21,7 +24,7 @@ final class SceneTransformer implements ClassFileTransformer {
     private static final String HOOKS = "com/kw/gdx/inspector/agent/FrameHooks";
 
     @Override public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain domain, byte[] bytes) {
-        if (!BACKEND.equals(name) && !GRAPHICS.equals(name) && !INPUT.equals(name) && !TraceVisitor.supports(name)) return null;
+        if (!MANAGER.equals(name) && !TEXTURE.equals(name) && !BACKEND.equals(name) && !GRAPHICS.equals(name) && !INPUT.equals(name) && !TraceVisitor.supports(name)) return null;
         try {
             ClassReader reader = new ClassReader(bytes);
             ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
@@ -49,6 +52,31 @@ final class SceneTransformer implements ClassFileTransformer {
 
                 @Override public MethodVisitor visitMethod(int flags, String method, String desc, String sig, String[] errors) {
                     MethodVisitor next = super.visitMethod(flags, method, desc, sig, errors);
+                    boolean manager = MANAGER.equals(name);
+                    boolean texture = TEXTURE.equals(name);
+                    if ("<init>".equals(method) && (manager || (texture && desc.equals("(IILcom/badlogic/gdx/graphics/TextureData;)V")))) {
+                        return new MethodVisitor(ASM9, next) {
+                            @Override public void visitInsn(int op) {
+                                if (op == RETURN) {
+                                    mv.visitVarInsn(ALOAD, 0);
+                                    mv.visitMethodInsn(INVOKESTATIC, RESOURCES, manager ? "manager" : "created",
+                                        "(L" + name + ";)V", false);
+                                }
+                                super.visitInsn(op);
+                            }
+                        };
+                    }
+                    if (texture && "dispose".equals(method) && "()V".equals(desc)) {
+                        return new MethodVisitor(ASM9, next) {
+                            @Override public void visitMethodInsn(int op, String owner, String call, String d, boolean itf) {
+                                super.visitMethodInsn(op, owner, call, d, itf);
+                                if ("delete".equals(call) && "()V".equals(d)) {
+                                    mv.visitVarInsn(ALOAD, 0);
+                                    mv.visitMethodInsn(INVOKESTATIC, RESOURCES, "deleted", "(L" + TEXTURE + ";)V", false);
+                                }
+                            }
+                        };
+                    }
                     if (GRAPHICS.equals(name) && method.equals("getDeltaTime") && desc.equals("()F")) {
                         return new MethodVisitor(ASM9, next) {
                             @Override public void visitInsn(int opcode) {

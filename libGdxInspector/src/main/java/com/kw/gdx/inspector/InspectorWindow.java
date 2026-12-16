@@ -35,8 +35,11 @@ final class InspectorWindow extends JFrame {
     private final JLabel frame = label("", NUMBER, GOLD);
     private boolean paused;
 
+    private final DiagnosticsWindow diagnostics;
+
     InspectorWindow(Snapshot first, int pid, AtomicReference<Snapshot> latest, Commands command) {
         super("Scene2D Inspector  /  PID " + pid);
+        diagnostics = new DiagnosticsWindow(this, command);
         tree = new ActorTree(command);
         pause.addActionListener(e -> command.accept(paused ? Snapshot.RESUME : Snapshot.PAUSE));
         step.addActionListener(e -> command.accept(Snapshot.STEP));
@@ -168,6 +171,11 @@ final class InspectorWindow extends JFrame {
         style(speed, null, MINT);
         speed.setForeground(MINT);
         speed.setPreferredSize(new Dimension(80, pause.getPreferredSize().height));
+        JButton health = new JButton("诊断");
+        style(health, null, MINT);
+        health.setForeground(MINT);
+        health.addActionListener(e -> diagnostics.open());
+        tools.add(health);
         tools.add(pause);
         tools.add(step);
         tools.add(speed);
@@ -294,6 +302,7 @@ final class InspectorWindow extends JFrame {
         counts.setText(data.stageCount + " Stage    /    " + data.rows.size() + " Actor");
         tree.refresh(data);
         right.refresh(data);
+        diagnostics.refresh(data);
     }
 
     @Override public void dispose() {
