@@ -39,11 +39,13 @@ import java.lang.reflect.InvocationTargetException;
 public class BaseGame extends Game {
     private Screen zhuanCScreen;
     private Batch batch;
+    private GameContext gameContext;
     protected Viewport stageViewport;
     protected ANRWatchDog dog;
 
     @Override
     public void create() {
+        gameContext = GameContext.start();
         printInfo();
         gameInfoConfig();
         anrTest();
@@ -173,16 +175,23 @@ public class BaseGame extends Game {
 
     @Override
     public void dispose() {
-        super.dispose();
-        preDiapose();
-        if (batch!=null) {
-            batch.dispose();
-            batch = null;
+        try {
+            super.dispose();
+            preDiapose();
+            if (batch!=null) {
+                batch.dispose();
+                batch = null;
+            }
+            if (zhuanCScreen!=null){
+                zhuanCScreen.dispose();
+            }
+            otherDispose();
+        } finally {
+            if (gameContext != null) {
+                gameContext.dispose();
+                gameContext = null;
+            }
         }
-        if (zhuanCScreen!=null){
-            zhuanCScreen.dispose();
-        }
-        otherDispose();
     }
 
     public void setScreen(Class<? extends BaseScreen> t) {

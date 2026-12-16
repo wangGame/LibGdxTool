@@ -21,4 +21,6 @@ android {
 
 dependencies{
     implementation("com.google.android.play:review:2.0.2")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.11.0")
 }
