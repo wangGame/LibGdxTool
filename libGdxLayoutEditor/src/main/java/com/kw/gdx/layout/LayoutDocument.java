@@ -1,0 +1,132 @@
+package com.kw.gdx.layout;
+
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Original Cocos fields plus a tree that can be traversed without Swing, Gdx.app or OpenGL. */
+public final class LayoutDocument {
+    public final Path file;
+    byte[] source;
+    public final JsonValue json;
+    public final Node root;
+    public final float width, height;
+
+    public static final class Node {
+        public final JsonValue data;
+        public String name;
+        public final String type;
+        boolean inserted;
+        public final Node parent;
+        private final List<Node> nodes = new ArrayList<>();
+        public final List<Node> children = Collections.unmodifiableList(nodes);
+
+        private Node(JsonValue data, Node parent) {
+            this.data = data;
+            this.parent = parent;
+            type = data.getString("ctype", "");
+            name = data.getString("Name", "");
+            JsonValue list = data.get("Children");
+            if (list != null) for (JsonValue child : list) nodes.add(new Node(child, this));
+        }
+
+        public String kind() {
+            switch (type) {
+                case "SingleNodeObjectData": case "PanelObjectData": return "Group";
+                case "SpriteObjectData": case "ImageViewObjectData": return data.getBoolean("Scale9Enable", false) ? "NinePatch" : "Image";
+                case "TextBMFontObjectData": return "BitmapFont";
+                default: return type.replace("ObjectData", "");
+            }
+        }
+
+        public String resource() {
+            JsonValue f = data.get("FileData");
+            if (f == null) f = data.get("LabelBMFontFile_CNB");
+            if (f == null) return "";
+            String atlas = f.getString("Plist", "");
+            return (atlas.isEmpty() ? "" : atlas + "  /  ") + f.getString("Path", "");
+        }
+
+        @Override public String toString() { return name.isEmpty() ? kind() : name; }
+    }
+
+    public static LayoutDocument read(Path file) throws IOException {
+        byte[] bytes=Files.readAllBytes(file);
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        JsonValue json = new JsonReader().parse(text.startsWith("\uFEFF") ? text.substring(1) : text);
+        LayoutDocument doc=new LayoutDocument(file.toAbsolutePath().normalize(), json);
+        doc.source=bytes;
+        return doc;
+    }
+
+    private LayoutDocument(Path file, JsonValue json) {
+        this.file = file;
+        this.json = json;
+        JsonValue content = json.get("Content");
+        if (content != null) content = content.get("Content");
+        if (content == null || !content.has("ObjectData")) throw new IllegalArgumentException("找不到 Cocos 的 Content.Content.ObjectData");
+        root = new Node(content.get("ObjectData"), null);
+        JsonValue size = root.data.get("Size");
+        width = size == null ? 0 : size.getFloat("X", 0);
+        height = size == null ? 0 : size.getFloat("Y", 0);
+        if (!(width > 0 && height > 0)) throw new IllegalArgumentException("布局根节点缺少有效尺寸");
+    }
+
+
+    static LayoutDocument blank() {
+        return new LayoutDocument(null, new JsonReader().parse(
+            "{Version:\"3.10.0.0\",Name:Layout,Content:{Content:{UsedResources:[],AnimationList:[]," +
+            "Animation:{Duration:0,Speed:1,Timelines:[],ctype:TimelineActionData},ObjectData:{ctype:SingleNodeObjectData,Name:Root,Size:{X:1080,Y:1920}}}}}"));
+    }
+
+    Node insert(Node parent, String name, String path, String atlas, float x, float y, float w, float h) {
+        JsonValue child = new JsonValue(JsonValue.ValueType.object);
+        child.addChild("Name", new JsonValue(name));
+        child.addChild("ctype", new JsonValue(path == null ? "SingleNodeObjectData" : "SpriteObjectData"));
+        if (path != null) {
+            JsonValue file = new JsonValue(JsonValue.ValueType.object);
+            file.addChild("Type",new JsonValue(atlas.isEmpty() ? "Normal" : "PlistSubImage"));
+            file.addChild("Path", new JsonValue(path));
+            file.addChild("Plist", new JsonValue(atlas));
+            child.addChild("FileData", file);
+        }
+        child.addChild("Position", pair("X", x, "Y", y));
+        child.addChild("Size", pair("X", w, "Y", h));
+        child.addChild("AnchorPoint", pair("ScaleX", .5f, "ScaleY", .5f));
+        if (!parent.data.has("Children")) parent.data.addChild("Children", new JsonValue(JsonValue.ValueType.array));
+        parent.data.get("Children").addChild(child);
+        int z = 0;
+        for (Node sibling : parent.children) z = Math.max(z,sibling.data.getInt("ZOrder",0));
+        child.addChild("ZOrder",new JsonValue(z));
+        Node node = new Node(child, parent);
+        node.inserted = true;
+        parent.nodes.add(node);
+        return node;
+    }
+
+    void detach(Node node) {
+        Node parent = node.parent;
+        int index = parent.nodes.indexOf(node);
+        parent.nodes.remove(index);
+        parent.data.get("Children").remove(index);
+    }
+
+    void attach(Node node) {
+        node.parent.nodes.add(node);
+        node.parent.data.get("Children").addChild(node.data);
+    }
+
+    private static JsonValue pair(String a, float x, String b, float y) {
+        JsonValue pair = new JsonValue(JsonValue.ValueType.object);
+        pair.addChild(a, new JsonValue(x));
+        pair.addChild(b, new JsonValue(y));
+        return pair;
+    }
+}

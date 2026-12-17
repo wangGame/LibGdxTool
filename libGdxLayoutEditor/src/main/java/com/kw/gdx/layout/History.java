@@ -1,0 +1,78 @@
+package com.kw.gdx.layout;
+
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.utils.JsonValue;
+import com.kw.gdx.layout.LayoutDocument.Node;
+
+import java.util.*;
+
+/** One entry per gesture, including the exact previous JSON fields, even when absent. */
+final class History {
+    private static final class Entry {
+        long before,after;
+        Node node;
+        Runnable undo,redo;
+        boolean insertion;
+    }
+
+    private final Deque<Entry> past = new ArrayDeque<>(), future = new ArrayDeque<>();
+    private long revision, sequence, saved;
+
+    boolean dirty() { return revision != saved; }
+    boolean canUndo() { return !past.isEmpty(); }
+    boolean canRedo() { return !future.isEmpty(); }
+    void markSaved() { saved = revision; }
+
+    private void record(Node node,boolean insertion,Runnable undo,Runnable redo) {
+        Entry e = new Entry();
+        e.node=node; e.insertion=insertion; e.undo=undo; e.redo=redo;
+        e.before=revision;
+        e.after=revision=++sequence;
+        past.push(e);
+        if (past.size()>200) past.removeLast();
+        future.clear();
+    }
+
+    void insert(PreviewScene scene,Node n) {
+        Actor actor = scene.actors.get(n);
+        Group parent = actor.getParent();
+        record(n,true,() -> {
+            actor.remove();
+            scene.doc.detach(n);
+            scene.actors.remove(n);
+            scene.nodes.remove(actor);
+        },() -> {
+            scene.doc.attach(n);
+            parent.addActor(actor);
+            scene.actors.put(n,actor);
+            scene.nodes.put(actor,n);
+        });
+    }
+
+    void edit(Node n,Actor actor,Pose before,Pose after) {
+        Map<String,JsonValue> next=after.changes(n.data,before);
+        if (next.isEmpty()) { before.apply(n,actor); return; }
+        Map<String,JsonValue> previous=new LinkedHashMap<>();
+        for (String key:next.keySet()) previous.put(key,n.data.get(key));
+        Runnable redo=() -> apply(n,actor,after,next);
+        redo.run();
+        record(n,false,() -> apply(n,actor,before,previous),redo);
+    }
+
+    private static void apply(Node node,Actor actor,Pose pose,Map<String,JsonValue> fields) {
+        fields.forEach((key,value) -> {
+            node.data.remove(key);
+            if (value!=null) node.data.addChild(key,value);
+        });
+        pose.apply(node,actor);
+    }
+
+    Node step(boolean redo) {
+        Entry entry=(redo ? future : past).pop();
+        (redo ? entry.redo : entry.undo).run();
+        (redo ? past : future).push(entry);
+        revision=redo ? entry.after : entry.before;
+        return entry.insertion && !redo ? entry.node.parent : entry.node;
+    }
+}
