@@ -30,11 +30,17 @@ final class Board extends ApplicationAdapter {
     private boolean fitted = true;
     PreviewScene scene;
     Node selected;
+    final java.util.Set<Node> multi=new java.util.LinkedHashSet<>();
+    final Arrange.Snap snap=new Arrange.Snap();
+    Consumer<Node> toggle;
+    boolean snapping=true;
+    void enqueue(Runnable action) { jobs.add(action); }
     History history=new History();
     Runnable live=() -> {}, committed=() -> {};
     java.util.function.IntConsumer shortcut=key -> {};
     private Gesture gesture;
     private Pose preview;
+    private final java.util.Map<Node,Pose> companions=new java.util.LinkedHashMap<>();
     boolean blocked;
     java.util.function.BooleanSupplier validate=() -> true;
 
@@ -42,8 +48,20 @@ final class Board extends ApplicationAdapter {
         if (gesture==null) return;
         Gesture g=gesture;
         gesture=null;
-        if (accept && preview!=null) history.edit(g.node,g.actor,g.start,preview);
-        else g.start.apply(g.node,g.actor);
+        snap.clear();
+        if (accept && preview!=null) {
+            history.together(g.node,false,() -> {
+                history.edit(g.node,g.actor,g.start,preview);
+                companions.forEach((n,p) -> {
+                    Actor actor=scene.actors.get(n);
+                    history.edit(n,actor,p,new Pose(n,actor));
+                });
+            });
+        } else {
+            g.start.apply(g.node,g.actor);
+            companions.forEach((n,p) -> p.apply(n,scene.actors.get(n)));
+        }
+        companions.clear();
         preview=null;
         committed.run();
     }
@@ -78,7 +96,10 @@ final class Board extends ApplicationAdapter {
         }
         if (handle==Gesture.MOVE && !pinned) {
             Node hit=pick(scene.root,point);
-            selection.accept(hit==null ? scene.doc.root : hit);
+            if (shift() && hit!=null && hit.parent!=null) { toggle.accept(hit); return; }
+            if (multi.size()>1 && multi.contains(hit) && multi.stream().allMatch(n -> n.parent==hit.parent)) {
+                for(Node n:multi) if(n!=selected) companions.put(n,new Pose(n,scene.actors.get(n)));
+            } else selection.accept(hit==null ? scene.doc.root : hit);
             a=scene.actors.get(selected);
         }
         if (a!=null && a!=scene.root) gesture=new Gesture(selected,a,point,handle,shift());
@@ -86,7 +107,12 @@ final class Board extends ApplicationAdapter {
 
     private void drag(int x,int y) {
         preview=gesture.update(world(x,y),shift());
+        snap.clear();
+        if (snapping && companions.isEmpty() && gesture.handle==Gesture.MOVE && !ctrl() &&
+            (preview.x!=gesture.start.x || preview.y!=gesture.start.y))
+            snap.move(scene,gesture.node,preview,7/scale);
         preview.apply(gesture.node,gesture.actor);
+        companions.forEach((n,p) -> scene.actors.get(n).setPosition(p.x+(preview.x-gesture.start.x),p.y+(preview.y-gesture.start.y)));
         live.run();
     }
 
@@ -183,6 +209,7 @@ final class Board extends ApplicationAdapter {
             history=new History();
             stage.addActor(scene.root);
             selected = doc.root;
+            multi.clear();
             fit();
             ready.run();
         });
@@ -246,7 +273,22 @@ final class Board extends ApplicationAdapter {
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(.36f, .42f, .51f, 1);
         shapes.rect(0, 0, w, h);
+        shapes.setColor(.48f,.7f,1,1);
+        for(Node n:multi) {
+            Actor extra=scene.actors.get(n);
+            if(extra==null || n==selected) continue;
+            Vector2[] corners=Gesture.handles(extra,px);
+            for(int i=0;i<8;i+=2) shapes.line(corners[i],corners[(i+2)%8]);
+        }
         Actor a = scene.actors.get(selected);
+        if (gesture!=null && a!=null && a.hasParent()) {
+            Group parent=a.getParent();
+            shapes.setColor(1,.49f,.74f,1);
+            if(!Float.isNaN(snap.x)) shapes.line(parent.localToStageCoordinates(new Vector2(snap.x,-1000)),
+                parent.localToStageCoordinates(new Vector2(snap.x,parent.getHeight()+1000)));
+            if(!Float.isNaN(snap.y)) shapes.line(parent.localToStageCoordinates(new Vector2(-1000,snap.y)),
+                parent.localToStageCoordinates(new Vector2(parent.getWidth()+1000,snap.y)));
+        }
         if (a != null && a != scene.root) {
             Vector2[] handles=Gesture.handles(a,px);
             shapes.setColor(.28f,.94f,.79f,1);

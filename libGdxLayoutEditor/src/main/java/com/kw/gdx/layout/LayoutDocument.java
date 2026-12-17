@@ -24,7 +24,8 @@ public final class LayoutDocument {
         public String name;
         public final String type;
         boolean inserted;
-        public final Node parent;
+        final String originalFont;
+        public Node parent;
         private final List<Node> nodes = new ArrayList<>();
         public final List<Node> children = Collections.unmodifiableList(nodes);
 
@@ -32,6 +33,8 @@ public final class LayoutDocument {
             this.data = data;
             this.parent = parent;
             type = data.getString("ctype", "");
+            JsonValue font=data.get("LabelBMFontFile_CNB");
+            originalFont=font==null ? "" : font.getString("Path","");
             name = data.getString("Name", "");
             JsonValue list = data.get("Children");
             if (list != null) for (JsonValue child : list) nodes.add(new Node(child, this));
@@ -87,15 +90,17 @@ public final class LayoutDocument {
     }
 
     Node insert(Node parent, String name, String path, String atlas, float x, float y, float w, float h) {
+        boolean font=path!=null && path.toLowerCase(java.util.Locale.ROOT).endsWith(".fnt");
         JsonValue child = new JsonValue(JsonValue.ValueType.object);
         child.addChild("Name", new JsonValue(name));
-        child.addChild("ctype", new JsonValue(path == null ? "SingleNodeObjectData" : "SpriteObjectData"));
+        child.addChild("ctype", new JsonValue(path == null ? "SingleNodeObjectData" : font ? "TextBMFontObjectData" : "SpriteObjectData"));
         if (path != null) {
             JsonValue file = new JsonValue(JsonValue.ValueType.object);
             file.addChild("Type",new JsonValue(atlas.isEmpty() ? "Normal" : "PlistSubImage"));
             file.addChild("Path", new JsonValue(path));
             file.addChild("Plist", new JsonValue(atlas));
-            child.addChild("FileData", file);
+            child.addChild(font ? "LabelBMFontFile_CNB" : "FileData", file);
+            if (font) child.addChild("LabelText",new JsonValue("123"));
         }
         child.addChild("Position", pair("X", x, "Y", y));
         child.addChild("Size", pair("X", w, "Y", h));
@@ -109,6 +114,18 @@ public final class LayoutDocument {
         node.inserted = true;
         parent.nodes.add(node);
         return node;
+    }
+
+    static void children(Node parent,List<Node> children) {
+        parent.data.remove("Children");
+        JsonValue list=new JsonValue(JsonValue.ValueType.array);
+        parent.data.addChild("Children",list);
+        parent.nodes.clear();
+        for (Node n:children) {
+            list.addChild(n.data);
+            n.parent=parent;
+            parent.nodes.add(n);
+        }
     }
 
     void detach(Node node) {

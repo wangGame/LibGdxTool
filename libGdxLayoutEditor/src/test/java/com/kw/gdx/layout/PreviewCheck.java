@@ -14,9 +14,13 @@ public final class PreviewCheck extends ApplicationAdapter {
     private int count, errors, warnings;
     private Stage stage;
     private Path scratch;
-    private Path image;
+    private Path image,font,alternate;
 
     public static void main(String[] args) throws Exception {
+        Thread.setDefaultUncaughtExceptionHandler((thread,ex) -> {
+            ex.printStackTrace();
+            System.exit(1);
+        });
         AssetIndex index = new AssetIndex(Paths.get(args[0]));
         PreviewCheck test = new PreviewCheck();
         for (Path asset:index.files) {
@@ -25,6 +29,13 @@ public final class PreviewCheck extends ApplicationAdapter {
                 break;
             }
         }
+        for (Path asset:index.files) {
+            if (!index.invalidFonts.containsKey(asset) && asset.toString().toLowerCase(Locale.ROOT).endsWith(".fnt")) {
+                if(test.font==null) test.font=index.root.resolve(asset);
+                else { test.alternate=index.root.resolve(asset); break; }
+            }
+        }
+        System.out.println("Unavailable font files="+index.invalidFonts.size()+"  Test fonts="+test.font+"  "+test.alternate);
         for (Path path : index.layouts) test.files.add(index.root.resolve(path));
         if (test.files.isEmpty()) throw new IllegalArgumentException("No layouts found");
         Files.createDirectories(Paths.get("build"));
@@ -64,7 +75,25 @@ public final class PreviewCheck extends ApplicationAdapter {
             history.edit(group,actor,before,after);
             history.step(false);
             history.step(true);
-            if (image!=null) first.insert(group,AssetIndex.regions(image).get(0),null,null);
+            if(image!=null) {
+                LayoutDocument.Node picture=first.insert(group,AssetIndex.regions(image).get(0),null,null);
+                com.badlogic.gdx.graphics.g2d.TextureRegion region=first.imageRegion(picture);
+                Artwork.patch(true,region.getRegionWidth(),region.getRegionHeight(),0,0,0,0)
+                    .forEach((key,value) -> picture.data.addChild(key,value));
+                if(font!=null) {
+                    LayoutDocument.Node text=first.insert(group,AssetIndex.regions(font).get(0),null,null);
+                    if(alternate!=null) {
+                        Artwork.replaceFont(first,history,text,alternate);
+                        history.step(false);
+                        history.step(true);
+                    }
+                    Arrange pair=new Arrange(first,Arrays.asList(picture,text));
+                    pair.align(history,1);
+                    pair.group(history);
+                    history.step(false);
+                    history.step(true);
+                }
+            }
             new LayoutFile(first.doc,scratch).save(copy,false);
         } finally { first.dispose(); }
         PreviewScene second=new PreviewScene(LayoutDocument.read(copy),scratch);
@@ -79,6 +108,18 @@ public final class PreviewCheck extends ApplicationAdapter {
                 !p.rgba.equals("AB1122CC") || !second.warnings.isEmpty() ||
                 group.children.size()!=(image==null?0:1))
                 throw new IllegalStateException("Saved transform or resources did not round-trip: "+second.warnings);
+            if(image!=null) {
+                LayoutDocument.Node inner=font==null?group:group.children.get(0);
+                com.badlogic.gdx.scenes.scene2d.ui.Image pic=(com.badlogic.gdx.scenes.scene2d.ui.Image)second.actors.get(inner.children.get(0));
+                if(!(pic.getDrawable() instanceof com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable))
+                    throw new IllegalStateException("Missing nine patch");
+                if(font!=null) {
+                    LayoutDocument.Node label=inner.children.get(1);
+                    if(!(second.actors.get(label) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label)
+                        || !scratch.resolve(label.resource()).normalize().equals(alternate==null?font:alternate))
+                        throw new IllegalStateException("Missing bitmap font");
+                }
+            }
             System.out.println("Edited layout round-trip OK");
         } finally { stage.clear(); second.dispose(); }
     }

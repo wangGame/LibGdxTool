@@ -73,6 +73,14 @@ public final class LayoutStudio extends JFrame {
         Canvas canvas = gl.getCanvas();
         canvas.setMinimumSize(new Dimension(100,100));
         board.attach(canvas);
+        board.toggle=node -> {
+            TreePath path=paths.get(node);
+            if(board.selected==board.scene.doc.root) tree.setSelectionPath(path);
+            else if(tree.isPathSelected(path)) {
+                if(tree.getSelectionCount()>1) tree.removeSelectionPath(path);
+            } else tree.addSelectionPath(path);
+            tree.scrollPathToVisible(path);
+        };
         board.live=properties::refresh;
         board.validate=properties::apply;
         board.committed=() -> {
@@ -82,6 +90,7 @@ public final class LayoutStudio extends JFrame {
             updateHistory();
         };
         board.shortcut=key -> {
+            if(key==com.badlogic.gdx.Input.Keys.G) arrange(-1);
             if (key==com.badlogic.gdx.Input.Keys.S) {
                 boolean as=com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_LEFT)
                     || com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_RIGHT);
@@ -90,6 +99,7 @@ public final class LayoutStudio extends JFrame {
             if (key==com.badlogic.gdx.Input.Keys.Z) step(false);
             if (key==com.badlogic.gdx.Input.Keys.Y) step(true);
         };
+        shortcut("control G",() -> arrange(-1));
         shortcut("control S",() -> save(false));
         shortcut("control shift S",() -> save(true));
         shortcut("control Z",() -> step(false));
@@ -114,7 +124,28 @@ public final class LayoutStudio extends JFrame {
         tools.setBorder(new EmptyBorder(7,14,7,6));
         tools.add(title);
         tools.add(row(zoom,button("1 : 1", () -> board.zoom(1)),button("适应画布",board::fit)),BorderLayout.EAST);
-        middle.add(tools,BorderLayout.NORTH);
+        JPanel commands=panel(PANEL,0);
+        commands.add(tools,BorderLayout.NORTH);
+        JButton align=button("对齐…",() -> {});
+        JPopupMenu menu=new JPopupMenu();
+        menu.setLightWeightPopupEnabled(false);
+        for(int i=0;i<Arrange.commands.length;i++) {
+            int mode=i;
+            JMenuItem item=new JMenuItem(Arrange.commands[i]);
+            item.addActionListener(e -> arrange(mode));
+            menu.add(item);
+        }
+        align.addActionListener(e -> menu.show(align,0,align.getHeight()));
+        JCheckBox snap=new JCheckBox("吸附",true);
+        snap.setForeground(MINT);
+        snap.setOpaque(false);
+        snap.setFont(BODY);
+        snap.addActionListener(e -> board.snapping=snap.isSelected());
+        snap.setToolTipText("移动时吸附父容器和同级节点的边缘或中心，Ctrl 临时关闭");
+        JPanel actions=row(snap,align,button("分组",() -> arrange(-1)),button("九宫格",this::ninePatch));
+        actions.setBorder(new EmptyBorder(0,6,7,0));
+        commands.add(actions);
+        middle.add(commands,BorderLayout.NORTH);
         // LWJGL sizes the native surface to the entire parent, including on HiDPI screens.
         JPanel surface = panel(BACK,0);
         surface.add(canvas);
@@ -132,7 +163,7 @@ public final class LayoutStudio extends JFrame {
         bottom.setBorder(new EmptyBorder(5,14,5,10));
         bottom.add(status);
         problems.setVisible(false);
-        bottom.add(row(problems,label("拖边框改大小    Shift 缩放    Alt 移锚点    Ctrl 移组    右键平移", SMALL,DIM)),BorderLayout.EAST);
+        bottom.add(row(problems,label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL,DIM)),BorderLayout.EAST);
         main.add(bottom,BorderLayout.SOUTH);
         Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         setMinimumSize(new Dimension(990,710));
@@ -191,7 +222,7 @@ public final class LayoutStudio extends JFrame {
         tree.setFont(BODY);
         tree.setBackground(PANEL);
         tree.setRowHeight(28);
-        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         tree.setCellRenderer((t,item,s,expanded,leaf,row,focus) -> {
             Node node = (Node)((DefaultMutableTreeNode)item).getUserObject();
             String mark = "Group".equals(node.kind()) ? "G" : "BitmapFont".equals(node.kind()) ? "T" : "I";
@@ -202,15 +233,20 @@ public final class LayoutStudio extends JFrame {
             return cell;
         });
         tree.addTreeSelectionListener(e -> {
-            DefaultMutableTreeNode current = (DefaultMutableTreeNode)tree.getLastSelectedPathComponent();
-            if (current!=null) {
-                Node next=(Node)current.getUserObject();
-                if (next!=board.selected && paths.containsKey(board.selected) && !properties.apply()) {
-                    tree.setSelectionPath(paths.get(board.selected));
-                    return;
-                }
-                select(next);
+            TreePath[] selected=tree.getSelectionPaths();
+            if(selected==null) { board.multi.clear(); return; }
+            TreePath lead=e.getNewLeadSelectionPath();
+            if(lead==null || !tree.isPathSelected(lead)) lead=selected[selected.length-1];
+            Node next=(Node)((DefaultMutableTreeNode)lead.getLastPathComponent()).getUserObject();
+            if(next!=board.selected && paths.containsKey(board.selected) && !properties.apply()) {
+                tree.setSelectionPath(paths.get(board.selected));
+                return;
             }
+            board.multi.clear();
+            for(TreePath path:selected) board.multi.add((Node)((DefaultMutableTreeNode)path.getLastPathComponent()).getUserObject());
+            board.selected=next;
+            count.setText(paths.size()+" 节点"+(selected.length>1?"  /  已选 "+selected.length:""));
+            properties.refresh();
         });
         hierarchy.add(scroll(tree));
         left.add(hierarchy);
@@ -376,9 +412,48 @@ public final class LayoutStudio extends JFrame {
         } catch (Exception e) { error(e.toString()); }
     }
 
+    private void arrange(int mode) {
+        if(loading || file==null || !properties.apply()) return;
+        board.finish(true);
+        try {
+            Arrange arrange=new Arrange(board.scene,board.multi);
+            if(mode<0) {
+                Node group=arrange.group(board.history);
+                rebuild(group);
+                message("已分组    "+group+"    ·    原节点保留名称，父节点已变化");
+            } else {
+                arrange.align(board.history,mode);
+                properties.refresh();
+                message(Arrange.commands[mode]+"    ·    "+arrange.nodes.size()+" 个节点");
+            }
+            updateHistory();
+        } catch(IllegalArgumentException ex) { warning(ex.getMessage()); }
+    }
+
+    private void ninePatch() {
+        if(loading || file==null || !properties.apply()) return;
+        board.finish(true);
+        try {
+            Artwork.editPatch(this,board.scene,board.history,board.selected);
+            board.committed.run();
+        } catch(RuntimeException ex) { warning("九宫格    "+ex.getMessage()); }
+    }
+
     private void place(AssetIndex.Art art, Point drop) {
         if (loading || file==null || !properties.apply()) return;
         board.finish(true);
+        if(art!=null && art.font() && drop==null &&
+            board.scene.actors.get(board.selected) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label) {
+            PreviewScene current=board.scene;
+            Node label=board.selected;
+            board.enqueue(() -> {
+                if(board.scene!=current || board.blocked) return;
+                Artwork.replaceFont(current,board.history,label,art.file);
+                board.committed.run();
+                message("已切换字体    "+art.title());
+            });
+            return;
+        }
         board.insert(art,drop,node -> {
             updateHistory();
             rebuild(node);
@@ -408,7 +483,7 @@ public final class LayoutStudio extends JFrame {
     private void select(Node node) {
         board.selected = node;
         TreePath path = paths.get(node);
-        if (!path.equals(tree.getSelectionPath())) {
+        if (tree.getSelectionCount()!=1 || !path.equals(tree.getSelectionPath())) {
             tree.setSelectionPath(path);
             tree.scrollPathToVisible(path);
             return;

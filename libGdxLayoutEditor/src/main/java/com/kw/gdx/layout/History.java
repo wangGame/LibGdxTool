@@ -24,14 +24,30 @@ final class History {
     boolean canRedo() { return !future.isEmpty(); }
     void markSaved() { saved = revision; }
 
-    private void record(Node node,boolean insertion,Runnable undo,Runnable redo) {
+    void record(Node node,boolean insertion,Runnable undo,Runnable redo) {
         Entry e = new Entry();
         e.node=node; e.insertion=insertion; e.undo=undo; e.redo=redo;
+        if (batch!=null) { batch.add(e); return; }
         e.before=revision;
         e.after=revision=++sequence;
         past.push(e);
         if (past.size()>200) past.removeLast();
         future.clear();
+    }
+
+    private List<Entry> batch;
+
+    void together(Node selection, boolean insertion, Runnable action) {
+        List<Entry> steps=new ArrayList<>();
+        batch=steps;
+        try { action.run(); }
+        catch (RuntimeException ex) {
+            for (int i=steps.size()-1;i>=0;i--) steps.get(i).undo.run();
+            throw ex;
+        } finally { batch=null; }
+        if (!steps.isEmpty()) record(selection,insertion,() -> {
+            for (int i=steps.size()-1;i>=0;i--) steps.get(i).undo.run();
+        },() -> steps.forEach(e -> e.redo.run()));
     }
 
     void insert(PreviewScene scene,Node n) {

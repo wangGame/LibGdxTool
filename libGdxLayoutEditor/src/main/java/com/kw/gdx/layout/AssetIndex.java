@@ -11,6 +11,18 @@ import java.util.stream.Stream;
 
 final class AssetIndex {
     final Path root;
+    final Map<Path,String> invalidFonts=new HashMap<>();
+
+    private void checkFont(Path file,Path relative) {
+        try {
+            com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData data=
+                new com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData(new FileHandle(file.toFile()),false);
+            for(String page:data.getImagePaths()) if(page==null || !Files.isRegularFile(Paths.get(page))) {
+                invalidFonts.put(relative,"字体缺少贴图  "+page);
+                break;
+            }
+        } catch(RuntimeException e) { invalidFonts.put(relative,"无法解析字体  "+relative); }
+    }
     final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
 
     AssetIndex(Path directory) throws IOException {
@@ -21,8 +33,9 @@ final class AssetIndex {
             paths.filter(Files::isRegularFile).forEach(file -> {
                 Path rel = root.relativize(file);
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+                if (name.endsWith(".fnt")) checkFont(file,rel);
                 if (name.endsWith(".json") && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
-                if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".atlas") || name.endsWith(".plist"))
+                if (name.endsWith(".fnt") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".atlas") || name.endsWith(".plist"))
                     files.add(rel);
             });
         }
@@ -45,6 +58,7 @@ final class AssetIndex {
             this.h = h;
             this.rotate = rotate;
         }
+        boolean font() { return file.toString().toLowerCase(Locale.ROOT).endsWith(".fnt"); }
         String title() { return region == null ? file.getFileName().toString() : region; }
     }
 

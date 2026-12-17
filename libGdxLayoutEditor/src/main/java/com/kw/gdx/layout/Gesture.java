@@ -12,7 +12,7 @@ final class Gesture {
     final Actor actor;
     final Pose start;
     private final Vector2 down;
-    private final int handle;
+    final int handle;
     private final boolean stretch;
 
     Gesture(Node node,Actor actor,Vector2 stagePoint,int handle,boolean scale) {

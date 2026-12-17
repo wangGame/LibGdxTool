@@ -140,6 +140,17 @@ final class PropertiesPanel extends JPanel {
             warn.accept("空 Panel 的旋转和缩放已在编辑器预览，游戏加载器可能忽略。可用 Group 包裹图片。");
         }
         pending=false;
+        if(p.font) {
+            com.badlogic.gdx.scenes.scene2d.ui.Label label=(com.badlogic.gdx.scenes.scene2d.ui.Label)board.scene.actors.get(node);
+            java.util.Set<Character> missing=new java.util.LinkedHashSet<>();
+            for(char c:p.text.toCharArray())
+                if(!Character.isWhitespace(c) && label.getStyle().font.getData().getGlyph(c)==null) missing.add(c);
+            if(!missing.isEmpty()) {
+                source.setText("缺字 "+missing);
+                source.setToolTipText("缺字 "+missing+"   "+node.resource());
+            }
+            text.setToolTipText("双击右侧 .fnt 切换字体，拖入画布新建文字");
+        }
         updating=false;
     }
 

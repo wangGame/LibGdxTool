@@ -5,6 +5,8 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.*;
 import com.badlogic.gdx.scenes.scene2d.*;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
@@ -69,6 +71,22 @@ final class PreviewScene implements Disposable {
         return new TextureAtlas.AtlasRegion(found);
     }
 
+    BitmapFont font(Path file) {
+        BitmapFont font=(BitmapFont)assets.computeIfAbsent(file.normalize(),p -> new BitmapFont(new FileHandle(p.toFile())));
+        font.setUseIntegerPositions(false);
+        font.getData().ascent=0;
+        font.getData().capHeight=font.getData().lineHeight;
+        return font;
+    }
+
+    TextureRegion imageRegion(Node node) {
+        com.badlogic.gdx.utils.JsonValue f=node.data.get("FileData");
+        if(f==null) throw new IllegalArgumentException("图片没有资源路径");
+        String atlas=f.getString("Plist","");
+        String path=f.getString("Path","");
+        return region(base.resolve(atlas.isEmpty()?path:atlas),atlas.isEmpty()?null:path.replace(".png",""));
+    }
+
     Node insert(Node selected, AssetIndex.Art art, Float x, Float y) {
         Node parent = selected;
         while (parent != null && (!(actors.get(parent) instanceof Group) || !"Group".equals(parent.kind())))
@@ -80,6 +98,14 @@ final class PreviewScene implements Disposable {
         if (art == null) {
             actor = new Group();
             actor.setSize(240, 160);
+        } else if (art.font()) {
+            BitmapFont font=font(art.file);
+            Label label=new Label("123",new Label.LabelStyle(font,com.badlogic.gdx.graphics.Color.WHITE));
+            label.setAlignment(Align.center);
+            label.setSize(Math.max(100,label.getPrefWidth()),Math.max(font.getLineHeight(),label.getPrefHeight()));
+            actor=label;
+            name="Label";
+            path=base.relativize(art.file).toString().replace('\\','/');
         } else {
             TextureRegion region = region(art.file, art.region);
             actor = region instanceof TextureAtlas.AtlasRegion ?
@@ -168,9 +194,7 @@ final class PreviewScene implements Disposable {
 
         @Override public BitmapFont findBitmapFont(FileData f) {
             Path file = base.resolve(f.Path).normalize();
-            BitmapFont font = (BitmapFont)assets.computeIfAbsent(file, p -> new BitmapFont(new FileHandle(p.toFile())));
-            font.setUseIntegerPositions(false);
-            return font;
+            return font(file);
         }
     }
 

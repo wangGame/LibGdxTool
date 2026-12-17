@@ -77,6 +77,9 @@ final class Pose {
             Label label=(Label)a;
             if (!text.contentEquals(label.getText())) label.setText(text);
             label.setFontScale(sx,sy);
+            int horizontal=ax==0 ? com.badlogic.gdx.utils.Align.left : ax==1 ? com.badlogic.gdx.utils.Align.right : 0;
+            int vertical=ay==0 ? com.badlogic.gdx.utils.Align.bottom : ay==1 ? com.badlogic.gdx.utils.Align.top : 0;
+            label.setAlignment(horizontal|vertical);
         }
         else a.setScale(sx,sy);
         a.setRotation(rotation);

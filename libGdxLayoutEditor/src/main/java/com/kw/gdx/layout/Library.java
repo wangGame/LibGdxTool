@@ -24,7 +24,7 @@ import static com.kw.gdx.layout.Style.*;
 final class Library extends JPanel {
     private final JTextField query = field();
     private final JButton back = button("返回", this::back);
-    private final JLabel caption = label("图片与合图", BOLD, TEXT);
+    private final JLabel caption = label("图片、合图与字体", BOLD, TEXT);
     private final JList<Object> list = new JList<>();
     private final Consumer<String> status;
     private final BiConsumer<AssetIndex.Art,Point> place;
@@ -82,7 +82,12 @@ final class Library extends JPanel {
                 Path p = (Path)value;
                 name = p.getFileName().toString();
                 path = p.getParent() == null ? "." : p.getParent().toString();
-                if (pack(p)) icon.setText(name.toLowerCase(Locale.ROOT).endsWith(".plist") ? "PLIST" : "ATLAS");
+                if (index.invalidFonts.containsKey(p)) {
+                    icon.setText("缺失");
+                    icon.setForeground(GOLD);
+                    path=index.invalidFonts.get(p);
+                } else if (name.toLowerCase(Locale.ROOT).endsWith(".fnt")) icon.setText("FNT");
+                else if (pack(p)) icon.setText(name.toLowerCase(Locale.ROOT).endsWith(".plist") ? "PLIST" : "ATLAS");
             } else {
                 AssetIndex.Art a = (AssetIndex.Art)value;
                 name = a.title();
@@ -156,6 +161,7 @@ final class Library extends JPanel {
         Object item = list.getSelectedValue();
         if (item instanceof AssetIndex.Art) return (AssetIndex.Art)item;
         if (!(item instanceof Path) || pack((Path)item)) return null;
+        if(index.invalidFonts.containsKey(item)) { status.accept(index.invalidFonts.get(item)); return null; }
         Path path = index.root.resolve((Path)item);
         return new AssetIndex.Art(path,path,null,0,0,0,0,false);
     }
@@ -174,12 +180,15 @@ final class Library extends JPanel {
                 filter();
                 status.accept("合图包含 " + parts.size() + " 张图片");
             } catch (RuntimeException e) { status.accept("合图读取失败  " + e.getMessage()); }
-        } else place.accept(selectedArt(),null);
+        } else {
+            AssetIndex.Art art=selectedArt();
+            if(art!=null) place.accept(art,null);
+        }
     }
 
     private void back() {
         parts = null;
-        caption.setText("图片与合图");
+        caption.setText("图片、合图与字体");
         back.setVisible(false);
         query.setText(previous);
         filter();

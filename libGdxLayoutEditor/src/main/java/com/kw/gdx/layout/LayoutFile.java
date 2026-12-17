@@ -42,7 +42,7 @@ final class LayoutFile {
             if (original.isEmpty()) continue;
             String name=relative(directory,original);
             file.get(key).set(name);
-            if (node.inserted && known.add(name)) used.addChild(new JsonValue(name));
+            if ((node.inserted || (field.equals("LabelBMFontFile_CNB") && !original.equals(node.originalFont))) && known.add(name)) used.addChild(new JsonValue(name));
         }
         JsonValue children=data.get("Children");
         int i=0;
