@@ -154,6 +154,8 @@ final class PropertiesPanel extends JPanel {
         updating=false;
     }
 
+    java.util.function.Predicate<String> confirmRename=name -> true;
+
     boolean apply() {
         if (!pending || node==null || node.parent==null) return true;
         if (board.blocked || board.selected!=node) return false;
@@ -177,6 +179,10 @@ final class PropertiesPanel extends JPanel {
                 return invalid("尺寸不能为负，缩放不能为零，请检查数值范围");
             p.touch=touch.isSelected(); p.visible=visible.isSelected();
         } catch (NumberFormatException e) { return invalid("请填写有效的数字"); }
+        if(!old.name.equals(p.name) && !confirmRename.test(old.name)) {
+            refresh();
+            return false;
+        }
         board.history.edit(node,a,old,p);
         pending=false;
         board.committed.run();

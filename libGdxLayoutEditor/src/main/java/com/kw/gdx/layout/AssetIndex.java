@@ -11,6 +11,10 @@ import java.util.stream.Stream;
 
 final class AssetIndex {
     final Path root;
+    LayoutAudit.Sources sources;
+    Path projectRoot() {
+        return root.endsWith("assets") && root.getParent()!=null ? root.getParent() : root;
+    }
     final Map<Path,String> invalidFonts=new HashMap<>();
 
     private void checkFont(Path file,Path relative) {
@@ -28,6 +32,8 @@ final class AssetIndex {
     AssetIndex(Path directory) throws IOException {
         Path path = directory.toAbsolutePath().normalize();
         root = Files.isDirectory(path.resolve("assets")) ? path.resolve("assets") : path;
+        try { sources=LayoutAudit.Sources.read(projectRoot()); }
+        catch(IOException ex) { sources=new LayoutAudit.Sources(); sources.errors++; }
         boolean cocos = Files.isDirectory(root.resolve("cocos"));
         try (Stream<Path> paths = Files.walk(root)) {
             paths.filter(Files::isRegularFile).forEach(file -> {

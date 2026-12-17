@@ -133,12 +133,41 @@ final class PreviewScene implements Disposable {
         return node;
     }
 
+    Node instantiate(Path file,Node parent) throws java.io.IOException {
+        LayoutDocument copy=Prefab.load(file,doc,base,parent);
+        Node node=copy.root.children.get(0);
+        String json=copy.json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json);
+        FileHandle memory=new FileHandle(file.toFile()) {
+            @Override public String readString(String charset) { return json; }
+        };
+        Group wrapper;
+        try {
+            wrapper=new Loader(memory,copy).createGroup();
+        } catch(RuntimeException ex) {
+            Prefab.walk(copy.root,n -> nodes.remove(actors.remove(n)));
+            throw ex;
+        }
+        actors.remove(copy.root);
+        nodes.remove(wrapper);
+        Actor actor=actors.get(node);
+        actor.remove();
+        node.parent=parent;
+        // The wrapper only serves as a parser input. The inserted subtree belongs to the live document.
+        if (!parent.data.has("Children")) parent.data.addChild("Children",new com.badlogic.gdx.utils.JsonValue(
+            com.badlogic.gdx.utils.JsonValue.ValueType.array));
+        doc.attach(node);
+        ((Group)actors.get(parent)).addActor(actor);
+        return node;
+    }
+
     private final class Loader extends ManagerUIEditor {
         private final Map<ObjectData,Node> source = new IdentityHashMap<>();
 
-        Loader() {
-            super(new FileHandle(doc.file.toFile()));
-            map(getExport1().Content.Content.ObjectData, doc.root);
+        Loader() { this(new FileHandle(doc.file.toFile()),doc); }
+
+        Loader(FileHandle file, LayoutDocument sourceDoc) {
+            super(file);
+            map(getExport1().Content.Content.ObjectData,sourceDoc.root);
         }
 
         private void map(ObjectData widget, Node node) {

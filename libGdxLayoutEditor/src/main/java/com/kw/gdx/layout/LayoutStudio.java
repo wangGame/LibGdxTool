@@ -24,6 +24,7 @@ public final class LayoutStudio extends JFrame {
     private final JLabel zoom = label("100%",BODY,MINT);
     private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移",SMALL,DIM);
     private final JLabel count = label("",SMALL,DIM);
+    private final JButton check=button("检查",this::audit);
     private final JButton problems = button("资源提示", this::warnings);
     private final JTextField filter = field();
     private final JList<Path> layouts = new JList<>();
@@ -81,6 +82,7 @@ public final class LayoutStudio extends JFrame {
             } else tree.addSelectionPath(path);
             tree.scrollPathToVisible(path);
         };
+        properties.confirmRename=this::confirmRename;
         board.live=properties::refresh;
         board.validate=properties::apply;
         board.committed=() -> {
@@ -142,7 +144,13 @@ public final class LayoutStudio extends JFrame {
         snap.setFont(BODY);
         snap.addActionListener(e -> board.snapping=snap.isSelected());
         snap.setToolTipText("移动时吸附父容器和同级节点的边缘或中心，Ctrl 临时关闭");
-        JPanel actions=row(snap,align,button("分组",() -> arrange(-1)),button("九宫格",this::ninePatch));
+        JButton prefab=button("预制体",() -> {});
+        JPopupMenu components=new JPopupMenu();
+        components.setLightWeightPopupEnabled(false);
+        components.add("保存选中节点…").addActionListener(e -> prefab(true));
+        components.add("插入独立副本…").addActionListener(e -> prefab(false));
+        prefab.addActionListener(e -> components.show(prefab,0,prefab.getHeight()));
+        JPanel actions=row(snap,align,button("分组",() -> arrange(-1)),button("九宫格",this::ninePatch),prefab,button("分辨率",this::resolution),check);
         actions.setBorder(new EmptyBorder(0,6,7,0));
         commands.add(actions);
         middle.add(commands,BorderLayout.NORTH);
@@ -166,7 +174,7 @@ public final class LayoutStudio extends JFrame {
         bottom.add(row(problems,label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL,DIM)),BorderLayout.EAST);
         main.add(bottom,BorderLayout.SOUTH);
         Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        setMinimumSize(new Dimension(990,710));
+        setMinimumSize(new Dimension(1150,710));
         setSize(Math.min(1440,screen.width), Math.min(940,screen.height));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -286,6 +294,7 @@ public final class LayoutStudio extends JFrame {
         LayoutDocument doc=board.scene.doc;
         String name=file.path==null ? "空白画布" : file.path.getFileName().toString();
         title.setText((dirty?"*  ":"")+name+"    /    "+(int)doc.width+" × "+(int)doc.height);
+        if(board.device!=null) title.setText("预览  ·  "+board.device);
         setTitle((dirty?"* ":"")+name+"  ·  Scene2D Layout Studio");
     }
 
@@ -412,6 +421,126 @@ public final class LayoutStudio extends JFrame {
         } catch (Exception e) { error(e.toString()); }
     }
 
+    private boolean confirmRename(String name) {
+        if(index==null || index.sources.references(name).isEmpty()) return true;
+        return JOptionPane.showConfirmDialog(this,new Object[]{"项目中有 findActor 调用使用「"+name+"」，改名不会修改 Java 代码。继续？",
+            AuditReport.page(index.sources.references(name))},"检查名称引用",JOptionPane.YES_NO_OPTION,
+            JOptionPane.WARNING_MESSAGE)==JOptionPane.YES_OPTION;
+    }
+
+    private boolean ready() {
+        if(loading || file==null) return false;
+        board.finish(true);
+        return properties.apply();
+    }
+
+    private void audit() {
+        if(!ready()) return;
+        AssetIndex project=index;
+        PreviewScene scene=board.scene;
+        String json=scene.doc.json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json);
+        String selected=board.selected==null?"":board.selected.name;
+        Map<String,String> renamed=new LinkedHashMap<>();
+        Prefab.walk(scene.doc.root,n -> {
+            if(!n.name.equals(n.originalName)) renamed.put(n.originalName,n.name);
+        });
+        List<Path> layouts=new ArrayList<>();
+        if(index!=null) for(Path relative:index.layouts) {
+            Path path=index.root.resolve(relative);
+            if(!path.equals(file.path)) layouts.add(path);
+        }
+        message("正在检查当前布局并扫描 Java 引用…");
+        check.setEnabled(false);
+        new SwingWorker<AuditReport,Void>() {
+            protected AuditReport doInBackground() throws Exception {
+                return new AuditReport(project==null?null:project.projectRoot(),scene.base,json,selected,renamed,layouts);
+            }
+            protected void done() {
+                check.setEnabled(true);
+                if(board.scene!=scene || loading) return;
+                try {
+                    AuditReport report=get();
+                    if(project!=null) project.sources=report.sources;
+                    message("检查完成    "+report.audit.issues.size()+" 个资源问题");
+                    JOptionPane.showMessageDialog(LayoutStudio.this,report.tabs(),"布局检查  ·  点击检查时的快照",JOptionPane.PLAIN_MESSAGE);
+                } catch(Exception ex) { warning("检查失败    "+ex.getMessage()); }
+            }
+        }.execute();
+    }
+
+    private void prefab(boolean saveComponent) {
+        if(!ready()) return;
+        Node selected=board.selected;
+        if(selected==null || board.multi.size()>1) { warning("请选择单个节点，多选内容可先分组"); return; }
+        if(saveComponent && selected.parent==null) { warning("请选中画布下的组或单个节点"); return; }
+        Path root=index==null?(file.path==null?board.scene.base:file.path.getParent()):index.projectRoot();
+        Path folder=root.resolve("layout-prefabs");
+        JFileChooser chooser=new JFileChooser((Files.isDirectory(folder)?folder:root).toFile());
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)","prefab"));
+        if(saveComponent) {
+            try { Files.createDirectories(folder); }
+            catch(java.io.IOException ex) { warning(ex.getMessage()); return; }
+            chooser.setCurrentDirectory(folder.toFile());
+            chooser.setSelectedFile(folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]","_")+".prefab").toFile());
+            if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION) return;
+            Path path=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            if(!path.toString().endsWith(".prefab")) path=path.resolveSibling(path.getFileName()+".prefab");
+            boolean replace=Files.exists(path);
+            if(replace && JOptionPane.showConfirmDialog(this,"覆盖 "+path+"？","保存预制体",JOptionPane.YES_NO_OPTION)!=0) return;
+            try {
+                Prefab.save(selected,board.scene.base,path,replace);
+                message("已保存预制体    "+path);
+            } catch(Exception ex) { warning("保存预制体失败    "+ex.getMessage()); }
+            return;
+        }
+        if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
+        Path path=chooser.getSelectedFile().toPath();
+        Node target=selected;
+        while(target!=null && (!"Group".equals(target.kind()) ||
+            !(board.scene.actors.get(target) instanceof com.badlogic.gdx.scenes.scene2d.Group))) target=target.parent;
+        if(target==null) target=board.scene.doc.root;
+        Node parent=target;
+        PreviewScene scene=board.scene;
+        board.enqueue(() -> {
+            if(board.scene!=scene || board.blocked || !scene.actors.containsKey(parent)) return;
+            try {
+                Node copy=scene.instantiate(path,parent);
+                board.history.insert(scene,copy);
+                updateHistory();
+                rebuild(copy);
+                problems.setVisible(!scene.warnings.isEmpty());
+                problems.setText("资源提示  "+scene.warnings.size());
+                message("已插入独立副本    "+copy+"    →    "+parent);
+            } catch(Exception ex) { warning("插入预制体失败    "+ex.getMessage()); }
+        });
+    }
+
+    private void resolution() {
+        if(!ready()) return;
+        DeviceFrame d=board.device;
+        JSpinner width=new JSpinner(new SpinnerNumberModel(d==null?1080:d.width,1,16384,1));
+        JSpinner height=new JSpinner(new SpinnerNumberModel(d==null?1920:d.height,1,16384,1));
+        JComboBox<String> sizes=new JComboBox<>(new String[]{"自定义","720 × 1280","1080 × 1920","1080 × 2400","1536 × 2048","1920 × 1080"});
+        sizes.addActionListener(e -> {
+            if(sizes.getSelectedIndex()==0) return;
+            String[] pair=sizes.getSelectedItem().toString().split(" × ");
+            width.setValue(Integer.valueOf(pair[0]));
+            height.setValue(Integer.valueOf(pair[1]));
+        });
+        JComboBox<String> mode=new JComboBox<>(new String[]{"Extend   扩展视野","Fit   完整留边","Fill   铺满裁切"});
+        if(d!=null) mode.setSelectedIndex(d.mode.ordinal());
+        Object[] options={"预览","返回编辑","取消"};
+        int result=JOptionPane.showOptionDialog(this,new Object[]{sizes,row(width,new JLabel("×"),height),mode,
+            "预览按设计中心对齐，保留原始布局尺寸。"},"分辨率预览",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,options,options[0]);
+        if(result!=0 && result!=1) return;
+        try { width.commitEdit(); height.commitEdit(); }
+        catch(java.text.ParseException ex) { if(result==0) { warning("请输入 1 至 16384 之间的整数"); return; } }
+        board.device=result==1?null:new DeviceFrame((Integer)width.getValue(),(Integer)height.getValue(),DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
+        board.fit();
+        updateHistory();
+        message(board.device==null?"已返回编辑模式":"分辨率预览    "+board.device+"    ·    画布拖动已关闭，再点分辨率可返回编辑");
+    }
+
     private void arrange(int mode) {
         if(loading || file==null || !properties.apply()) return;
         board.finish(true);
@@ -454,6 +583,7 @@ public final class LayoutStudio extends JFrame {
             });
             return;
         }
+        if(board.device!=null) { warning("请在分辨率中返回编辑再添加节点"); return; }
         board.insert(art,drop,node -> {
             updateHistory();
             rebuild(node);

@@ -35,10 +35,12 @@ public final class LayoutDocument {
             type = data.getString("ctype", "");
             JsonValue font=data.get("LabelBMFontFile_CNB");
             originalFont=font==null ? "" : font.getString("Path","");
-            name = data.getString("Name", "");
+            originalName=name = data.getString("Name", "");
             JsonValue list = data.get("Children");
             if (list != null) for (JsonValue child : list) nodes.add(new Node(child, this));
         }
+
+        final String originalName;
 
         public String kind() {
             switch (type) {
@@ -69,7 +71,7 @@ public final class LayoutDocument {
         return doc;
     }
 
-    private LayoutDocument(Path file, JsonValue json) {
+    LayoutDocument(Path file, JsonValue json) {
         this.file = file;
         this.json = json;
         JsonValue content = json.get("Content");

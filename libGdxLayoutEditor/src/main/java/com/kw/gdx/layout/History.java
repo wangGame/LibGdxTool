@@ -53,16 +53,16 @@ final class History {
     void insert(PreviewScene scene,Node n) {
         Actor actor = scene.actors.get(n);
         Group parent = actor.getParent();
+        Map<Node,Actor> subtree=new IdentityHashMap<>();
+        Prefab.walk(n,child -> subtree.put(child,scene.actors.get(child)));
         record(n,true,() -> {
             actor.remove();
             scene.doc.detach(n);
-            scene.actors.remove(n);
-            scene.nodes.remove(actor);
+            subtree.forEach((child,a) -> { scene.actors.remove(child); scene.nodes.remove(a); });
         },() -> {
             scene.doc.attach(n);
             parent.addActor(actor);
-            scene.actors.put(n,actor);
-            scene.nodes.put(actor,n);
+            subtree.forEach((child,a) -> { scene.actors.put(child,a); scene.nodes.put(a,child); });
         });
     }
 

@@ -5,6 +5,8 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.*;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.scenes.scene2d.utils.ScissorStack;
 import com.badlogic.gdx.scenes.scene2d.*;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
@@ -34,6 +36,7 @@ final class Board extends ApplicationAdapter {
     final Arrange.Snap snap=new Arrange.Snap();
     Consumer<Node> toggle;
     boolean snapping=true;
+    DeviceFrame device;
     void enqueue(Runnable action) { jobs.add(action); }
     History history=new History();
     Runnable live=() -> {}, committed=() -> {};
@@ -77,6 +80,7 @@ final class Board extends ApplicationAdapter {
     private void begin(Vector2 point) {
         finish(true);
         if (!validate.getAsBoolean()) return;
+        if(device!=null) return;
         Actor a=scene.actors.get(selected);
         int handle=Gesture.MOVE;
         boolean pinned=false;
@@ -188,7 +192,9 @@ final class Board extends ApplicationAdapter {
         if (scene == null) return;
         cx = scene.doc.width / 2;
         cy = scene.doc.height / 2;
-        zoom(Math.min((Gdx.graphics.getWidth()-48)/scene.doc.width, (Gdx.graphics.getHeight()-48)/scene.doc.height));
+        Rectangle rect=device==null ? new Rectangle(0,0,scene.doc.width,scene.doc.height)
+            : device.bounds(scene.doc.width,scene.doc.height);
+        zoom(Math.min((Gdx.graphics.getWidth()-48)/rect.width,(Gdx.graphics.getHeight()-48)/rect.height));
         fitted = true;
     }
 
@@ -216,7 +222,7 @@ final class Board extends ApplicationAdapter {
     }
 
     void insert(AssetIndex.Art art, java.awt.Point drop, Consumer<Node> ready) {
-        if (scene == null) return;
+        if (scene == null || device!=null) return;
         PreviewScene current = scene;
         Node parent = selected;
         Vector2 point = drop == null ? null : world(drop.x * Gdx.graphics.getWidth()/Math.max(1,canvas.getParent().getWidth()),
@@ -259,16 +265,38 @@ final class Board extends ApplicationAdapter {
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         shapes.setColor(.142f, .165f, .205f, 1);
-        shapes.rect(0, 0, w, h);
+        Rectangle frame=device==null ? null : device.bounds(w,h);
+        if(frame==null) shapes.rect(0,0,w,h);
+        else if(device.mode==DeviceFrame.Mode.Fit) {
+            shapes.setColor(0,0,0,1);
+            shapes.rect(frame.x,frame.y,frame.width,frame.height);
+            shapes.setColor(.142f,.165f,.205f,1);
+            shapes.rect(0,0,w,h);
+        } else shapes.rect(frame.x,frame.y,frame.width,frame.height);
         shapes.setColor(.21f, .243f, .295f, 1);
         float dx = Gdx.graphics.getWidth() * px / 2, dy = Gdx.graphics.getHeight() * px / 2;
         float step = 24 * px;
         int firstX = Math.max(0,(int)((cx-dx)/step)), firstY = Math.max(0,(int)((cy-dy)/step));
         int lastX = (int)(Math.min(w,cx+dx)/step), lastY = (int)(Math.min(h,cy+dy)/step);
-        for (int x = firstX; x <= lastX; x++)
+        if(device==null) for (int x = firstX; x <= lastX; x++)
             for (int y = firstY; y <= lastY; y++) shapes.rect(x*step,y*step,px,px);
         shapes.end();
         // Do not advance actions. The editor shows the design state, before game logic.
+        if(frame!=null) {
+            Rectangle clip=device.mode==DeviceFrame.Mode.Fit ?
+                new Rectangle(0,0,w,h) : frame;
+            Rectangle screen=new Rectangle(
+                (clip.x-cx)*scale+Gdx.graphics.getWidth()/2f,(clip.y-cy)*scale+Gdx.graphics.getHeight()/2f,
+                clip.width*scale,clip.height*scale);
+            if(ScissorStack.pushScissors(screen)) {
+                try { stage.draw(); } finally { ScissorStack.popScissors(); }
+            }
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(.28f,.94f,.79f,1);
+            shapes.rect(frame.x,frame.y,frame.width,frame.height);
+            shapes.end();
+            return;
+        }
         stage.draw();
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(.36f, .42f, .51f, 1);

@@ -38,6 +38,16 @@ public final class PreviewCheck extends ApplicationAdapter {
         System.out.println("Unavailable font files="+index.invalidFonts.size()+"  Test fonts="+test.font+"  "+test.alternate);
         for (Path path : index.layouts) test.files.add(index.root.resolve(path));
         if (test.files.isEmpty()) throw new IllegalArgumentException("No layouts found");
+        Path current=test.files.element();
+        List<Path> others=new ArrayList<>(test.files);
+        others.remove(current);
+        AuditReport audit=new AuditReport(index.projectRoot(),current.getParent(),
+            LayoutDocument.read(current).json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json),
+            "",Collections.emptyMap(),others);
+        System.out.println("Java files="+audit.sources.files+" referenced names="+audit.sources.hits.size()
+            +" resource findings="+(audit.audit.issues.size()+audit.resources.size()));
+        for(String issue:audit.audit.issues) System.out.println("AUDIT "+current+" "+issue);
+        for(String issue:audit.resources) System.out.println("AUDIT "+issue);
         Files.createDirectories(Paths.get("build"));
         test.scratch=Files.createTempDirectory(Paths.get("build").toAbsolutePath(),"layout-check-");
         LwjglApplicationConfiguration.disableAudio = true;
@@ -96,6 +106,24 @@ public final class PreviewCheck extends ApplicationAdapter {
             }
             new LayoutFile(first.doc,scratch).save(copy,false);
         } finally { first.dispose(); }
+        Board board=new Board(node -> {},error -> { throw new IllegalStateException(error); },zoom -> {});
+        board.create();
+        try {
+            board.open(LayoutDocument.read(copy),scratch,() -> {});
+            board.render();
+            String original=board.scene.doc.json.toString();
+            for(DeviceFrame.Mode mode:DeviceFrame.Mode.values()) {
+                board.device=new DeviceFrame(1080,2400,mode);
+                board.fit();
+                board.render();
+                if(Gdx.gl.glGetError()!=0 || !original.equals(board.scene.doc.json.toString()))
+                    throw new IllegalStateException("Device preview failed "+mode);
+            }
+        } finally {
+            board.dispose();
+            Gdx.input.setInputProcessor(null);
+            stage.getViewport().apply();
+        }
         PreviewScene second=new PreviewScene(LayoutDocument.read(copy),scratch);
         try {
             second.create();
@@ -121,6 +149,22 @@ public final class PreviewCheck extends ApplicationAdapter {
                 }
             }
             System.out.println("Edited layout round-trip OK");
+            Path prefab=scratch.resolve("card.prefab");
+            try {
+                Prefab.save(group,scratch,prefab,false);
+                LayoutDocument.Node clone=second.instantiate(prefab,second.doc.root);
+                History edits=new History();
+                edits.insert(second,clone);
+                int size=second.actors.size();
+                edits.step(false);
+                if(second.actors.size()*2-1!=size || second.doc.root.children.size()!=1)
+                    throw new IllegalStateException("Prefab undo left detached nodes");
+                edits.step(true);
+                stage.draw();
+                if(!"EditedGroup_2".equals(clone.name) || second.actors.size()!=size ||
+                    !second.warnings.isEmpty() || clone.children.size()!=group.children.size())
+                    throw new IllegalStateException("Prefab round trip failed "+second.warnings);
+            } finally { Files.deleteIfExists(prefab); }
         } finally { stage.clear(); second.dispose(); }
     }
     @Override public void render() {
