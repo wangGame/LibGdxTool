@@ -1,0 +1,80 @@
+package com.kw.gdx.layout;
+
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData;
+import com.ui.plist.PlistAtlas.PlistAtlasData;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import java.util.stream.Stream;
+
+final class AssetIndex {
+    final Path root;
+    final Map<Path,String> invalidFonts=new HashMap<>();
+
+    private void checkFont(Path file,Path relative) {
+        try {
+            com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData data=
+                new com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData(new FileHandle(file.toFile()),false);
+            for(String page:data.getImagePaths()) if(page==null || !Files.isRegularFile(Paths.get(page))) {
+                invalidFonts.put(relative,"字体缺少贴图  "+page);
+                break;
+            }
+        } catch(RuntimeException e) { invalidFonts.put(relative,"无法解析字体  "+relative); }
+    }
+    final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
+
+    AssetIndex(Path directory) throws IOException {
+        Path path = directory.toAbsolutePath().normalize();
+        root = Files.isDirectory(path.resolve("assets")) ? path.resolve("assets") : path;
+        boolean cocos = Files.isDirectory(root.resolve("cocos"));
+        try (Stream<Path> paths = Files.walk(root)) {
+            paths.filter(Files::isRegularFile).forEach(file -> {
+                Path rel = root.relativize(file);
+                String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+                if (name.endsWith(".fnt")) checkFont(file,rel);
+                if (name.endsWith(".json") && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
+                if (name.endsWith(".fnt") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".atlas") || name.endsWith(".plist"))
+                    files.add(rel);
+            });
+        }
+        Collections.sort(layouts);
+        Collections.sort(files);
+    }
+
+    static final class Art {
+        final Path file, page;
+        final String region;
+        final int x, y, w, h;
+        final boolean rotate;
+        Art(Path file, Path page, String region, int x, int y, int w, int h, boolean rotate) {
+            this.file = file;
+            this.page = page;
+            this.region = region;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.rotate = rotate;
+        }
+        boolean font() { return file.toString().toLowerCase(Locale.ROOT).endsWith(".fnt"); }
+        String title() { return region == null ? file.getFileName().toString() : region; }
+    }
+
+    static List<Art> regions(Path file) {
+        List<Art> result = new ArrayList<>();
+        FileHandle handle = new FileHandle(file.toFile());
+        String ext = handle.extension().toLowerCase(Locale.ROOT);
+        if (ext.equals("plist")) {
+            PlistAtlasData data = new PlistAtlasData(handle, handle.parent());
+            for (PlistAtlasData.Region r : data.getRegions())
+                result.add(new Art(file, r.page.textureFile.file().toPath(), r.name, r.left, r.top, r.width, r.height, r.rotate));
+        } else if (ext.equals("atlas")) {
+            TextureAtlasData data = new TextureAtlasData(handle, handle.parent(), false);
+            for (TextureAtlasData.Region r : data.getRegions())
+                result.add(new Art(file, r.page.textureFile.file().toPath(), r.name, r.left, r.top, r.width, r.height, r.rotate));
+        } else result.add(new Art(file, file, null, 0, 0, 0, 0, false));
+        return result;
+    }
+}

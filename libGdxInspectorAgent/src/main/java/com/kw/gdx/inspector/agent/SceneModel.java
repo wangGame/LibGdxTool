@@ -17,6 +17,13 @@ import java.util.Map;
 
 /** Confined to the render thread. Ids survive reordering, duplicate names and changes of parent. */
 final class SceneModel {
+    final Diagnostics diagnostics = new Diagnostics();
+    private String priorScreen = "";
+
+    boolean contains(Object value) {
+        return value instanceof Actor ? ids.containsKey(value) : stages.contains(value);
+    }
+
     private final ActorInfo info = new ActorInfo();
     private final List<Stage> stages = new ArrayList<>();
     private Map<Actor, Integer> ids = new IdentityHashMap<>();
@@ -103,6 +110,8 @@ final class SceneModel {
             Stage stage = stages.get(i);
             visit(stage.getRoot(), 0, "Stage " + (i + 1) + "  /  root", false, live, s);
         }
+        diagnostics.removed(ids, live, priorScreen);
+        priorScreen = screen;
         ids = live; // Release detached actors and roots from the previous screen.
         if (selected == null) {
             fromTree = false;

@@ -1,0 +1,30 @@
+apply plugin: 'application'
+
+sourceCompatibility = 1.8
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+application {
+    mainClass = 'com.kw.gdx.layout.LayoutStudio'
+}
+
+dependencies {
+    implementation project(':libGdx')
+    implementation project(':libGdxLib')
+    implementation('com.badlogicgames.gdx:gdx-backend-lwjgl:1.13.1') {
+        exclude group: 'com.badlogicgames.gdx', module: 'gdx'
+    }
+    runtimeOnly files(rootProject.file('desktop/libs/gdx-backend-lwjgl-natives.jar'))
+}
+
+run {
+    workingDir rootProject.projectDir
+}
+
+tasks.register('checkLayouts', JavaExec) {
+    group = 'verification'
+    description = 'Render each Cocos layout once with desktop OpenGL. Pass --args=path/to/assets.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.kw.gdx.layout.PreviewCheck'
+    workingDir rootProject.projectDir
+}

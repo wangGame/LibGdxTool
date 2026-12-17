@@ -2,6 +2,7 @@ package com.kw.gdx.inspector.agent;
 
 import com.kw.gdx.inspector.protocol.Snapshot;
 import com.kw.gdx.inspector.protocol.Edit;
+import com.kw.gdx.inspector.protocol.Profile;
 
 import java.io.*;
 import java.lang.instrument.Instrumentation;
@@ -67,7 +68,9 @@ public final class InspectorAgent {
                 try {
                     while (true) {
                         int command = input.readInt();
-                        if (command == Snapshot.EDIT) FrameHooks.edit(Edit.read(input), false);
+                        if (command <= Profile.OPEN && command >= Profile.WATCH)
+                            FrameHooks.diagnostic(command, command == Profile.WATCH || command == Profile.UNLOAD ? input.readInt() : 0);
+                        else if (command == Snapshot.EDIT) FrameHooks.edit(Edit.read(input), false);
                         else if (command == Snapshot.UNDO) FrameHooks.edit(new Edit(input.readInt()), true);
                         else FrameHooks.command(command);
                         if (command == Snapshot.CLOSE) break;
@@ -96,8 +99,12 @@ public final class InspectorAgent {
 
     private static void send(Socket socket) {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()))) {
+            Profile sent = null;
             while (enabled) {
-                pending.take().write(out);
+                Snapshot packet = pending.take();
+                if (packet.profile == sent) packet.profile = null;
+                else sent = packet.profile;
+                packet.write(out);
                 out.flush();
             }
         } catch (InterruptedException stop) {

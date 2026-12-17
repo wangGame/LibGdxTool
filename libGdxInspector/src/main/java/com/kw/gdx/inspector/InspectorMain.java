@@ -1,5 +1,6 @@
 package com.kw.gdx.inspector;
 
+import com.kw.gdx.inspector.protocol.Profile;
 import com.kw.gdx.inspector.protocol.Snapshot;
 
 import javax.swing.SwingUtilities;
@@ -29,7 +30,13 @@ public final class InspectorMain {
                 window = new InspectorWindow(first, pid, latest, new Commands(output, () -> window.dispose()));
                 window.open(first, pid);
             });
-            while (true) latest.set(Snapshot.read(input));
+            Profile profile = first.profile;
+            while (true) {
+                Snapshot packet = Snapshot.read(input);
+                if (packet.profile != null) profile = packet.profile;
+                else packet.profile = profile;
+                latest.set(packet);
+            }
         } catch (EOFException end) {
             // Game shutdown.
         } finally {
