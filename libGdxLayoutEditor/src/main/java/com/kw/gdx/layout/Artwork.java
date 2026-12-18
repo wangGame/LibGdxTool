@@ -3,6 +3,7 @@ package com.kw.gdx.layout;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
@@ -27,12 +28,21 @@ import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 
 final class Artwork {
+    /**
+     * 灰度原来的大小,顺道将位置更新一下
+     *
+     * @param scene
+     * @param history
+     * @param n
+     */
     static void originalSize(PreviewScene scene, History history, Node n) {
+        //恢复原来的大小
         TextureRegion region = scene.imageRegion(n);
-        com.badlogic.gdx.scenes.scene2d.Actor actor = scene.actors.get(n);
+        Actor actor = scene.actors.get(n);
         Pose before = new Pose(n, actor), after = new Pose(before);
         after.w = region.getRegionWidth();
         after.h = region.getRegionHeight();
+
         if (region instanceof TextureAtlas.AtlasRegion) {
             TextureAtlas.AtlasRegion part = (TextureAtlas.AtlasRegion) region;
             if (part.originalWidth > 0 && part.originalHeight > 0) {
@@ -46,6 +56,14 @@ final class Artwork {
         history.edit(n, actor, before, after);
     }
 
+    /**
+     * 替换字体
+     *
+     * @param scene
+     * @param h
+     * @param n
+     * @param file
+     */
     static void replaceFont(PreviewScene scene, History h, Node n, Path file) {
         Label label = (Label) scene.actors.get(n);
         Label.LabelStyle before = label.getStyle();
@@ -66,9 +84,22 @@ final class Artwork {
         }, redo);
     }
 
+    /**
+     * 九宫格
+     *
+     * @param enabled 开启和关闭
+     * @param width
+     * @param height
+     * @param left
+     * @param right
+     * @param top
+     * @param bottom
+     * @return
+     */
     static Map<String, JsonValue> patch(boolean enabled, int width, int height, int left, int right, int top, int bottom) {
-        if (enabled && (left < 0 || top < 0 || right < 0 || bottom < 0 || left + right >= width || top + bottom >= height))
+        if (enabled && (left < 0 || top < 0 || right < 0 || bottom < 0 || left + right >= width || top + bottom >= height)) {
             throw new IllegalArgumentException("中间拉伸区域至少保留 1 × 1 像素");
+        }
         Map<String, JsonValue> result = new LinkedHashMap<>();
         result.put("Scale9Enable", new JsonValue(enabled));
         if (enabled) {
@@ -80,6 +111,14 @@ final class Artwork {
         return result;
     }
 
+    /**
+     * apply()：同时修改 JSON 和图片显示
+     *
+     * @param n
+     * @param image
+     * @param drawable
+     * @param fields
+     */
     private static void apply(Node n, Image image, Drawable drawable, Map<String, JsonValue> fields) {
         fields.forEach((key, value) -> {
             n.data.remove(key);
@@ -87,10 +126,19 @@ final class Artwork {
         });
         image.setDrawable(drawable);
     }
-  
+
+    /**
+     * 九宫格修改器
+     *
+     * @param owner
+     * @param scene
+     * @param history
+     * @param node
+     */
     static void editPatch(JFrame owner, PreviewScene scene, History history, Node node) {
-        if (!(scene.actors.get(node) instanceof Image))
+        if (!(scene.actors.get(node) instanceof Image)) {
             throw new IllegalArgumentException("请先选择一张图片");
+        }
         Image image = (Image) scene.actors.get(node);
         Drawable original = image.getDrawable();
         TextureRegion region = scene.imageRegion(node);

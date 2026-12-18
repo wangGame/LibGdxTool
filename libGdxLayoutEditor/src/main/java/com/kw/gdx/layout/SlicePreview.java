@@ -16,22 +16,32 @@ import javax.swing.JSpinner;
 
 /**
  * The four guides are expressed in texture pixels, independent of the preview zoom.
+ * <p>
+ * 9宫格编辑器
  */
 final class SlicePreview extends JComponent {
     private final int w, h;
     private final int[] margins;
     private final BufferedImage picture;
+    //    handle	对应边距	辅助线
+    //      0	    左边距	垂直线
+    //      1	    右边距	垂直线
+    //      2	    上边距	水平线
+    //      3	    下边距	水平线
     private int handle = -1;
 
     SlicePreview(TextureRegion region, int[] margins, JSpinner[] inputs) {
         this.margins = margins;
         w = region.getRegionWidth();
         h = region.getRegionHeight();
+        //取最小的缩放比例,保证可以完全显示
         float zoom = Math.min(420f / w, 245f / h);
         int width = Math.max(1, Math.round(w * zoom)), height = Math.max(1, Math.round(h * zoom));
+        //预览图片
         picture = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         setPreferredSize(new Dimension(450, 275));
         if (region.getTexture().getTextureData() instanceof FileTextureData) {
+            //region
             FileTextureData file = (FileTextureData) region.getTexture().getTextureData();
             Pixmap page = new Pixmap(file.getFileHandle());
             try {
@@ -95,16 +105,29 @@ final class SlicePreview extends JComponent {
         return origin + (i % 2 == 0 ? px : length - px);
     }
 
+    /**
+     * 1.显示背景
+     * 2.显示图片
+     * 3.显示边框
+     * 4.显示分隔线
+     *
+     * @param g the <code>Graphics</code> object to protect
+     */
     @Override
     protected void paintComponent(Graphics g) {
+        //绘制背景    显示image
         g.setColor(Style.BACK);
         g.fillRect(0, 0, getWidth(), getHeight());
         g.drawImage(picture, left(), top(), null);
         g.setColor(Style.DIM);
         g.drawRect(left(), top(), picture.getWidth(), picture.getHeight());
         g.setColor(Style.MINT);
-        for (int i = 0; i < 2; i++) g.drawLine(line(i), 0, line(i), getHeight());
+        for (int i = 0; i < 2; i++) {
+            g.drawLine(line(i), 0, line(i), getHeight());
+        }
         g.setColor(Style.GOLD);
-        for (int i = 2; i < 4; i++) g.drawLine(0, line(i), getWidth(), line(i));
+        for (int i = 2; i < 4; i++) {
+            g.drawLine(0, line(i), getWidth(), line(i));
+        }
     }
 }

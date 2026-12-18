@@ -25,16 +25,23 @@ import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicTextFieldUI;
 
 final class Style {
-    static final Color BACK = new Color(0x10141C), PANEL = new Color(0x191F2A), FIELD = new Color(0x252E3D),
-            LINE = new Color(0x323C4D), TEXT = new Color(0xE6EDF8), DIM = new Color(0x98A9C1),
-            MINT = new Color(0x67E5C1), ACTIVE = new Color(0x204246), GOLD = new Color(0xFFCB75), BLUE = new Color(0x90BCFF);
+    static final Color
+            BACK = new Color(0x10141C),
+            PANEL = new Color(0x191F2A),
+            FIELD = new Color(0x252E3D),
+            LINE = new Color(0x323C4D),
+            TEXT = new Color(0xE6EDF8),
+            DIM = new Color(0x98A9C1),
+            MINT = new Color(0x67E5C1),
+            ACTIVE = new Color(0x204246),
+            GOLD = new Color(0xFFCB75),
+            BLUE = new Color(0x90BCFF);
 
     static JPanel panel(Color c, int gap) {
         JPanel p = new JPanel(new BorderLayout(gap, gap));
         p.setBackground(c);
         return p;
-    }    static final Font BODY = new Font("Microsoft YaHei UI", Font.PLAIN, 13), SMALL = BODY.deriveFont(12f),
-            BOLD = BODY.deriveFont(Font.BOLD, 14f);
+    }
 
     static JLabel label(String text, Font font, Color color) {
         JLabel l = new JLabel(text);
@@ -42,7 +49,10 @@ final class Style {
         l.setFont(font);
         l.setForeground(color);
         return l;
-    }
+    }    static final Font
+            BODY = new Font("Microsoft YaHei UI", Font.PLAIN, 13),
+            SMALL = BODY.deriveFont(12f),
+            BOLD = BODY.deriveFont(Font.BOLD, 14f);
 
     static JPanel row(Component... children) {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -87,10 +97,10 @@ final class Style {
     }
 
     static JScrollPane scroll(JComponent c) {
-        JScrollPane p = new JScrollPane(c);
-        p.setBorder(null);
-        p.getViewport().setBackground(PANEL);
-        for (JScrollBar b : new JScrollBar[]{p.getVerticalScrollBar(), p.getHorizontalScrollBar()}) {
+        JScrollPane jScrollPane = new JScrollPane(c);
+        jScrollPane.setBorder(null);
+        jScrollPane.getViewport().setBackground(PANEL);
+        for (JScrollBar b : new JScrollBar[]{jScrollPane.getVerticalScrollBar(), jScrollPane.getHorizontalScrollBar()}) {
             b.setPreferredSize(new Dimension(9, 9));
             b.setUI(new BasicScrollBarUI() {
                 @Override
@@ -112,9 +122,14 @@ final class Style {
                 }
             });
         }
-        return p;
+        return jScrollPane;
     }
 
+    /**
+     * list
+     *
+     * @param list
+     */
     static void list(JList<?> list) {
         list.setBackground(PANEL);
         list.setForeground(TEXT);

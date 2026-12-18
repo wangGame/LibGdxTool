@@ -1,6 +1,7 @@
 package com.kw.gdx.layout;
 
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData;
 import com.ui.plist.PlistAtlas.PlistAtlasData;
 
@@ -24,10 +25,12 @@ final class AssetIndex {
     final Path layoutRoot;
     final Set<Path> layoutFolders = new TreeSet<>();
     final Map<Path, String> invalidFonts = new HashMap<>();
+    //布局
     final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
     LayoutAudit.Sources sources;
 
     AssetIndex(Path directory) throws IOException {
+        //normalize 规范化路径，消除 . 和可以消除的 ..
         Path path = directory.toAbsolutePath().normalize();
         root = Files.isDirectory(path.resolve("assets")) ? path.resolve("assets") : path;
         try {
@@ -36,15 +39,21 @@ final class AssetIndex {
             sources = new LayoutAudit.Sources();
             sources.errors++;
         }
+        //石佛包含cocos文件夹
         boolean cocos = Files.isDirectory(root.resolve("cocos"));
         layoutRoot = cocos ? root.resolve("cocos") : root;
+        //遍历
         try (Stream<Path> paths = Files.walk(root)) {
             paths.forEach(file -> {
                 if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS) && file.startsWith(layoutRoot)) {
                     layoutFolders.add(file);
                     return;
                 }
+//                如果不是普通文件，直接跳过。
                 if (!Files.isRegularFile(file)) return;
+//                root = D:/MyGame/assets
+//                file = D:/MyGame/assets/images/player.png
+//                images/player.png
                 Path rel = root.relativize(file);
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
                 if (name.endsWith(".fnt")) checkFont(file, rel);
@@ -60,27 +69,34 @@ final class AssetIndex {
     static List<Art> regions(Path file) {
         List<Art> result = new ArrayList<>();
         FileHandle handle = new FileHandle(file.toFile());
+        //获取拓展名
         String ext = handle.extension().toLowerCase(Locale.ROOT);
         if (ext.equals("plist")) {
             PlistAtlasData data = new PlistAtlasData(handle, handle.parent());
-            for (PlistAtlasData.Region r : data.getRegions())
+            for (PlistAtlasData.Region r : data.getRegions()) {
                 result.add(new Art(file, r.page.textureFile.file().toPath(), r.name, r.left, r.top, r.width, r.height, r.rotate));
+            }
         } else if (ext.equals("atlas")) {
             TextureAtlasData data = new TextureAtlasData(handle, handle.parent(), false);
-            for (TextureAtlasData.Region r : data.getRegions())
+            for (TextureAtlasData.Region r : data.getRegions()) {
                 result.add(new Art(file, r.page.textureFile.file().toPath(), r.name, r.left, r.top, r.width, r.height, r.rotate));
-        } else result.add(new Art(file, file, null, 0, 0, 0, 0, false));
+            }
+        } else {
+            result.add(new Art(file, file, null, 0, 0, 0, 0, false));
+        }
         return result;
     }
 
     Path projectRoot() {
-        return root.endsWith("assets") && root.getParent() != null ? root.getParent() : root;
+        return root.endsWith("assets")
+                &&
+                root.getParent() != null ? root.getParent() : root;
     }
- 
+
     private void checkFont(Path file, Path relative) {
         try {
-            com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData data =
-                    new com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData(new FileHandle(file.toFile()), false);
+            BitmapFont.BitmapFontData data =
+                    new BitmapFont.BitmapFontData(new FileHandle(file.toFile()), false);
             for (String page : data.getImagePaths())
                 if (page == null || !Files.isRegularFile(Paths.get(page))) {
                     invalidFonts.put(relative, "字体缺少贴图  " + page);

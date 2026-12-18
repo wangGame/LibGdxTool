@@ -71,9 +71,11 @@ final class Board extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int key) {
-            if (key == Input.Keys.ESCAPE) finish(false);
-            else if ((key == Input.Keys.FORWARD_DEL || ctrl()) && !blocked && scene != null)
+            if (key == Input.Keys.ESCAPE) {
+                finish(false);
+            } else if ((key == Input.Keys.FORWARD_DEL || ctrl()) && !blocked && scene != null) {
                 shortcut.accept(key);
+            }
             return true;
         }
 
@@ -93,7 +95,9 @@ final class Board extends ApplicationAdapter {
                 return true;
             }
             if (scene == null || !(Gdx.input.isButtonPressed(Input.Buttons.MIDDLE) ||
-                    Gdx.input.isButtonPressed(Input.Buttons.RIGHT))) return false;
+                    Gdx.input.isButtonPressed(Input.Buttons.RIGHT))) {
+                return false;
+            }
             fitted = false;
             cx -= (x - lastX) / scale;
             cy += (y - lastY) / scale;
@@ -326,7 +330,7 @@ final class Board extends ApplicationAdapter {
                 failure.accept(e.getMessage() == null ? e.toString() : e.getMessage());
             }
         }
-        ScreenUtils.clear(.052f, .067f, .09f, 1);
+        ScreenUtils.clear(0f, 0f, 0f, 1);
         if (scene == null || Gdx.graphics.getWidth() <= 0 || Gdx.graphics.getHeight() <= 0) return;
         OrthographicCamera camera = (OrthographicCamera) stage.getCamera();
         camera.zoom = 1 / scale;
@@ -337,20 +341,28 @@ final class Board extends ApplicationAdapter {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         shapes.setColor(.142f, .165f, .205f, 1);
         Rectangle frame = device == null ? null : device.bounds(w, h);
-        if (frame == null) shapes.rect(0, 0, w, h);
-        else if (device.mode == DeviceFrame.Mode.Fit) {
+        if (frame == null) {
+            shapes.rect(0, 0, w, h);
+        } else if (device.mode == DeviceFrame.Mode.Fit) {
             shapes.setColor(0, 0, 0, 1);
             shapes.rect(frame.x, frame.y, frame.width, frame.height);
             shapes.setColor(.142f, .165f, .205f, 1);
             shapes.rect(0, 0, w, h);
-        } else shapes.rect(frame.x, frame.y, frame.width, frame.height);
+        } else {
+            shapes.rect(frame.x, frame.y, frame.width, frame.height);
+        }
         shapes.setColor(.21f, .243f, .295f, 1);
         float dx = Gdx.graphics.getWidth() * px / 2, dy = Gdx.graphics.getHeight() * px / 2;
         float step = 24 * px;
         int firstX = Math.max(0, (int) ((cx - dx) / step)), firstY = Math.max(0, (int) ((cy - dy) / step));
         int lastX = (int) (Math.min(w, cx + dx) / step), lastY = (int) (Math.min(h, cy + dy) / step);
-        if (device == null) for (int x = firstX; x <= lastX; x++)
-            for (int y = firstY; y <= lastY; y++) shapes.rect(x * step, y * step, px, px);
+        if (device == null) {
+            for (int x = firstX; x <= lastX; x++) {
+                for (int y = firstY; y <= lastY; y++) {
+                    shapes.rect(x * step, y * step, px, px);
+                }
+            }
+        }
         shapes.end();
         // Do not advance actions. The editor shows the design state, before game logic.
         if (frame != null) {

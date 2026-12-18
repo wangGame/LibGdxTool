@@ -26,7 +26,9 @@ final class AtlasExport {
     private static final String ATLAS = "images.atlas";
 
     static int write(byte[] snapshot, Path folder, String filename) throws IOException {
-        if (Files.exists(folder)) throw new IOException("请选择一个新的输出目录，已有目录不会覆盖");
+        if (Files.exists(folder)) {
+            throw new IOException("请选择一个新的输出目录，已有目录不会覆盖");
+        }
         LayoutDocument copy = new LayoutDocument(null, new JsonReader().parse(new String(snapshot, StandardCharsets.UTF_8)));
         Map<Path, String> sources = new LinkedHashMap<>();
         Prefab.walk(copy.root, n -> {

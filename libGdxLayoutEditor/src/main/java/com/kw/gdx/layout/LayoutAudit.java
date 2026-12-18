@@ -32,6 +32,7 @@ final class LayoutAudit {
     final Map<Path, Map<String, AssetIndex.Art>> packs = new HashMap<>();
     final Set<Path> visited = new HashSet<>();
     final Path base;
+
     LayoutAudit(Path base) {
         this.base = base;
     }
@@ -48,8 +49,11 @@ final class LayoutAudit {
             }
         });
         JsonValue used = doc.json.get("Content").get("Content").get("UsedResources");
-        if (used != null)
-            for (JsonValue item : used) resource("UsedResources", item.asString(), null);
+        if (used != null) {
+            for (JsonValue item : used) {
+                resource("UsedResources", item.asString(), null);
+            }
+        }
     }
 
     private void resource(String node, String name, String region) {

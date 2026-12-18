@@ -13,6 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * 这段 Reparent 代码是一个 LibGDX 场景编辑器中的节点重新挂载（Reparent）实现。
+ * <p>
+ * 它的核心作用是：
+ * 将一个或多个 Actor 从原来的 Group 移动到另一个 Group 中，同时尽可能保持它们在屏幕上的视觉位置、旋转和缩放不变，并且支持撤销和重做。
+ */
 final class Reparent {
     static boolean allowed(PreviewScene scene, Set<Node> nodes, Node target) {
         if (target == null || nodes.isEmpty() || !(scene.actors.get(target) instanceof Group) ||

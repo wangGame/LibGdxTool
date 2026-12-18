@@ -4,6 +4,17 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.kw.gdx.layout.LayoutDocument.Node;
 
+/**
+ * 复杂拖拽交互
+ *
+ * 数值	操作
+ * -1	移动
+ * 0～7	八个缩放控制点
+ * 8	旋转
+ * 9	Anchor 原点
+ *
+ *
+ */
 final class Gesture {
     static final int MOVE = -1, ROTATE = 8, ANCHOR = 9;
     static final float[] U = {0, .5f, 1, 1, 1, .5f, 0, 0};

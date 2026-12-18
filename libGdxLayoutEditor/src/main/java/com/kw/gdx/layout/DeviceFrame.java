@@ -4,9 +4,17 @@ import com.badlogic.gdx.math.Rectangle;
 
 /**
  * Visible device area in design coordinates. The game centers the root on its viewport.
+ * <p>
+ * 设备的可视区域
  */
 final class DeviceFrame {
+    /**
+     * 设计区域的宽高
+     */
     final int width, height;
+    /**
+     * 使用的模式
+     */
     final Mode mode;
 
     DeviceFrame(int width, int height, Mode mode) {

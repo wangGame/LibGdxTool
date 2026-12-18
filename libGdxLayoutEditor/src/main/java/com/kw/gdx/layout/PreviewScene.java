@@ -48,6 +48,7 @@ final class PreviewScene implements Disposable {
     }
 
     void create() {
+        //如果没有cocos文件,就创建一个Root
         if (doc.file == null) {
             root = new Group();
             root.setSize(doc.width, doc.height);
@@ -55,30 +56,45 @@ final class PreviewScene implements Disposable {
         } else {
             Loader loader = new Loader();
             root = loader.createGroup();
-            if (root == null) throw new IllegalArgumentException("没有可显示的根节点");
+            if (root == null) {
+                throw new IllegalArgumentException("没有可显示的根节点");
+            }
         }
         root.setPosition(0, 0);
     }
 
+    //节点加入到map中存储
     private void bind(Node node, Actor actor) {
         actors.put(node, actor);
         nodes.put(actor, node);
     }
 
+
     private TextureRegion region(Path path, String name) {
+        //格式化
         Path key = path.normalize();
         FileHandle file = new FileHandle(key.toFile());
         Disposable loaded = assets.get(key);
         if (loaded == null) {
-            if (name == null) loaded = new Texture(file);
-            else if (file.extension().equalsIgnoreCase("plist")) loaded = new PlistAtlas(file);
-            else loaded = new TextureAtlas(file);
+            if (name == null) {
+                loaded = new Texture(file);
+            } else if (file.extension().equalsIgnoreCase("plist")) {
+                loaded = new PlistAtlas(file);
+            } else {
+                loaded = new TextureAtlas(file);
+            }
             assets.put(key, loaded);
         }
-        if (loaded instanceof Texture) return new TextureRegion((Texture) loaded);
-        TextureAtlas.AtlasRegion found = loaded instanceof PlistAtlas ?
-                ((PlistAtlas) loaded).findRegion(name) : ((TextureAtlas) loaded).findRegion(name);
-        if (found == null) throw new IllegalArgumentException("合图中缺少 " + name);
+        if (loaded instanceof Texture) {
+            return new TextureRegion((Texture) loaded);
+        }
+        TextureAtlas.AtlasRegion found =
+                loaded instanceof PlistAtlas ?
+                        ((PlistAtlas) loaded).findRegion(name)
+                        : ((TextureAtlas) loaded).findRegion(name);
+        if (found == null) {
+            throw new IllegalArgumentException("合图中缺少 " + name);
+        }
         return new TextureAtlas.AtlasRegion(found);
     }
 

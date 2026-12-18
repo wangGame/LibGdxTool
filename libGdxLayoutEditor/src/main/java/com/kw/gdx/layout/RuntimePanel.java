@@ -56,8 +56,8 @@ final class RuntimePanel extends JDialog {
     private final Timer timer;
     private final EnumSet<Field> checked = EnumSet.noneOf(Field.class);
     private Edit pending;
-    private RuntimeDiff diff;    private final JButton pull = button("游戏 → 布局", () -> sync(false));
-    private String session;    private final JButton push = button("布局 → 游戏", () -> sync(true));
+    private RuntimeDiff diff;
+    private String session;    private final JButton pull = button("游戏 → 布局", () -> sync(false));
     private boolean busy;
     RuntimePanel(JFrame owner, Board board, BooleanSupplier ready, Consumer<Node> select) {
         super(owner, "Inspector   /   运行时对比", false);
@@ -110,7 +110,7 @@ final class RuntimePanel extends JDialog {
         setSize(630, 620);
         setMinimumSize(new Dimension(580, 540));
         setLocationRelativeTo(owner);
-    }
+    }    private final JButton push = button("布局 → 游戏", () -> sync(true));
 
     private void clearComparison() {
         pending = null;
@@ -289,6 +289,8 @@ final class RuntimePanel extends JDialog {
     }
 
     private enum Mode {READ, POLL, FIND_GAME, FIND_LAYOUT, PUSH}
+
+
 
 
 

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 
 final class LayerOrder {
+    // 排序
     static List<Node> displayed(PreviewScene scene, Node parent) {
         List<Node> order = new ArrayList<>(parent.children);
         order.sort(Comparator.comparingInt(n -> scene.actors.get(n).getZIndex()));
@@ -27,11 +28,16 @@ final class LayerOrder {
     }
 
     static boolean move(PreviewScene scene, History history, Node lead, Set<Node> selected, Move move, int gap, boolean normalize) {
-        if (lead == null || lead.parent == null)
+        //画布跟不可以调整层级
+        if (lead == null || lead.parent == null) {
             throw new IllegalArgumentException("画布根节点不能调整层级");
+        }
+        //移动的
         Node parent = lead.parent;
-        if (!selected.contains(lead) || selected.stream().anyMatch(n -> n.parent != parent))
+        //不同父节点是不可以调整层级的
+        if (!selected.contains(lead) || selected.stream().anyMatch(n -> n.parent != parent)) {
             throw new IllegalArgumentException("请选择同一个父节点下的节点");
+        }
         List<Node> original = new ArrayList<>(parent.children);
         List<Node> before = displayed(scene, parent);
         List<Node> after = new ArrayList<>(before);

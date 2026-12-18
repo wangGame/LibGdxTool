@@ -15,7 +15,7 @@ import java.util.List;
  * Original Cocos fields plus a tree that can be traversed without Swing, Gdx.app or OpenGL.
  */
 public final class LayoutDocument {
-   static final String[] RESOURCE_FIELDS = {"FileData", "LabelBMFontFile_CNB", "FontResource", "ImageFileData",
+    static final String[] RESOURCE_FIELDS = {"FileData", "LabelBMFontFile_CNB", "FontResource", "ImageFileData",
             "ProgressBarData", "BackGroundData", "BallNormalData", "DisableBackFileData", "DisabledFileData",
             "LabelAtlasFileImage_CNB", "NodeDisableFileData", "NodeNormalFileData", "NormalBackFileData",
             "NormalFileData", "PressedBackFileData", "PressedFileData", "TextureFile"};
@@ -25,19 +25,24 @@ public final class LayoutDocument {
     public final Node root;
     public final float width, height;
     byte[] source;
+
     LayoutDocument(Path file, JsonValue json) {
         this.file = file;
         this.json = json;
         JsonValue content = json.get("Content");
-        if (content != null) content = content.get("Content");
-        if (content == null || !content.has("ObjectData"))
+        if (content != null) {
+            content = content.get("Content");
+        }
+        if (content == null || !content.has("ObjectData")) {
             throw new IllegalArgumentException("找不到 Cocos 的 Content.Content.ObjectData");
+        }
         root = new Node(content.get("ObjectData"), null);
         JsonValue size = root.data.get("Size");
         width = size == null ? 0 : size.getFloat("X", 0);
         height = size == null ? 0 : size.getFloat("Y", 0);
-        if (!(width > 0 && height > 0))
+        if (!(width > 0 && height > 0)) {
             throw new IllegalArgumentException("布局根节点缺少有效尺寸");
+        }
     }
 
     public static LayoutDocument read(Path file) throws IOException {
@@ -50,11 +55,15 @@ public final class LayoutDocument {
     }
 
     static Path assetRoot(Path directory) {
-        for (Path p = directory; p != null && p.getFileName() != null; p = p.getParent())
-            if ("assets".equalsIgnoreCase(p.getFileName().toString())) return p;
+        for (Path p = directory; p != null && p.getFileName() != null; p = p.getParent()) {
+            if ("assets".equalsIgnoreCase(p.getFileName().toString())) {
+                return p;
+            }
+        }
         return null;
     }
 
+    //默认大小
     static LayoutDocument blank() {
         return blank(1080, 1920);
     }
@@ -66,7 +75,8 @@ public final class LayoutDocument {
                         "Animation:{Duration:0,Speed:1,Timelines:[],ctype:TimelineActionData},ObjectData:{ctype:SingleNodeObjectData,Name:Root,Size:{X:" + width + ",Y:" + height + "}}}}}"));
     }
 
-   static void children(Node parent, List<Node> children) {
+    //删除孩子,加入新孩子
+    static void children(Node parent, List<Node> children) {
         parent.data.remove("Children");
         JsonValue list = new JsonValue(JsonValue.ValueType.array);
         parent.data.addChild("Children", list);
@@ -87,15 +97,20 @@ public final class LayoutDocument {
 
     Path resourceBase() {
         Path directory = file.getParent();
-        if (!"assets".equals(json.getString("ResourceRoot", ""))) return directory;
+        if (!"assets".equals(json.getString("ResourceRoot", ""))) {
+            return directory;
+        }
         Path assets = assetRoot(directory);
-        if (assets == null)
+        if (assets == null) {
             throw new IllegalArgumentException("此布局使用 assets 根路径，请放在项目 assets 目录中打开");
+        }
         return assets;
     }
 
     Node insert(Node parent, String name, String path, String atlas, float x, float y, float w, float h) {
-        boolean font = path != null && path.toLowerCase(java.util.Locale.ROOT).endsWith(".fnt");
+        boolean font =
+                path != null
+                        && path.toLowerCase(java.util.Locale.ROOT).endsWith(".fnt");
         JsonValue child = new JsonValue(JsonValue.ValueType.object);
         child.addChild("Name", new JsonValue(name));
         child.addChild("ctype", new JsonValue(path == null ? "SingleNodeObjectData" : font ? "TextBMFontObjectData" : "SpriteObjectData"));
@@ -134,7 +149,7 @@ public final class LayoutDocument {
         node.parent.data.get("Children").addChild(node.data);
     }
 
-     public static final class Node {
+    public static final class Node {
         public final JsonValue data;
         public final String type;
         final String originalFont;

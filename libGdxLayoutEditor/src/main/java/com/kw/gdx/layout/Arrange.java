@@ -25,6 +25,7 @@ final class Arrange {
     final Box total = new Box();
     //共同父节点
     final Node parent;
+
     Arrange(PreviewScene scene, Collection<Node> selection) {
         this.scene = scene;
         nodes = new ArrayList<>(selection);
@@ -164,6 +165,7 @@ final class Arrange {
         }
 
         /**
+         * 左更左  右更右
          *
          * @param x
          * @param y

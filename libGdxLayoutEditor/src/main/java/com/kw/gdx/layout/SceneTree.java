@@ -75,6 +75,7 @@ final class SceneTree extends JTree {
         addMouseListener(mouse);
     }
 
+    //双击节点数,居中显示
     SceneTree(Runnable focus) {
         this(false);
         addMouseListener(new MouseAdapter() {

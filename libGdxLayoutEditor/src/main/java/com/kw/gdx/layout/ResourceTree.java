@@ -31,6 +31,7 @@ import javax.swing.tree.TreeSelectionModel;
 final class ResourceTree {
     final JTree tree = new SceneTree(true);
     private final Map<Path, DefaultMutableTreeNode> nodes = new HashMap<>();
+
     ResourceTree(Consumer<Object> select) {
         tree.setModel(null);
         tree.setRootVisible(false);
@@ -62,7 +63,9 @@ final class ResourceTree {
                 Path p = (Path) key;
                 name = p.getFileName().toString();
                 if (pack(p)) color = GOLD;
-            } else name = "";
+            } else {
+                name = "";
+            }
             JLabel cell = label(" " + name + "  ", SMALL, selected ? MINT : color);
             cell.setToolTipText(key instanceof Path ? key.toString() : name);
             return cell;
