@@ -71,10 +71,6 @@
 						"Dst": 771
 					},
 					"AnchorPoint": {},
-					"Position": {
-						"X": 279.0,
-						"Y": 615.0
-					},
 					"Scale": {
 						"ScaleX": 1.0,
 						"ScaleY": 1.0
@@ -100,7 +96,11 @@
 						"Y": 169.0
 					},
 					"Name": "gloading_line",
-					"ctype": "SpriteObjectData"
+					"ctype": "SpriteObjectData",
+					"Position": {
+						"X": 0.0,
+						"Y": 1111.0
+					}
 				}
 			],
 			"Size": {

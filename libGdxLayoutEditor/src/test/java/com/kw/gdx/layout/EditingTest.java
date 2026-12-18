@@ -27,6 +27,20 @@ public class EditingTest {
         actor.setOrigin(50,25);
     }
 
+    @Test public void editedAndInsertedPositionsAreSavedAsDecimalHundredths() {
+        Pose before=new Pose(node,actor),after=new Pose(before);
+        after.x=201.75363f;
+        after.y=-30.125f;
+        history.edit(node,actor,before,after);
+        assertEquals(251.75,node.data.get("Position").getDouble("X"),0);
+        assertEquals(-5.13,node.data.get("Position").getDouble("Y"),0);
+        Node dropped=doc.insert(doc.root,"new","one.png","",201.75363f,-2.555f,32,32);
+        assertEquals(201.75,dropped.data.get("Position").getDouble("X"),0);
+        assertEquals(-2.56,dropped.data.get("Position").getDouble("Y"),0);
+        history.step(false);
+        assertEquals(50,node.data.get("Position").getDouble("X"),0);
+    }
+
     private static void near(Vector2 a,Vector2 b) {
         assertEquals(a.x,b.x,.002);
         assertEquals(a.y,b.y,.002);

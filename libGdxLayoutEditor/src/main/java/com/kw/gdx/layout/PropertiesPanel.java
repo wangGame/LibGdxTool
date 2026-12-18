@@ -5,6 +5,8 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.MouseWheelEvent;
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -18,12 +20,19 @@ final class PropertiesPanel extends JPanel {
         angle=field(), ax=field(), ay=field(), tint=field();
     private final JCheckBox visible=check("可见"), touch=check("触摸");
     private final JButton commit=button("应用",this::apply);
+    final JButton restore=button("原始尺寸",() -> {});
     private final JButton[] pivots=new JButton[9];
     private final JTextField[] inputs={name,x,y,w,h,sx,sy,angle,ax,ay,tint,text};
     private final JPanel words=line("文字",text);
     private final JPanel lines=new JPanel(new GridLayout(0,1,0,5));
+    private final JTextField[] numeric={x,y,w,h,sx,sy,angle,ax,ay};
+    private final JButton[] steps=new JButton[3];
+    private BigDecimal step;
+    private JTextField wheelTarget;
+    private double remainder;
     private Node node;
     private boolean updating, pending;
+    private boolean driveY;
 
     PropertiesPanel(Board board,Consumer<String> warn) {
         super(new BorderLayout(0,7));
@@ -33,12 +42,32 @@ final class PropertiesPanel extends JPanel {
         JPanel heading=panel(PANEL,6);
         heading.add(kind,BorderLayout.WEST);
         heading.add(source);
-        add(heading,BorderLayout.NORTH);
+        restore.setBorder(new EmptyBorder(3,7,3,7));
+        restore.setToolTipText("恢复图片原始宽高及 1 倍缩放，保持锚点位置");
+        heading.add(restore,BorderLayout.EAST);
+        JPanel top=panel(PANEL,7);
+        top.add(heading,BorderLayout.NORTH);
+        String[] choices={"0.1","0.5","1.0"};
+        for(int i=0;i<choices.length;i++) {
+            int index=i;
+            steps[i]=button(choices[i],() -> chooseStep(index));
+            steps[i].setToolTipText("鼠标悬停在数值框上，向上滚动增加，向下滚动减少");
+        }
+        chooseStep(2);
+        top.add(line("步长",steps));
+        add(top,BorderLayout.NORTH);
+        for(JTextField input:numeric) input.addMouseWheelListener(this::adjust);
         lines.setOpaque(false);
         lines.add(line("名称",name));
         lines.add(line("位置",x,y));
         lines.add(line("大小",w,h));
-        lines.add(line("缩放",sx,sy));
+        JPanel scale=line("缩放",sx,sy);
+        JCheckBox link=check("联动");
+        link.setSelected(board.linkedScale);
+        link.setToolTipText("按当前 X/Y 比例同步缩放，取消后分开调整。Shift 拖动手柄也使用此设置");
+        link.addActionListener(e -> board.linkedScale=link.isSelected());
+        scale.add(link,BorderLayout.EAST);
+        lines.add(scale);
         lines.add(line("锚点",ax,ay));
         JPanel presets=new JPanel(new GridLayout(3,3,2,2));
         presets.setOpaque(false);
@@ -68,13 +97,60 @@ final class PropertiesPanel extends JPanel {
                 public void insertUpdate(javax.swing.event.DocumentEvent e) { change(); }
                 public void removeUpdate(javax.swing.event.DocumentEvent e) { change(); }
                 public void changedUpdate(javax.swing.event.DocumentEvent e) { change(); }
-                private void change() { if (!updating) { pending=true; commit.setForeground(MINT); } }
+                private void change() {
+                    if(updating) return;
+                    if(field==sx || field==sy) driveY=field==sy;
+                    pending=true;
+                    commit.setForeground(MINT);
+                }
             });
             field.registerKeyboardAction(e -> refresh(),KeyStroke.getKeyStroke("ESCAPE"),WHEN_FOCUSED);
         }
         visible.addActionListener(e -> { pending=true; apply(); });
         touch.addActionListener(e -> { pending=true; apply(); });
         setVisible(false);
+    }
+
+    private void chooseStep(int index) {
+        step=new BigDecimal(steps[index].getText());
+        remainder=0;
+        for(int i=0;i<steps.length;i++) {
+            steps[i].setForeground(i==index?MINT:DIM);
+            steps[i].setBorder(i==index?BorderFactory.createMatteBorder(0,0,2,0,MINT):new EmptyBorder(0,0,2,0));
+        }
+    }
+
+    private void adjust(MouseWheelEvent event) {
+        JTextField input=(JTextField)event.getSource();
+        if(!input.isEditable() || board.blocked || node==null || board.selected!=node || node.parent==null) return;
+        event.consume();
+        if(wheelTarget!=input) {
+            wheelTarget=input;
+            remainder=0;
+        }
+        // High-resolution wheels can send several partial turns per notch.
+        remainder-=event.getPreciseWheelRotation();
+        int ticks=(int)Math.copySign(Math.floor(Math.abs(remainder)+1e-7),remainder);
+        if(ticks==0) return;
+        remainder-=ticks;
+        String previous=input.getText();
+        boolean wasPending=pending;
+        try {
+            BigDecimal current=new BigDecimal(Float.toString(value(input)));
+            float next=current.add(step.multiply(BigDecimal.valueOf(ticks))).floatValue();
+            if(input==w || input==h) next=Math.max(0,next);
+            if(next==current.floatValue()) return;
+            if((input==sx || input==sy) && next==0) {
+                warn.accept("缩放不能为零，请切换步长或直接输入数值");
+                return;
+            }
+            input.setText(number(next));
+            if(!apply() && pending) {
+                input.setText(previous);
+                pending=wasPending;
+                commit.setForeground(pending?MINT:DIM);
+            }
+        } catch(NumberFormatException ex) { invalid("请先填写有效的数字"); }
     }
 
     private static JCheckBox check(String text) {
@@ -96,7 +172,12 @@ final class PropertiesPanel extends JPanel {
     }
 
     private static String number(float value) {
-        return value==(int)value ? Integer.toString((int)value) : Float.toString(value);
+        return value==(int)value ? Integer.toString((int)value) : Pose.hundredths(value).stripTrailingZeros().toPlainString();
+    }
+
+    private static float edited(JTextField field,float original) {
+        // A rounded display must not rewrite untouched fields when another property changes.
+        return field.getText().trim().equals(number(original)) ? original : value(field);
     }
 
     private static float value(JTextField field) {
@@ -106,6 +187,7 @@ final class PropertiesPanel extends JPanel {
     }
 
     void refresh() {
+        if(node!=board.selected) remainder=0;
         node=board.selected;
         if (node==null || board.scene==null) return;
         Pose p=new Pose(node,board.scene.actors.get(node));
@@ -118,15 +200,21 @@ final class PropertiesPanel extends JPanel {
         updating=true;
         setVisible(true);
         kind.setText(node.parent==null ? "画布" : node.kind());
+        restore.setVisible(editable && ("Image".equals(node.kind()) || "NinePatch".equals(node.kind())));
         source.setText(node.resource().isEmpty() ? node.type : node.resource());
         source.setToolTipText(" "+source.getText());
         String[] values={p.name,number(p.x),number(p.y),number(p.w),number(p.h),number(p.sx),number(p.sy),
             number(p.rotation),number(p.ax),number(p.ay),"#"+p.rgba,p.text};
         for (int i=0;i<inputs.length;i++) {
             inputs[i].setEditable(editable);
+            // setEditable(true) re-enables the IME. Windows candidate positioning can
+            // block the EDT when focus moves from a numeric field to the LWJGL canvas.
+            if(inputs[i]!=name && inputs[i]!=text) inputs[i].enableInputMethods(false);
             if (!inputs[i].getText().equals(values[i])) inputs[i].setText(values[i]);
             inputs[i].setToolTipText(values[i]);
         }
+        for(JTextField input:numeric)
+            input.setToolTipText(input.getText()+(editable?"    ·    滚轮 ↑ 增加 / ↓ 减少":""));
         for (int i=0;i<9;i++) {
             pivots[i].setBackground(Math.abs(p.ax-i%3*.5f)<.0001 && Math.abs(p.ay-(1-i/3*.5f))<.0001 ? GOLD : LINE.brighter());
             pivots[i].setEnabled(editable);
@@ -166,10 +254,11 @@ final class PropertiesPanel extends JPanel {
             p.name=name.getText().trim();
             if (!p.name.equals(old.name) && (p.name.isEmpty() || board.scene.root.findActor(p.name)!=null))
                 return invalid("请输入未使用的节点名称");
-            p.x=value(x); p.y=value(y); p.w=value(w); p.h=value(h);
-            p.sx=value(sx); p.sy=value(sy); p.rotation=value(angle);
-            if (p.sx!=old.sx || p.sy!=old.sy || p.rotation!=old.rotation) p.transform=true;
-            float u=value(ax), v=value(ay);
+            p.x=edited(x,old.x); p.y=edited(y,old.y); p.w=edited(w,old.w); p.h=edited(h,old.h);
+            p.sx=edited(sx,old.sx); p.sy=edited(sy,old.sy); p.rotation=edited(angle,old.rotation);
+            p.scaleFrom(old,board.linkedScale,driveY);
+            if (p.rotation!=old.rotation) p.transform=true;
+            float u=edited(ax,old.ax), v=edited(ay,old.ay);
             if (u!=p.ax || v!=p.ay) p.pivot(u,v);
             p.rgba=tint.getText().trim().replaceFirst("^#","").toUpperCase(Locale.ROOT);
             if (p.rgba.length()==6) p.rgba+="FF";

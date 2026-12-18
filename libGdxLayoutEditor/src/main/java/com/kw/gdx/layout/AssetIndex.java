@@ -11,6 +11,8 @@ import java.util.stream.Stream;
 
 final class AssetIndex {
     final Path root;
+    final Path layoutRoot;
+    final Set<Path> layoutFolders=new TreeSet<>();
     LayoutAudit.Sources sources;
     Path projectRoot() {
         return root.endsWith("assets") && root.getParent()!=null ? root.getParent() : root;
@@ -35,8 +37,14 @@ final class AssetIndex {
         try { sources=LayoutAudit.Sources.read(projectRoot()); }
         catch(IOException ex) { sources=new LayoutAudit.Sources(); sources.errors++; }
         boolean cocos = Files.isDirectory(root.resolve("cocos"));
+        layoutRoot=cocos?root.resolve("cocos"):root;
         try (Stream<Path> paths = Files.walk(root)) {
-            paths.filter(Files::isRegularFile).forEach(file -> {
+            paths.forEach(file -> {
+                if(Files.isDirectory(file,LinkOption.NOFOLLOW_LINKS) && file.startsWith(layoutRoot)) {
+                    layoutFolders.add(file);
+                    return;
+                }
+                if(!Files.isRegularFile(file)) return;
                 Path rel = root.relativize(file);
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
                 if (name.endsWith(".fnt")) checkFont(file,rel);

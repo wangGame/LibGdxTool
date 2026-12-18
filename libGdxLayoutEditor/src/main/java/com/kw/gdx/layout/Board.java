@@ -36,6 +36,7 @@ final class Board extends ApplicationAdapter {
     final Arrange.Snap snap=new Arrange.Snap();
     Consumer<Node> toggle;
     boolean snapping=true;
+    boolean linkedScale=true;
     DeviceFrame device;
     void enqueue(Runnable action) { jobs.add(action); }
     History history=new History();
@@ -52,12 +53,13 @@ final class Board extends ApplicationAdapter {
         Gesture g=gesture;
         gesture=null;
         snap.clear();
+        if(preview==null) { companions.clear(); return; }
         if (accept && preview!=null) {
             history.together(g.node,false,() -> {
-                history.edit(g.node,g.actor,g.start,preview);
+                commitDrag(g.node,g.actor,g.start,preview);
                 companions.forEach((n,p) -> {
                     Actor actor=scene.actors.get(n);
-                    history.edit(n,actor,p,new Pose(n,actor));
+                    commitDrag(n,actor,p,new Pose(n,actor));
                 });
             });
         } else {
@@ -67,6 +69,12 @@ final class Board extends ApplicationAdapter {
         companions.clear();
         preview=null;
         committed.run();
+    }
+
+    private void commitDrag(Node node,Actor actor,Pose start,Pose end) {
+        if(end.x!=start.x) end.x=Pose.hundredths(end.x).floatValue();
+        if(end.y!=start.y) end.y=Pose.hundredths(end.y).floatValue();
+        history.edit(node,actor,start,end);
     }
 
     private boolean shift() {
@@ -106,10 +114,11 @@ final class Board extends ApplicationAdapter {
             } else selection.accept(hit==null ? scene.doc.root : hit);
             a=scene.actors.get(selected);
         }
-        if (a!=null && a!=scene.root) gesture=new Gesture(selected,a,point,handle,shift());
+        if (a!=null && a!=scene.root) gesture=new Gesture(selected,a,point,handle,shift(),linkedScale);
     }
 
     private void drag(int x,int y) {
+        if(preview==null && Math.abs(x-pressX)<4 && Math.abs(y-pressY)<4) return;
         preview=gesture.update(world(x,y),shift());
         snap.clear();
         if (snapping && companions.isEmpty() && gesture.handle==Gesture.MOVE && !ctrl() &&
@@ -128,17 +137,21 @@ final class Board extends ApplicationAdapter {
 
     void attach(Canvas target) { canvas = target; }
 
+    private int pressX,pressY;
     private final InputAdapter input = new InputAdapter() {
         int lastX, lastY;
         @Override public boolean touchDown(int x, int y, int pointer, int button) {
             lastX = x;
             lastY = y;
-            if (!blocked && scene!=null && button==Input.Buttons.LEFT) begin(world(x,y));
+            if (!blocked && scene!=null && button==Input.Buttons.LEFT) {
+                pressX=x; pressY=y;
+                begin(world(x,y));
+            }
             return true;
         }
         @Override public boolean keyDown(int key) {
             if (key==Input.Keys.ESCAPE) finish(false);
-            else if (ctrl() && !blocked && scene!=null) shortcut.accept(key);
+            else if ((key==Input.Keys.FORWARD_DEL || ctrl()) && !blocked && scene!=null) shortcut.accept(key);
             return true;
         }
         @Override public boolean touchUp(int x,int y,int pointer,int button) {
@@ -188,6 +201,15 @@ final class Board extends ApplicationAdapter {
         return new Vector2(cx + (x-Gdx.graphics.getWidth()*.5f)/scale, cy - (y-Gdx.graphics.getHeight()*.5f)/scale);
     }
 
+    void focusSelection() {
+        if(scene==null || selected==null || selected.parent==null || device!=null) { fit(); return; }
+        Actor a=scene.actors.get(selected);
+        Vector2 center=a.localToStageCoordinates(new Vector2(a.getWidth()/2,a.getHeight()/2));
+        cx=center.x;
+        cy=center.y;
+        fitted=false;
+    }
+
     void fit() {
         if (scene == null) return;
         cx = scene.doc.width / 2;
@@ -229,6 +251,7 @@ final class Board extends ApplicationAdapter {
             drop.y * Gdx.graphics.getHeight()/Math.max(1,canvas.getParent().getHeight()));
         jobs.add(() -> {
             if (current == scene && !blocked) {
+                if(!scene.actors.containsKey(parent)) return;
                 Node n=scene.insert(parent,art,point==null ? null : point.x,point==null ? null : point.y);
                 history.insert(scene,n);
                 ready.accept(n);

@@ -8,6 +8,7 @@ application {
 }
 
 dependencies {
+    implementation project(':libGdxInspectorProtocol')
     implementation project(':libGdx')
     implementation project(':libGdxLib')
     implementation('com.badlogicgames.gdx:gdx-backend-lwjgl:1.13.1') {

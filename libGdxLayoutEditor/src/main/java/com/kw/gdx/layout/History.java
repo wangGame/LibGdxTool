@@ -11,9 +11,8 @@ import java.util.*;
 final class History {
     private static final class Entry {
         long before,after;
-        Node node;
+        Node undoSelection,redoSelection;
         Runnable undo,redo;
-        boolean insertion;
     }
 
     private final Deque<Entry> past = new ArrayDeque<>(), future = new ArrayDeque<>();
@@ -25,8 +24,12 @@ final class History {
     void markSaved() { saved = revision; }
 
     void record(Node node,boolean insertion,Runnable undo,Runnable redo) {
+        record(insertion?node.parent:node,node,undo,redo);
+    }
+
+    private void record(Node undoSelection,Node redoSelection,Runnable undo,Runnable redo) {
         Entry e = new Entry();
-        e.node=node; e.insertion=insertion; e.undo=undo; e.redo=redo;
+        e.undoSelection=undoSelection; e.redoSelection=redoSelection; e.undo=undo; e.redo=redo;
         if (batch!=null) { batch.add(e); return; }
         e.before=revision;
         e.after=revision=++sequence;
@@ -66,6 +69,48 @@ final class History {
         });
     }
 
+    int delete(PreviewScene scene,Node lead,Set<Node> selection) {
+        Set<Node> roots=new LinkedHashSet<>(selection);
+        roots.remove(scene.doc.root);
+        roots.removeIf(n -> n.parent==null || !scene.actors.containsKey(n));
+        if(roots.isEmpty()) return 0;
+        // When both an ancestor and a descendant are selected, detach only the ancestor.
+        Set<Node> selected=new HashSet<>(roots);
+        roots.removeIf(n -> {
+            for(Node p=n.parent;p!=null;p=p.parent) if(selected.contains(p)) return true;
+            return false;
+        });
+        Map<Node,List<Node>> siblings=new IdentityHashMap<>();
+        Map<Node,Actor> subtree=new IdentityHashMap<>();
+        Map<Actor,Group> parents=new IdentityHashMap<>();
+        Map<Actor,Integer> slots=new IdentityHashMap<>();
+        for(Node n:roots) {
+            siblings.computeIfAbsent(n.parent,p -> new ArrayList<>(p.children));
+            Actor actor=scene.actors.get(n);
+            parents.put(actor,actor.getParent());
+            slots.put(actor,actor.getZIndex());
+            Prefab.walk(n,child -> subtree.put(child,scene.actors.get(child)));
+        }
+        // JSON order and draw order can differ. Restore both independently.
+        List<Actor> ordered=new ArrayList<>(parents.keySet());
+        ordered.sort(Comparator.comparingInt(slots::get));
+        Runnable redo=() -> {
+            for(Node n:roots) {
+                subtree.get(n).remove();
+                scene.doc.detach(n);
+            }
+            subtree.forEach((n,a) -> { scene.actors.remove(n); scene.nodes.remove(a); });
+        };
+        Runnable undo=() -> {
+            siblings.forEach(LayoutDocument::children);
+            for(Actor a:ordered) parents.get(a).addActorAt(slots.get(a),a);
+            subtree.forEach((n,a) -> { scene.actors.put(n,a); scene.nodes.put(a,n); });
+        };
+        redo.run();
+        record(subtree.containsKey(lead)?lead:roots.iterator().next(),scene.doc.root,undo,redo);
+        return subtree.size();
+    }
+
     void edit(Node n,Actor actor,Pose before,Pose after) {
         Map<String,JsonValue> next=after.changes(n.data,before);
         if (next.isEmpty()) { before.apply(n,actor); return; }
@@ -89,6 +134,6 @@ final class History {
         (redo ? entry.redo : entry.undo).run();
         (redo ? past : future).push(entry);
         revision=redo ? entry.after : entry.before;
-        return entry.insertion && !redo ? entry.node.parent : entry.node;
+        return redo ? entry.redoSelection : entry.undoSelection;
     }
 }

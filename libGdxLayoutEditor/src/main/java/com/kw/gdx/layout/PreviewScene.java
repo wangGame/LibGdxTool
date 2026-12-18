@@ -126,6 +126,8 @@ final class PreviewScene implements Disposable {
         for (int i = 2; root.findActor(unique) != null; i++) unique = name + i;
         actor.setName(unique);
         actor.setOrigin(actor.getWidth()/2, actor.getHeight()/2);
+        cx=Pose.hundredths(cx).floatValue();
+        cy=Pose.hundredths(cy).floatValue();
         actor.setPosition(cx-actor.getOriginX(), cy-actor.getOriginY());
         group.addActor(actor);
         Node node = doc.insert(parent, unique, path, atlas, cx, cy, actor.getWidth(), actor.getHeight());

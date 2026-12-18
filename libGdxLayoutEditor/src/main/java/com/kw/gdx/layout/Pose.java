@@ -9,6 +9,8 @@ import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.JsonWriter;
 import com.kw.gdx.layout.LayoutDocument.Node;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /** Scene2D local coordinates. Cocos stores the position of the pivot and clockwise angles. */
 final class Pose {
@@ -43,6 +45,26 @@ final class Pose {
 
     float scaleX() { return font || !transform ? 1 : sx; }
     float scaleY() { return font || !transform ? 1 : sy; }
+
+    // A Label scales its glyphs, not its Actor. Keep the existing text box margins
+    // proportional, using the previous scale so editing 2 -> 3 isn't a second 3x resize.
+    void scaleFrom(Pose old,boolean linked,boolean driveY) {
+        if(sx==old.sx && sy==old.sy) return;
+        if(linked) {
+            if(driveY && old.sy!=0) sx=(float)(old.sx*((double)sy/old.sy));
+            else if(old.sx!=0) sy=(float)(old.sy*((double)sx/old.sx));
+        }
+        transform=true;
+        if(!font) return;
+        if(sx!=old.sx && old.sx!=0 && w==old.w) {
+            w=(float)(old.w*Math.abs((double)sx/old.sx));
+            if(x==old.x) x+=(old.w-w)*old.ax;
+        }
+        if(sy!=old.sy && old.sy!=0 && h==old.h) {
+            h=(float)(old.h*Math.abs((double)sy/old.sy));
+            if(y==old.y) y+=(old.h-h)*old.ay;
+        }
+    }
 
     Vector2 point(float u, float v) {
         if (!transform) return new Vector2(x + u*w,y + v*h);
@@ -95,8 +117,12 @@ final class Pose {
         visual.setColor(Color.valueOf(rgba));
     }
 
-    private static JsonValue number(float f) {
-        return new JsonValue(Double.parseDouble(Float.toString(f)));
+    static BigDecimal hundredths(float value) {
+        return new BigDecimal(Float.toString(value)).setScale(2,RoundingMode.HALF_UP);
+    }
+
+    static JsonValue number(float f) {
+        return new JsonValue(hundredths(f).doubleValue());
     }
 
     private static JsonValue object(JsonValue data,String key) {
@@ -114,8 +140,9 @@ final class Pose {
 
     private static JsonValue pair(JsonValue data,String key,String prefix,float x,float y) {
         JsonValue obj=object(data,key);
-        put(obj,prefix+"X",number(x));
-        put(obj,prefix+"Y",number(y));
+        // Keep dimensionless ratios precise. Rounding a pivot can move a large image by several pixels.
+        put(obj,prefix+"X",prefix.isEmpty()?number(x):new JsonValue(Double.parseDouble(Float.toString(x))));
+        put(obj,prefix+"Y",prefix.isEmpty()?number(y):new JsonValue(Double.parseDouble(Float.toString(y))));
         return obj;
     }
 

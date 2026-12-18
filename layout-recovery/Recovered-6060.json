@@ -1,0 +1,142 @@
+{
+"Version": "3.10.0.0",
+"Name": "Layout",
+"Content": {
+	"Content": {
+		"UsedResources": [
+			"../assets/actorspine/quan_tb.png",
+			"../assets/ball/0.png",
+			"../assets/cocos/finish/light_kuang.png",
+			"../assets/cocos/board/bg.png",
+			"../assets/cocos/Default/Button_Normal.png"
+		],
+		"AnimationList": [],
+		"Animation": {
+			"Duration": 0,
+			"Speed": 1,
+			"Timelines": [],
+			"ctype": "TimelineActionData"
+		},
+		"ObjectData": {
+			"ctype": "SingleNodeObjectData",
+			"Name": "Root",
+			"Size": {
+				"X": 1080,
+				"Y": 1920
+			},
+			"Children": [
+				{
+					"Name": "quan_tb",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../assets/actorspine/quan_tb.png",
+						"Plist": ""
+					},
+					"Position": {
+						"X": 467.1227722167969,
+						"Y": 957.3008422851562
+					},
+					"Size": {
+						"X": 472.0,
+						"Y": 312.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0
+				},
+				{
+					"Name": "0",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../assets/ball/0.png",
+						"Plist": ""
+					},
+					"Position": {
+						"X": 758.6317138671875,
+						"Y": 638.8003540039062
+					},
+					"Size": {
+						"X": 256.0,
+						"Y": 128.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0
+				},
+				{
+					"Name": "light_kuang",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../assets/cocos/finish/light_kuang.png",
+						"Plist": ""
+					},
+					"Size": {
+						"X": 720.0,
+						"Y": 954.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0,
+					"Position": {
+						"X": 454.0299,
+						"Y": 1254.5273
+					}
+				},
+				{
+					"Name": "bg",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../assets/cocos/board/bg.png",
+						"Plist": ""
+					},
+					"Size": {
+						"X": 1080.0,
+						"Y": 1918.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0,
+					"Position": {
+						"X": 540.0,
+						"Y": 946.5
+					}
+				},
+				{
+					"Name": "Button_Normal",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../assets/cocos/Default/Button_Normal.png",
+						"Plist": ""
+					},
+					"Size": {
+						"X": 46.0,
+						"Y": 36.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0,
+					"Position": {
+						"X": 23.0,
+						"Y": 18.0
+					}
+				}
+			]
+		}
+	}
+}
+}

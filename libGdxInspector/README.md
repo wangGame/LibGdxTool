@@ -2,6 +2,12 @@
 
 适用范围为 LibGDX 桌面端 LWJGL 2，已在 Windows、JDK 17、LibGDX 1.13.1 和 LWJGL 2.9.3 上验证。游戏与调试面板分别运行在独立 JVM。游戏继续使用自己的启动类、OpenGL 上下文、输入处理器和资源目录。
 
+## 与 Layout Studio 联动
+
+使用最新的 `libGdxInspectorAgent.jar` 重启游戏。在左侧场景树底部点击「连接布局编辑器」，将连接码复制到 Layout Studio 的「Inspector」窗口。支持双向定位、实时对比和按字段同步。写到游戏的修改可在 Inspector 撤销。建议先暂停动画再对比。
+
+联动默认关闭，仅监听本机回环地址。请勿分享连接码。使用完毕在同一按钮中选择「关闭联动」，或退出 Inspector。详见[布局编辑器使用说明](../libGdxLayoutEditor/README.md)。
+
 ## 从本仓库启动
 
 在仓库根目录打开 PowerShell。

@@ -13,9 +13,14 @@ final class Gesture {
     final Pose start;
     private final Vector2 down;
     final int handle;
-    private final boolean stretch;
+    private final boolean stretch,linked;
 
     Gesture(Node node,Actor actor,Vector2 stagePoint,int handle,boolean scale) {
+        this(node,actor,stagePoint,handle,scale,false);
+    }
+
+    Gesture(Node node,Actor actor,Vector2 stagePoint,int handle,boolean scale,boolean linked) {
+        this.linked=linked;
         this.node=node;
         this.actor=actor;
         this.handle=handle;
@@ -51,9 +56,10 @@ final class Gesture {
                 float u=U[handle], v=V[handle];
                 Vector2 fixed=start.point(1-u,1-v);
                 if (stretch) {
-                    if (u!=.5f && p.w!=0) p.sx=nonzero(start.sx+delta.x*(2*u-1)/p.w);
-                    if (v!=.5f && p.h!=0) p.sy=nonzero(start.sy+delta.y*(2*v-1)/p.h);
-                    p.transform=true;
+                    if (u!=.5f && p.w!=0) p.sx=nonzero(start.sx+delta.x*(2*u-1)/p.w*(p.font?start.sx:1));
+                    if (v!=.5f && p.h!=0) p.sy=nonzero(start.sy+delta.y*(2*v-1)/p.h*(p.font?start.sy:1));
+                    boolean driveY=p.sx==start.sx || Math.abs((p.sy-start.sy)*start.sx)>Math.abs((p.sx-start.sx)*start.sy);
+                    p.scaleFrom(start,linked,driveY);
                 } else {
                     if (u!=.5f && p.scaleX()!=0) p.w=Math.max(1,start.w+delta.x*(2*u-1)/p.scaleX());
                     if (v!=.5f && p.scaleY()!=0) p.h=Math.max(1,start.h+delta.y*(2*v-1)/p.scaleY());

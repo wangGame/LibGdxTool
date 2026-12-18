@@ -86,9 +86,14 @@ public final class LayoutDocument {
 
 
     static LayoutDocument blank() {
+        return blank(1080,1920);
+    }
+
+    static LayoutDocument blank(int width,int height) {
+        if(width<1 || height<1) throw new IllegalArgumentException("画布宽高必须大于零");
         return new LayoutDocument(null, new JsonReader().parse(
             "{Version:\"3.10.0.0\",Name:Layout,Content:{Content:{UsedResources:[],AnimationList:[]," +
-            "Animation:{Duration:0,Speed:1,Timelines:[],ctype:TimelineActionData},ObjectData:{ctype:SingleNodeObjectData,Name:Root,Size:{X:1080,Y:1920}}}}}"));
+            "Animation:{Duration:0,Speed:1,Timelines:[],ctype:TimelineActionData},ObjectData:{ctype:SingleNodeObjectData,Name:Root,Size:{X:"+width+",Y:"+height+"}}}}}"));
     }
 
     Node insert(Node parent, String name, String path, String atlas, float x, float y, float w, float h) {
@@ -144,8 +149,8 @@ public final class LayoutDocument {
 
     private static JsonValue pair(String a, float x, String b, float y) {
         JsonValue pair = new JsonValue(JsonValue.ValueType.object);
-        pair.addChild(a, new JsonValue(x));
-        pair.addChild(b, new JsonValue(y));
+        pair.addChild(a, Pose.number(x));
+        pair.addChild(b, Pose.number(y));
         return pair;
     }
 }

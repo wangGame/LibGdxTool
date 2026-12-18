@@ -13,6 +13,25 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 final class Artwork {
+    static void originalSize(PreviewScene scene,History history,Node n) {
+        TextureRegion region=scene.imageRegion(n);
+        com.badlogic.gdx.scenes.scene2d.Actor actor=scene.actors.get(n);
+        Pose before=new Pose(n,actor),after=new Pose(before);
+        after.w=region.getRegionWidth();
+        after.h=region.getRegionHeight();
+        if(region instanceof TextureAtlas.AtlasRegion) {
+            TextureAtlas.AtlasRegion part=(TextureAtlas.AtlasRegion)region;
+            if(part.originalWidth>0 && part.originalHeight>0) {
+                after.w=part.originalWidth;
+                after.h=part.originalHeight;
+            }
+        }
+        after.sx=after.sy=1;
+        after.x+=(before.w-after.w)*before.ax;
+        after.y+=(before.h-after.h)*before.ay;
+        history.edit(n,actor,before,after);
+    }
+
     static void replaceFont(PreviewScene scene,History h,Node n,Path file) {
         Label label=(Label)scene.actors.get(n);
         Label.LabelStyle before=label.getStyle();
@@ -90,6 +109,7 @@ final class Artwork {
             int max=i<2?w:h;
             values[i]=Math.max(0,Math.min(max,values[i]));
             inputs[i]=new JSpinner(new SpinnerNumberModel(values[i],0,max,1));
+            ((JSpinner.DefaultEditor)inputs[i].getEditor()).getTextField().enableInputMethods(false);
             inputs[i].addChangeListener(e -> { values[k]=(int)inputs[k].getValue(); preview.run(); });
             fields.add(new JLabel(names[i]));
             fields.add(inputs[i]);

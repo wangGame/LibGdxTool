@@ -1,0 +1,73 @@
+{
+"Version": "3.10.0.0",
+"Name": "Layout",
+"Content": {
+	"Content": {
+		"UsedResources": [
+			"../0_1_41_512.jpg",
+			"../bg_2.png"
+		],
+		"AnimationList": [],
+		"Animation": {
+			"Duration": 0,
+			"Speed": 1,
+			"Timelines": [],
+			"ctype": "TimelineActionData"
+		},
+		"ObjectData": {
+			"ctype": "SingleNodeObjectData",
+			"Name": "Root",
+			"Size": {
+				"X": 1080,
+				"Y": 1920
+			},
+			"Children": [
+				{
+					"Name": "0_1_41_512",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../0_1_41_512.jpg",
+						"Plist": ""
+					},
+					"Size": {
+						"X": 512.0,
+						"Y": 512.0
+					},
+					"ZOrder": 0,
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 602.67,
+						"Y": 1072.94
+					}
+				},
+				{
+					"Name": "bg_2",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "../bg_2.png",
+						"Plist": ""
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0,
+					"Size": {
+						"X": 1086.67,
+						"Y": 1633.91
+					},
+					"Position": {
+						"X": 518.15,
+						"Y": 1022.07
+					}
+				}
+			]
+		}
+	}
+}
+}

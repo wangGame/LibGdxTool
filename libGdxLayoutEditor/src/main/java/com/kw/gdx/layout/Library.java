@@ -20,17 +20,19 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import static com.kw.gdx.layout.Style.*;
+import static com.kw.gdx.layout.ResourceTree.pack;
 
 final class Library extends JPanel {
     private final JTextField query = field();
-    private final JButton back = button("返回", this::back);
-    private final JLabel caption = label("图片、合图与字体", BOLD, TEXT);
+    private final ResourceTree navigation=new ResourceTree(this::browse);
+    private final JLabel count=label("",SMALL,DIM);
     private final JList<Object> list = new JList<>();
     private final Consumer<String> status;
     private final BiConsumer<AssetIndex.Art,Point> place;
     private AssetIndex index;
     private List<AssetIndex.Art> parts;
-    private String previous = "";
+    private Object scope=ResourceTree.Category.ALL;
+    private volatile int request;
     private final Map<Object,Icon> icons = new LinkedHashMap<Object,Icon>(256,.75f,true) {
         protected boolean removeEldestEntry(Map.Entry<Object,Icon> entry) { return size() > 256; }
     };
@@ -50,18 +52,15 @@ final class Library extends JPanel {
         this.place = place;
         this.status = status;
         setBackground(PANEL);
-        JPanel top = panel(PANEL,8);
-        top.setBorder(new EmptyBorder(8,12,0,12));
-        JPanel heading = panel(PANEL,4);
-        heading.add(caption);
-        heading.add(back, BorderLayout.EAST);
-        back.setVisible(false);
-        top.add(heading, BorderLayout.NORTH);
-        JPanel filter = panel(PANEL,8);
-        filter.add(label("筛选", SMALL, DIM), BorderLayout.WEST);
-        filter.add(query);
-        top.add(filter);
-        add(top, BorderLayout.NORTH);
+        JPanel top=panel(PANEL,7);
+        top.setBorder(new EmptyBorder(7,9,0,9));
+        top.add(label("资源",BOLD,TEXT),BorderLayout.WEST);
+        query.setToolTipText("在所选分类、目录或合图内筛选");
+        top.add(query);
+        JButton clear=button("清空",() -> query.setText(""));
+        clear.setBorder(new EmptyBorder(4,6,4,6));
+        top.add(row(count,clear),BorderLayout.EAST);
+        add(top,BorderLayout.NORTH);
         query.getDocument().addDocumentListener(new DocumentListener() {
             public void changedUpdate(DocumentEvent e) { filter(); }
             public void insertUpdate(DocumentEvent e) { filter(); }
@@ -69,11 +68,11 @@ final class Library extends JPanel {
         });
         Style.list(list);
         list.setFixedCellHeight(54);
-        list.setFixedCellWidth(245);
+        list.setFixedCellWidth(142);
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer((l, value, i, selected, focus) -> {
             JPanel item = panel(selected ? ACTIVE : PANEL,10);
-            item.setBorder(new EmptyBorder(3,10,3,10));
+            item.setBorder(new EmptyBorder(3,5,3,5));
             JLabel icon = label("",SMALL,BLUE);
             icon.setHorizontalAlignment(SwingConstants.CENTER);
             icon.setPreferredSize(new Dimension(46,46));
@@ -90,7 +89,8 @@ final class Library extends JPanel {
                 else if (pack(p)) icon.setText(name.toLowerCase(Locale.ROOT).endsWith(".plist") ? "PLIST" : "ATLAS");
             } else {
                 AssetIndex.Art a = (AssetIndex.Art)value;
-                name = a.title();
+                String title=a.title();
+                name=title.substring(Math.max(title.lastIndexOf('/'),title.lastIndexOf('\\'))+1);
                 path = a.w + " × " + a.h;
             }
             if (icon.getText().isEmpty()) icon.setIcon(thumbnail(value));
@@ -100,7 +100,7 @@ final class Library extends JPanel {
             labels.add(label(name,BODY,selected ? MINT : TEXT));
             labels.add(label(path,SMALL,DIM));
             item.add(labels);
-            item.setToolTipText(" " + (value instanceof Path ? value : name));
+            item.setToolTipText(" " + (value instanceof Path ? value : ((AssetIndex.Art)value).title()));
             return item;
         });
         list.addMouseListener(new MouseAdapter() {
@@ -126,7 +126,14 @@ final class Library extends JPanel {
             }
         });
         ToolTipManager.sharedInstance().registerComponent(list);
-        add(scroll(list));
+        JScrollPane dirs=scroll(navigation.tree);
+        dirs.getViewport().setBackground(PANEL);
+        dirs.setMinimumSize(new Dimension(78,60));
+        JScrollPane results=scroll(list);
+        results.setMinimumSize(new Dimension(126,60));
+        JSplitPane split=LayoutStudio.split(true,dirs,results,.35);
+        split.setDividerLocation(122);
+        add(split);
         JPanel foot = row(button("打开 / 放入", this::activate),label("双击或拖入画布",SMALL,DIM));
         foot.setBorder(new EmptyBorder(0,6,10,0));
         add(foot, BorderLayout.SOUTH);
@@ -139,6 +146,7 @@ final class Library extends JPanel {
     }
 
     void dispose() {
+        request++;
         generation++;
         loader.submit(this::releasePage);
         loader.shutdown();
@@ -148,13 +156,7 @@ final class Library extends JPanel {
         loader.submit(this::releasePage);
         this.index = index;
         icons.clear();
-        previous = "";
-        back();
-    }
-
-    private static boolean pack(Path p) {
-        String s = p.toString().toLowerCase(Locale.ROOT);
-        return s.endsWith(".atlas") || s.endsWith(".plist");
+        navigation.open(index.files);
     }
 
     private AssetIndex.Art selectedArt() {
@@ -169,29 +171,43 @@ final class Library extends JPanel {
     private void activate() {
         Object value = list.getSelectedValue();
         if (value == null) return;
-        if (value instanceof Path && pack((Path)value)) {
-            Path file = index.root.resolve((Path)value);
-            try {
-                parts = AssetIndex.regions(file);
-                previous = query.getText();
-                caption.setText(file.getFileName().toString());
-                back.setVisible(true);
-                query.setText("");
-                filter();
-                status.accept("合图包含 " + parts.size() + " 张图片");
-            } catch (RuntimeException e) { status.accept("合图读取失败  " + e.getMessage()); }
+        if(value instanceof Path && pack((Path)value)) {
+            navigation.reveal((Path)value);
         } else {
             AssetIndex.Art art=selectedArt();
             if(art!=null) place.accept(art,null);
         }
     }
 
-    private void back() {
-        parts = null;
-        caption.setText("图片、合图与字体");
-        back.setVisible(false);
-        query.setText(previous);
-        filter();
+    private void browse(Object target) {
+        int ticket=++request;
+        scope=target;
+        parts=null;
+        boolean atlas=target instanceof Path && pack((Path)target);
+        if(atlas) parts=Collections.emptyList();
+        if(query.getText().isEmpty()) filter();
+        else query.setText("");
+        if(!atlas) return;
+        Path file=index.root.resolve((Path)target);
+        count.setText("读取中");
+        loader.submit(() -> {
+            if(ticket!=request) return;
+            try {
+                List<AssetIndex.Art> regions=AssetIndex.regions(file);
+                SwingUtilities.invokeLater(() -> {
+                    if(ticket!=request) return;
+                    parts=regions;
+                    filter();
+                    status.accept(file.getFileName()+"    ·    "+parts.size()+" 张子图");
+                });
+            } catch(RuntimeException ex) {
+                SwingUtilities.invokeLater(() -> {
+                    if(ticket!=request) return;
+                    count.setText("读取失败");
+                    status.accept("合图读取失败  "+ex.getMessage());
+                });
+            }
+        });
     }
 
     private void filter() {
@@ -201,9 +217,11 @@ final class Library extends JPanel {
         String key = query.getText().trim().toLowerCase(Locale.ROOT).replace('\\','/');
         List<Object> matches = new ArrayList<>();
         for (Object o : parts == null ? index.files : parts) {
+            if(o instanceof Path && !ResourceTree.includes(scope,(Path)o)) continue;
             String text = o instanceof Path ? o.toString() : ((AssetIndex.Art)o).title();
             if (text.toLowerCase(Locale.ROOT).replace('\\','/').contains(key)) matches.add(o);
         }
+        count.setText(matches.size()+" 项");
         list.setListData(matches.toArray());
         if (!matches.isEmpty()) list.ensureIndexIsVisible(0);
     }

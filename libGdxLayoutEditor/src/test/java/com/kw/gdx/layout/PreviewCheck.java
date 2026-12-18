@@ -14,6 +14,7 @@ public final class PreviewCheck extends ApplicationAdapter {
     private int count, errors, warnings;
     private Stage stage;
     private Path scratch;
+    private final List<Path> copies=new ArrayList<>();
     private Path image,font,alternate;
 
     public static void main(String[] args) throws Exception {
@@ -65,8 +66,46 @@ public final class PreviewCheck extends ApplicationAdapter {
         catch (Exception e) { errors++; e.printStackTrace(); }
     }
 
+    private void checkAtlas(PreviewScene scene) throws Exception {
+        Path output=scratch.resolve("packed");
+        String before=scene.doc.json.toString();
+        try {
+            byte[] copy=new LayoutFile(scene.doc,scratch).encode(output);
+            if(AtlasExport.write(copy,output,"ui.json")!=1 || !before.equals(scene.doc.json.toString()))
+                throw new IllegalStateException("Packing mutated source");
+            PreviewScene packed=new PreviewScene(LayoutDocument.read(output.resolve("ui.json")),output);
+            try {
+                packed.create();
+                stage.addActor(packed.root);
+                stage.draw();
+                if(!packed.warnings.isEmpty()) throw new IllegalStateException("Packed layout failed "+packed.warnings);
+                Prefab.walk(packed.doc.root,n -> {
+                    if("NinePatch".equals(n.kind())) {
+                        if(!"images.atlas".equals(n.data.get("FileData").getString("Plist")))
+                            throw new IllegalStateException("Missing packed reference");
+                        Artwork.originalSize(packed,new History(),n);
+                    }
+                });
+            } finally { stage.clear(); packed.dispose(); }
+        } finally {
+            Files.deleteIfExists(output.resolve("images_1.png"));
+            Files.deleteIfExists(output.resolve("images.atlas"));
+            Files.deleteIfExists(output.resolve("ui.json"));
+            Files.deleteIfExists(output);
+        }
+    }
+
     private void checkEdits() throws Exception {
         Path copy=scratch.resolve("check.json");
+        Path blank=scratch.resolve("blank.json");
+        LayoutBrowser.createScene(blank,800,600);
+        PreviewScene empty=new PreviewScene(LayoutDocument.read(blank),scratch);
+        try {
+            empty.create();
+            if(empty.root.getWidth()!=800 || empty.root.getHeight()!=600)
+                throw new IllegalStateException("Blank scene size lost");
+        } finally { empty.dispose(); Files.deleteIfExists(blank); }
+        float textWidth=0,textHeight=0;
         PreviewScene first=new PreviewScene(LayoutDocument.blank(),scratch);
         try {
             first.create();
@@ -88,6 +127,18 @@ public final class PreviewCheck extends ApplicationAdapter {
             if(image!=null) {
                 LayoutDocument.Node picture=first.insert(group,AssetIndex.regions(image).get(0),null,null);
                 com.badlogic.gdx.graphics.g2d.TextureRegion region=first.imageRegion(picture);
+                Pose orig=new Pose(picture,first.actors.get(picture));
+                Pose resized=new Pose(orig);
+                resized.w+=31;
+                resized.sx=2;
+                history.edit(picture,first.actors.get(picture),orig,resized);
+                Artwork.originalSize(first,history,picture);
+                Pose restored=new Pose(picture,first.actors.get(picture));
+                if(restored.w!=region.getRegionWidth() || restored.sx!=1 ||
+                    restored.x+restored.ax*restored.w!=resized.x+resized.ax*resized.w)
+                    throw new IllegalStateException("Original size lost pivot");
+                history.step(false);
+                history.step(false);
                 Artwork.patch(true,region.getRegionWidth(),region.getRegionHeight(),0,0,0,0)
                     .forEach((key,value) -> picture.data.addChild(key,value));
                 if(font!=null) {
@@ -97,6 +148,28 @@ public final class PreviewCheck extends ApplicationAdapter {
                         history.step(false);
                         history.step(true);
                     }
+                    com.badlogic.gdx.scenes.scene2d.Actor labelActor=first.actors.get(text);
+                    Pose base=new Pose(text,labelActor),scaled=new Pose(base);
+                    scaled.sx=2;
+                    scaled.scaleFrom(base,true,false);
+                    textWidth=base.w*2;
+                    textHeight=base.h*2;
+                    if(scaled.w!=textWidth || scaled.h!=textHeight || scaled.sy!=2 ||
+                        scaled.point(base.ax,base.ay).dst(base.point(base.ax,base.ay))>.001f)
+                        throw new IllegalStateException("Linked font scaling lost bounds or anchor");
+                    history.edit(text,labelActor,base,scaled);
+                    Pose independent=new Pose(scaled);
+                    independent.sy=3;
+                    independent.scaleFrom(scaled,false,true);
+                    if(independent.w!=textWidth || independent.h!=base.h*3)
+                        throw new IllegalStateException("Independent font scaling changed wrong dimensions");
+                    history.step(false);
+                    history.step(true);
+                    int count=history.delete(first,text,new LinkedHashSet<>(Arrays.asList(picture,text)));
+                    if(count!=2 || !group.children.isEmpty()) throw new IllegalStateException("Delete failed");
+                    history.step(false);
+                    if(first.actors.get(text)!=labelActor || first.actors.get(picture)==null)
+                        throw new IllegalStateException("Deleted text/image was not restored");
                     Arrange pair=new Arrange(first,Arrays.asList(picture,text));
                     pair.align(history,1);
                     pair.group(history);
@@ -104,6 +177,7 @@ public final class PreviewCheck extends ApplicationAdapter {
                     history.step(true);
                 }
             }
+            if(image!=null) checkAtlas(first);
             new LayoutFile(first.doc,scratch).save(copy,false);
         } finally { first.dispose(); }
         Board board=new Board(node -> {},error -> { throw new IllegalStateException(error); },zoom -> {});
@@ -143,12 +217,36 @@ public final class PreviewCheck extends ApplicationAdapter {
                     throw new IllegalStateException("Missing nine patch");
                 if(font!=null) {
                     LayoutDocument.Node label=inner.children.get(1);
+                    Pose restoredFont=new Pose(label,second.actors.get(label));
+                    if(restoredFont.sx!=2 || restoredFont.sy!=2 || restoredFont.w!=textWidth || restoredFont.h!=textHeight)
+                        throw new IllegalStateException("Saved font bounds or scale changed on reload");
                     if(!(second.actors.get(label) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label)
                         || !scratch.resolve(label.resource()).normalize().equals(alternate==null?font:alternate))
                         throw new IllegalStateException("Missing bitmap font");
                 }
             }
             System.out.println("Edited layout round-trip OK");
+            com.kw.gdx.inspector.protocol.Snapshot sample=new com.kw.gdx.inspector.protocol.Snapshot();
+            sample.selected=1;
+            sample.transform.x=112;
+            sample.transform.y=-70;
+            RuntimeDiff diff=new RuntimeDiff(group,second.actors.get(group),sample);
+            History sync=new History();
+            sync.edit(group,second.actors.get(group),diff.before,
+                diff.pull(EnumSet.of(com.kw.gdx.inspector.protocol.Edit.Field.X)));
+            Path synced=scratch.resolve("synced.json");
+            try {
+                new LayoutFile(second.doc,scratch).save(synced,false);
+                PreviewScene reload=new PreviewScene(LayoutDocument.read(synced),scratch);
+                try {
+                    reload.create();
+                    LayoutDocument.Node syncedGroup=reload.doc.root.children.get(0);
+                    Pose pose=new Pose(syncedGroup,reload.actors.get(syncedGroup));
+                    if(pose.x!=112 || pose.y!=p.y || pose.rotation!=p.rotation)
+                        throw new IllegalStateException("Selective runtime sync did not round-trip");
+                } finally { reload.dispose(); }
+            } finally { Files.deleteIfExists(synced); }
+            sync.step(false);
             Path prefab=scratch.resolve("card.prefab");
             try {
                 Prefab.save(group,scratch,prefab,false);
@@ -164,6 +262,19 @@ public final class PreviewCheck extends ApplicationAdapter {
                 if(!"EditedGroup_2".equals(clone.name) || second.actors.size()!=size ||
                     !second.warnings.isEmpty() || clone.children.size()!=group.children.size())
                     throw new IllegalStateException("Prefab round trip failed "+second.warnings);
+                clone.data.get("ZOrder").set(10,null);
+                LayerOrder.move(second,edits,clone,Collections.singleton(clone),LayerOrder.Move.BACK,-1);
+                Path layers=scratch.resolve("layers.json");
+                try {
+                    new LayoutFile(second.doc,scratch).save(layers,false);
+                    PreviewScene reopened=new PreviewScene(LayoutDocument.read(layers),scratch);
+                    try {
+                        reopened.create();
+                        if(!clone.name.equals(reopened.root.getChild(0).getName()) ||
+                            !group.name.equals(reopened.root.getChild(1).getName()))
+                            throw new IllegalStateException("Saved draw order changed on reload");
+                    } finally { reopened.dispose(); }
+                } finally { Files.deleteIfExists(layers); }
             } finally { Files.deleteIfExists(prefab); }
         } finally { stage.clear(); second.dispose(); }
     }
@@ -174,8 +285,9 @@ public final class PreviewCheck extends ApplicationAdapter {
         try {
             LayoutDocument doc = LayoutDocument.read(file);
             // Save As into a separate folder and render the copy with the actual game parser.
-            Path copy=scratch.resolve("check.json");
-            new LayoutFile(doc,file.getParent()).save(copy,true);
+            Path copy=scratch.resolve("preview-"+copies.size()+".json");
+            copies.add(copy);
+            new LayoutFile(doc,file.getParent()).save(copy,false);
             doc=LayoutDocument.read(copy);
             preview = new PreviewScene(doc, scratch);
             preview.create();
@@ -205,6 +317,7 @@ public final class PreviewCheck extends ApplicationAdapter {
     @Override public void dispose() {
         stage.dispose();
         try {
+            for(Path copy:copies) Files.deleteIfExists(copy);
             Files.deleteIfExists(scratch.resolve("check.json"));
             Files.deleteIfExists(scratch);
         } catch (java.io.IOException e) { throw new IllegalStateException(e); }

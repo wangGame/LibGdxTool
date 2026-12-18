@@ -1,0 +1,126 @@
+package com.kw.gdx.layout;
+
+import javax.swing.*;
+import javax.swing.tree.*;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import java.util.function.Consumer;
+import static com.kw.gdx.layout.Style.*;
+
+/** Layout paths are absolute here. AssetIndex.layouts stays relative to the asset root. */
+final class LayoutBrowser {
+    final JTree tree=new SceneTree(true);
+    private final Map<Path,DefaultMutableTreeNode> entries=new LinkedHashMap<>();
+    private final Set<Path> expanded=new HashSet<>();
+    private boolean updating,searching;
+    private AssetIndex project;
+    private Path selection;
+
+    LayoutBrowser(Consumer<Path> open) {
+        tree.setModel(null);
+        tree.setRowHeight(26);
+        tree.setShowsRootHandles(true);
+        tree.setFont(BODY);
+        tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        tree.setCellRenderer((t,value,selected,isExpanded,leaf,row,focus) -> {
+            DefaultMutableTreeNode n=(DefaultMutableTreeNode)value;
+            Path path=(Path)n.getUserObject();
+            boolean dir=n.getAllowsChildren();
+            JLabel cell=label(" "+(path.getFileName()==null?path:path.getFileName())+"  ",dir?BOLD:BODY,
+                selected?MINT:dir?BLUE:TEXT);
+            cell.setToolTipText(path.toString());
+            return cell;
+        });
+        ToolTipManager.sharedInstance().registerComponent(tree);
+        tree.addTreeSelectionListener(e -> {
+            if(updating) return;
+            DefaultMutableTreeNode n=(DefaultMutableTreeNode)tree.getLastSelectedPathComponent();
+            if(n==null) return;
+            selection=(Path)n.getUserObject();
+            if(!n.getAllowsChildren()) open.accept(selection);
+        });
+    }
+
+    Path directory() {
+        DefaultMutableTreeNode selected=entries.get(selection);
+        if(selected==null) return project.layoutRoot;
+        return selected.getAllowsChildren()?selection:selection.getParent();
+    }
+
+    private DefaultMutableTreeNode add(Path path,boolean directory) {
+        DefaultMutableTreeNode found=entries.get(path);
+        if(found!=null) return found;
+        DefaultMutableTreeNode parent=add(path.getParent(),true);
+        DefaultMutableTreeNode n=new DefaultMutableTreeNode(path,directory);
+        entries.put(path,n);
+        parent.add(n);
+        return n;
+    }
+
+    void refresh(AssetIndex index,String search) {
+        updating=true;
+        try {
+            if(project!=index) {
+                expanded.clear();
+                selection=null;
+                project=index;
+            } else if(!searching) {
+                expanded.clear();
+                entries.forEach((p,n) -> {
+                    if(n.getAllowsChildren() && tree.isExpanded(new TreePath(n.getPath()))) expanded.add(p);
+                });
+            }
+            entries.clear();
+            String key=search.trim().toLowerCase(Locale.ROOT).replace('\\','/');
+            searching=!key.isEmpty();
+            Path base=index.layoutRoot;
+            for(Path dir:index.layoutFolders) if(!dir.startsWith(base)) { base=index.root; break; }
+            for(Path file:index.layouts) if(!index.root.resolve(file).startsWith(base)) { base=index.root; break; }
+            DefaultMutableTreeNode root=new DefaultMutableTreeNode(base,true);
+            entries.put(base,root);
+            for(Path dir:index.layoutFolders) {
+                String name=index.root.relativize(dir).toString().toLowerCase(Locale.ROOT).replace('\\','/');
+                if(name.contains(key)) add(dir,true);
+            }
+            for(Path file:index.layouts) {
+                if(file.toString().toLowerCase(Locale.ROOT).replace('\\','/').contains(key))
+                    add(index.root.resolve(file),false);
+            }
+            tree.setModel(new DefaultTreeModel(root));
+            tree.expandRow(0);
+            entries.forEach((p,n) -> {
+                if(n.getAllowsChildren() && (searching || expanded.contains(p))) tree.expandPath(new TreePath(n.getPath()));
+            });
+            if(entries.containsKey(selection)) reveal(selection);
+        } finally { updating=false; }
+    }
+
+    void reveal(Path path) {
+        boolean previous=updating;
+        updating=true;
+        try {
+            selection=path;
+            DefaultMutableTreeNode n=entries.get(path);
+            if(n==null) { tree.clearSelection(); return; }
+            TreePath visible=new TreePath(n.getPath());
+            tree.setSelectionPath(visible);
+            tree.scrollPathToVisible(visible);
+        } finally { updating=previous; }
+    }
+
+    static Path destination(Path folder,String input,boolean scene) {
+        String name=input.trim();
+        if(scene && name.toLowerCase(Locale.ROOT).endsWith(".json")) name=name.substring(0,name.length()-5).trim();
+        if(name.isEmpty() || name.endsWith(".") || name.matches(".*[\\\\/:*?\"<>|].*"))
+            throw new IllegalArgumentException("请输入有效名称，不要包含路径或特殊字符");
+        Path target=folder.resolve(scene?name+".json":name).normalize();
+        if(!folder.equals(target.getParent())) throw new IllegalArgumentException("请选择当前目录下的名称");
+        if(Files.exists(target,LinkOption.NOFOLLOW_LINKS)) throw new IllegalArgumentException("已有同名文件或目录");
+        return target;
+    }
+
+    static void createScene(Path target,int width,int height) throws IOException {
+        new LayoutFile(LayoutDocument.blank(width,height),target.getParent()).save(target,false);
+    }
+}

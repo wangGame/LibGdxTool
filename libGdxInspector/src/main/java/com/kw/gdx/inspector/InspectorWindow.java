@@ -1,6 +1,7 @@
 package com.kw.gdx.inspector;
 
 import com.kw.gdx.inspector.protocol.Snapshot;
+import com.kw.gdx.inspector.protocol.LayoutLink;
 
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -36,9 +37,55 @@ final class InspectorWindow extends JFrame {
     private boolean paused;
 
     private final DiagnosticsWindow diagnostics;
+    private final Commands commands;
+    private final JButton linkButton=new JButton("连接布局编辑器");
+    private volatile LayoutLink link;
+    private Snapshot latestScene;
+
+    private void stopLink() {
+        if(link!=null) {
+            try { link.close(); } catch(java.io.IOException ignored) {}
+            link=null;
+        }
+        linkButton.setText("连接布局编辑器");
+    }
+
+    private void showLink() {
+        if(link==null) {
+            try {
+                link=new LayoutLink(latestScene,request -> {
+                    LayoutLink session=link;
+                    EventQueue.invokeLater(() -> {
+                        if(session==null || link!=session) return;
+                        if(request.changes.isEmpty()) commands.accept(request.actor);
+                        else if(latestScene.selected==request.actor) commands.send(Snapshot.EDIT,request);
+                    });
+                });
+            } catch(java.io.IOException ex) {
+                JOptionPane.showMessageDialog(this,ex.getMessage());
+                return;
+            }
+        }
+        linkButton.setText("布局联动已开启  ·  管理");
+        JTextField code=new JTextField(link.code());
+        code.setEditable(false);
+        Object[] options={"复制连接码","关闭联动","返回"};
+        int choice=JOptionPane.showOptionDialog(this,new Object[]{"在 Layout Studio 的「Inspector」窗口粘贴此码。",
+            "持码的本机程序可读取场景并修改选中节点，请勿分享。",code},"布局联动",
+            JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,options,options[0]);
+        if(choice==1) stopLink();
+        else if(choice==0 && link!=null) {
+            try {
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                    new java.awt.datatransfer.StringSelection(code.getText()),null);
+            } catch(IllegalStateException ex) { JOptionPane.showMessageDialog(this,"剪贴板忙，请重新复制"); }
+        }
+    }
 
     InspectorWindow(Snapshot first, int pid, AtomicReference<Snapshot> latest, Commands command) {
         super("Scene2D Inspector  /  PID " + pid);
+        commands=command;
+        latestScene=first;
         diagnostics = new DiagnosticsWindow(this, command);
         tree = new ActorTree(command);
         pause.addActionListener(e -> command.accept(paused ? Snapshot.RESUME : Snapshot.PAUSE));
@@ -242,6 +289,9 @@ final class InspectorWindow extends JFrame {
         header.add(field);
         left.add(header, BorderLayout.NORTH);
         left.add(scroll(tree));
+        style(linkButton,null,MINT);
+        linkButton.addActionListener(e -> showLink());
+        left.add(linkButton,BorderLayout.SOUTH);
         return left;
     }
 
@@ -290,6 +340,8 @@ final class InspectorWindow extends JFrame {
     }
 
     private void refresh(Snapshot data) {
+        latestScene=data;
+        if(link!=null) link.update(data);
         paused = data.paused;
         pause.setText(paused ? "继续" : "暂停");
         pause.setForeground(paused ? GOLD : TEXT);
@@ -306,6 +358,7 @@ final class InspectorWindow extends JFrame {
     }
 
     @Override public void dispose() {
+        stopLink();
         timer.stop();
         if (game != null) game.detach();
         super.dispose();
