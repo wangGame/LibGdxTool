@@ -116,8 +116,9 @@ final class ActorEditor extends JPanel {
     }
 
     void followPosition(Snapshot snapshot) {
-        if (actorId != snapshot.selected || (!snapshot.dragging && !following && moveSerial == snapshot.moveSerial))
+        if (actorId != snapshot.selected || (!snapshot.dragging && !following && moveSerial == snapshot.moveSerial)) {
             return;
+        }
         moveSerial = snapshot.moveSerial;
         following = snapshot.dragging;
         // Preserve other draft fields while updating the position and its comparison baseline.
@@ -134,8 +135,11 @@ final class ActorEditor extends JPanel {
         for (Field f : Field.values()) {
             baseline.put(f, f.value(snapshot));
             JComponent c = controls.get(f);
-            if (c instanceof JButton) ((JButton) c).setText(f.value(snapshot));
-            else ((JTextField) c).setText(f.value(snapshot));
+            if (c instanceof JButton) {
+                ((JButton) c).setText(f.value(snapshot));
+            } else {
+                ((JTextField) c).setText(f.value(snapshot));
+            }
         }
         message.setText("原点和锚点每轴选填一个，修改仅在运行时生效");
         SwingUtilities.invokeLater(() -> {

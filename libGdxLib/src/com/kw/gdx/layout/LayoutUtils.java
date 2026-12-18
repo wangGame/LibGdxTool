@@ -2,6 +2,7 @@ package com.kw.gdx.layout;
 
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Scaling;
@@ -184,5 +185,9 @@ public class LayoutUtils {
                 y + height / 2f,
                 Align.center
         );
+    }
+
+    public static Table layoutTable(Actor... actors) {
+        return new Table();
     }
 }

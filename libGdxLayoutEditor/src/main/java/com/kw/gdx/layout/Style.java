@@ -37,27 +37,49 @@ final class Style {
             GOLD = new Color(0xFFCB75),
             BLUE = new Color(0x90BCFF);
 
+    /**
+     * Panel 布局
+     *
+     * @param c
+     * @param gap
+     * @return
+     */
     static JPanel panel(Color c, int gap) {
+        //布局管理器   水平和数值间距
         JPanel p = new JPanel(new BorderLayout(gap, gap));
+        //背景色
         p.setBackground(c);
         return p;
     }
 
+    /**
+     * 文本  字体  颜色
+     *
+     * @param text
+     * @param font
+     * @param color
+     * @return
+     */
     static JLabel label(String text, Font font, Color color) {
         JLabel l = new JLabel(text);
         l.putClientProperty("html.disable", true);
         l.setFont(font);
         l.setForeground(color);
         return l;
-    }    static final Font
-            BODY = new Font("Microsoft YaHei UI", Font.PLAIN, 13),
-            SMALL = BODY.deriveFont(12f),
-            BOLD = BODY.deriveFont(Font.BOLD, 14f);
+    }
 
+    /**
+     * row panel
+     *
+     * @param children
+     * @return
+     */
     static JPanel row(Component... children) {
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         p.setOpaque(false);
-        for (Component child : children) p.add(child);
+        for (Component child : children) {
+            p.add(child);
+        }
         return p;
     }
 
@@ -67,7 +89,9 @@ final class Style {
             @Override
             public void paint(Graphics g, JComponent c) {
                 Graphics2D g2 = (Graphics2D) g.create();
+                //抗锯齿
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                //悬停
                 g2.setColor(b.getModel().isRollover() ? ACTIVE : FIELD);
                 g2.fillRoundRect(0, 0, c.getWidth(), c.getHeight(), 9, 9);
                 g2.dispose();
@@ -78,7 +102,9 @@ final class Style {
         b.setForeground(TEXT);
         b.setOpaque(false);
         b.setContentAreaFilled(false);
+        //启用鼠标悬停状态
         b.setRolloverEnabled(true);
+        //内部边距
         b.setBorder(new EmptyBorder(6, 11, 6, 11));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         b.addActionListener(e -> action.run());
@@ -138,6 +164,11 @@ final class Style {
         list.setFont(BODY);
         list.setFixedCellHeight(28);
     }
+
+    static final Font
+            BODY = new Font("Microsoft YaHei UI", Font.PLAIN, 13),
+            SMALL = BODY.deriveFont(12f),
+            BOLD = BODY.deriveFont(Font.BOLD, 14f);
 
 
 }

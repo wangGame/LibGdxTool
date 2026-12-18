@@ -92,15 +92,16 @@ public final class LayoutStudio extends JFrame {
     private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移", SMALL, DIM);
     private final JLabel count = label("", SMALL, DIM);
     private final JTextField filter = field();
-    private final Map<Node, TreePath> paths = new IdentityHashMap<>();    private final JButton check = button("检查", this::audit);
+    private final Map<Node, TreePath> paths = new IdentityHashMap<>();
     private final LwjglCanvas gl;
-    private final Library library;    private final JButton problems = button("资源提示", this::warnings);
-    private RuntimePanel runtime;
+    private final Library library;
+    private RuntimePanel runtime;    private final JButton check = button("检查", this::audit);
     private AssetIndex index;
-    private boolean loading;    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
+    private boolean loading;    private final JButton problems = button("资源提示", this::warnings);
     private LayoutFile file;
     private LayoutStudio() {
         super("Scene2D Layout Studio");
+
         LwjglApplicationConfiguration.disableAudio = true;
         LwjglApplicationConfiguration config = new LwjglApplicationConfiguration();
         config.foregroundFPS = 60;
@@ -111,12 +112,18 @@ public final class LayoutStudio extends JFrame {
         canvas.enableInputMethods(false);
         canvas.setMinimumSize(new Dimension(100, 100));
         board.attach(canvas);
+
         board.toggle = node -> {
             TreePath path = paths.get(node);
-            if (board.selected == board.scene.doc.root) tree.setSelectionPath(path);
-            else if (tree.isPathSelected(path)) {
-                if (tree.getSelectionCount() > 1) tree.removeSelectionPath(path);
-            } else tree.addSelectionPath(path);
+            if (board.selected == board.scene.doc.root) {
+                tree.setSelectionPath(path);
+            } else if (tree.isPathSelected(path)) {
+                if (tree.getSelectionCount() > 1) {
+                    tree.removeSelectionPath(path);
+                }
+            } else {
+                tree.addSelectionPath(path);
+            }
             tree.scrollPathToVisible(path);
         };
         properties.confirmRename = this::confirmRename;
@@ -151,29 +158,52 @@ public final class LayoutStudio extends JFrame {
 
         JPanel main = panel(BACK, 1);
         setContentPane(main);
+
+        //top bar
         JPanel bar = panel(PANEL, 14);
         bar.setBorder(new EmptyBorder(10, 12, 10, 12));
+        //editor name
         JLabel brand = label("Layout Studio", BOLD, MINT);
         brand.setBorder(new EmptyBorder(0, 4, 0, 10));
-        bar.add(row(brand, button("打开项目", () -> choose(true)), button("打开 JSON", () -> choose(false)),
-                button("空白画布", () -> open(null))), BorderLayout.WEST);
+        bar.add(
+                row(
+                        brand, button("打开项目", () -> choose(true)),
+                        button("打开 JSON", () -> choose(false)),
+                        button("空白画布", () -> open(null))
+                ),
+                BorderLayout.WEST);
         bar.add(project);
-        bar.add(row(button("Inspector", () -> {
-                    if (!ready()) return;
-                    if (runtime == null) runtime = new RuntimePanel(this, board, this::ready, this::select);
-                    runtime.setVisible(true);
-                    runtime.toFront();
-                }), button("+  Group", () -> place(null, null)), undo, redo, save, button("另存为", () -> save(true)),
-                button("导出合图", this::exportAtlas)), BorderLayout.EAST);
+        bar.add(
+                row(
+                        button("Inspector", () -> {
+                            if (!ready()) return;
+                            if (runtime == null) {
+                                runtime = new RuntimePanel(this, board, this::ready, this::select);
+                            }
+                            runtime.setVisible(true);
+                            runtime.toFront();
+                        }),
+                        button("+  Group", () -> place(null, null)),
+                        undo,
+                        redo,
+                        save,
+                        button("另存为", () -> save(true)),
+                        button("导出合图", this::exportAtlas)),
+                BorderLayout.EAST
+        );
         main.add(bar, BorderLayout.NORTH);
+
         JPanel browser = left();
         JPanel middle = panel(BACK, 0);
+
         JPanel tools = panel(PANEL, 4);
         tools.setBorder(new EmptyBorder(7, 14, 7, 6));
         tools.add(title);
         tools.add(row(zoom, button("1 : 1", () -> board.zoom(1)), button("适应画布", board::fit)), BorderLayout.EAST);
+
         JPanel commands = panel(PANEL, 0);
         commands.add(tools, BorderLayout.NORTH);
+
         JButton align = button("对齐…", () -> {
         });
         JPopupMenu menu = new JPopupMenu();
@@ -185,6 +215,7 @@ public final class LayoutStudio extends JFrame {
             menu.add(item);
         }
         align.addActionListener(e -> menu.show(align, 0, align.getHeight()));
+
         JCheckBox snap = new JCheckBox("吸附", true);
         snap.setForeground(MINT);
         snap.setOpaque(false);
@@ -244,7 +275,7 @@ public final class LayoutStudio extends JFrame {
                 EventQueue.invokeLater(LayoutStudio.this::dispose);
             }
         });
-    }    private final JTree tree = new SceneTree(this::focusNode);
+    }
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
@@ -295,7 +326,7 @@ public final class LayoutStudio extends JFrame {
         split.setResizeWeight(weight);
         split.setDividerLocation(horizontal && weight == 1 ? -1 : horizontal ? 255 : first.getPreferredSize().height);
         return split;
-    }    private final Board board = new Board(this::select, this::error, zoom::setText);
+    }
 
     private JPanel left() {
         JPanel left = panel(PANEL, 10);
@@ -520,7 +551,7 @@ public final class LayoutStudio extends JFrame {
             refreshFiles();
         }
         layouts.reveal(target);
-    }    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
+    }
 
     private void chooseLayoutFolder() {
         Path source = layouts.selectedFile();
@@ -570,7 +601,7 @@ public final class LayoutStudio extends JFrame {
             warning("移动失败    " + ex.getMessage());
             return false;
         }
-    }    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
+    }
 
     private void createLayoutItem(boolean scene) {
         if (loading) return;
@@ -627,7 +658,7 @@ public final class LayoutStudio extends JFrame {
                         "创建失败", JOptionPane.WARNING_MESSAGE);
             }
         }
-    }
+    }    private final Board board = new Board(this::select, this::error, zoom::setText);
 
     private void choose(boolean directory) {
         if (loading) return;
@@ -640,7 +671,7 @@ public final class LayoutStudio extends JFrame {
         if (directory) project(path, null);
         else if (index != null && path.startsWith(index.root)) open(path);
         else project(assetRoot(path), path);
-    }    private final JButton save = button("保存", () -> save(false));
+    }
 
     private void shortcut(String key, Runnable action) {
         getRootPane().registerKeyboardAction(e -> action.run(), KeyStroke.getKeyStroke(key), JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -750,7 +781,7 @@ public final class LayoutStudio extends JFrame {
         int choice = JOptionPane.showOptionDialog(this, "当前布局有未保存的修改。", "布局编辑", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.WARNING_MESSAGE, null, options, options[0]);
         return choice == 1 || (choice == 0 && save(false));
-    }
+    }    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
 
     private void project(Path path, Path file) {
         if (loading || !discard()) return;
@@ -875,7 +906,7 @@ public final class LayoutStudio extends JFrame {
                 }
             }
         }.execute();
-    }
+    }    private final JTree tree = new SceneTree(this::focusNode);
 
     private void prefab(boolean saveComponent) {
         if (!ready()) return;
@@ -1116,6 +1147,7 @@ public final class LayoutStudio extends JFrame {
 
 
 
+    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
 
 
 
@@ -1124,7 +1156,10 @@ public final class LayoutStudio extends JFrame {
 
 
 
+    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
 
+
+    private final JButton save = button("保存", () -> save(false));
 
 
 }
