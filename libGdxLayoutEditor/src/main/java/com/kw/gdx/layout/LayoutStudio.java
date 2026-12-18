@@ -10,11 +10,14 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.tree.*;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
+
 import com.kw.gdx.layout.LayerOrder.Move;
+
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
@@ -22,47 +25,51 @@ import java.util.List;
 import static com.kw.gdx.layout.Style.*;
 
 public final class LayoutStudio extends JFrame {
-    private final JLabel project = label("选择项目或 assets 目录", BODY,DIM);
-    private final JLabel title = label("未命名",BOLD,TEXT);
-    private final JLabel zoom = label("100%",BODY,MINT);
-    private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移",SMALL,DIM);
-    private final JLabel count = label("",SMALL,DIM);
-    private final JButton check=button("检查",this::audit);
+    private final JLabel project = label("选择项目或 assets 目录", BODY, DIM);
+    private final JLabel title = label("未命名", BOLD, TEXT);
+    private final JLabel zoom = label("100%", BODY, MINT);
+    private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移", SMALL, DIM);
+    private final JLabel count = label("", SMALL, DIM);
+    private final JButton check = button("检查", this::audit);
     private final JButton problems = button("资源提示", this::warnings);
     private final JTextField filter = field();
     private final LayoutBrowser layouts = new LayoutBrowser(this::open);
     private final JTree tree = new SceneTree(this::focusNode);
-    private final Map<Node,TreePath> paths = new IdentityHashMap<>();
-    private final Board board = new Board(this::select,this::error,zoom::setText);
+    private final Map<Node, TreePath> paths = new IdentityHashMap<>();
+    private final Board board = new Board(this::select, this::error, zoom::setText);
     private final LwjglCanvas gl;
     private final Library library;
     private RuntimePanel runtime;
     private AssetIndex index;
     private boolean loading;
     private LayoutFile file;
-    private final PropertiesPanel properties=new PropertiesPanel(board,this::warning);
-    private final JButton undo=button("撤销",() -> step(false)),redo=button("重做",() -> step(true));
-    private final JButton save=button("保存",() -> save(false));
+    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
+    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
+    private final JButton save = button("保存", () -> save(false));
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            UIManager.put("Tree.paintLines",false);
-            UIManager.put("Tree.background",PANEL);
-            UIManager.put("Tree.selectionBackground",ACTIVE);
-            UIManager.put("Tree.selectionForeground",MINT);
-            UIManager.put("Tree.textForeground",TEXT);
-            UIManager.put("Tree.hash",LINE);
+            UIManager.put("Tree.paintLines", false);
+            UIManager.put("Tree.background", PANEL);
+            UIManager.put("Tree.selectionBackground", ACTIVE);
+            UIManager.put("Tree.selectionForeground", MINT);
+            UIManager.put("Tree.textForeground", TEXT);
+            UIManager.put("Tree.hash", LINE);
             LayoutStudio studio = new LayoutStudio();
             studio.setVisible(true);
             Path path = Paths.get(args.length == 0 ? "." : args[0]).toAbsolutePath().normalize();
-            if (Files.isRegularFile(path)) studio.project(assetRoot(path),path);
-            else if (args.length > 0 || Files.isDirectory(path.resolve("assets"))) studio.project(path,null);
-            else studio.open(null);
+            if (Files.isRegularFile(path)){
+                studio.project(assetRoot(path), path);
+            } else if (args.length > 0 || Files.isDirectory(path.resolve("assets"))) {
+                studio.project(path, null);
+            } else{
+                studio.open(null);
+            }
         });
     }
 
     static Path assetRoot(Path file) {
-        for (Path p=file.getParent(); p!=null && p.getFileName()!=null; p=p.getParent())
+        for (Path p = file.getParent(); p != null && p.getFileName() != null; p = p.getParent())
             if (p.getFileName().toString().equalsIgnoreCase("assets")) return p;
         return file.getParent();
     }
@@ -76,133 +83,135 @@ public final class LayoutStudio extends JFrame {
         config.forceExit = false;
         gl = new LwjglCanvas(board, config);
         Canvas canvas = gl.getCanvas();
-        // The embedded native surface receives raw input from LWJGL, never composed text.
         canvas.enableInputMethods(false);
-        canvas.setMinimumSize(new Dimension(100,100));
+        canvas.setMinimumSize(new Dimension(100, 100));
         board.attach(canvas);
-        board.toggle=node -> {
-            TreePath path=paths.get(node);
-            if(board.selected==board.scene.doc.root) tree.setSelectionPath(path);
-            else if(tree.isPathSelected(path)) {
-                if(tree.getSelectionCount()>1) tree.removeSelectionPath(path);
+        board.toggle = node -> {
+            TreePath path = paths.get(node);
+            if (board.selected == board.scene.doc.root) tree.setSelectionPath(path);
+            else if (tree.isPathSelected(path)) {
+                if (tree.getSelectionCount() > 1) tree.removeSelectionPath(path);
             } else tree.addSelectionPath(path);
             tree.scrollPathToVisible(path);
         };
-        properties.confirmRename=this::confirmRename;
+        properties.confirmRename = this::confirmRename;
         properties.restore.addActionListener(e -> restoreSize());
-        board.live=properties::refresh;
-        board.validate=properties::apply;
-        board.committed=() -> {
+        board.live = properties::refresh;
+        board.validate = properties::apply;
+        board.committed = () -> {
             properties.refresh();
-            DefaultMutableTreeNode current=(DefaultMutableTreeNode)tree.getLastSelectedPathComponent();
-            if (current!=null) ((DefaultTreeModel)tree.getModel()).nodeChanged(current);
+            DefaultMutableTreeNode current = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
+            if (current != null) ((DefaultTreeModel) tree.getModel()).nodeChanged(current);
             updateHistory();
         };
-        board.shortcut=key -> {
-            if(key==com.badlogic.gdx.Input.Keys.FORWARD_DEL) deleteFromKeyboard();
-            if(key==com.badlogic.gdx.Input.Keys.G) arrange(-1);
-            if (key==com.badlogic.gdx.Input.Keys.S) {
-                boolean as=com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_LEFT)
-                    || com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_RIGHT);
+        board.shortcut = key -> {
+            if (key == com.badlogic.gdx.Input.Keys.FORWARD_DEL) deleteFromKeyboard();
+            if (key == com.badlogic.gdx.Input.Keys.G) arrange(-1);
+            if (key == com.badlogic.gdx.Input.Keys.S) {
+                boolean as = com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_LEFT)
+                        || com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_RIGHT);
                 EventQueue.invokeLater(() -> save(as));
             }
-            if (key==com.badlogic.gdx.Input.Keys.Z) step(false);
-            if (key==com.badlogic.gdx.Input.Keys.Y) step(true);
+            if (key == com.badlogic.gdx.Input.Keys.Z) step(false);
+            if (key == com.badlogic.gdx.Input.Keys.Y) step(true);
         };
-        shortcut("control G",() -> arrange(-1));
-        shortcut("DELETE",this::deleteFromKeyboard);
-        shortcut("control S",() -> save(false));
-        shortcut("control shift S",() -> save(true));
-        shortcut("control Z",() -> step(false));
-        shortcut("control Y",() -> step(true));
+        shortcut("control G", () -> arrange(-1));
+        shortcut("DELETE", this::deleteFromKeyboard);
+        shortcut("control S", () -> save(false));
+        shortcut("control shift S", () -> save(true));
+        shortcut("control Z", () -> step(false));
+        shortcut("control Y", () -> step(true));
         updateHistory();
-        library = new Library(canvas,this::place,this::message);
+        library = new Library(canvas, this::place, this::message);
 
-        JPanel main = panel(BACK,1);
+        JPanel main = panel(BACK, 1);
         setContentPane(main);
-        JPanel bar = panel(PANEL,14);
-        bar.setBorder(new EmptyBorder(10,12,10,12));
-        JLabel brand = label("Layout Studio", BOLD,MINT);
-        brand.setBorder(new EmptyBorder(0,4,0,10));
-        bar.add(row(brand,button("打开项目", () -> choose(true)),button("打开 JSON", () -> choose(false)),
-            button("空白画布", () -> open(null))), BorderLayout.WEST);
+        JPanel bar = panel(PANEL, 14);
+        bar.setBorder(new EmptyBorder(10, 12, 10, 12));
+        JLabel brand = label("Layout Studio", BOLD, MINT);
+        brand.setBorder(new EmptyBorder(0, 4, 0, 10));
+        bar.add(row(brand, button("打开项目", () -> choose(true)), button("打开 JSON", () -> choose(false)),
+                button("空白画布", () -> open(null))), BorderLayout.WEST);
         bar.add(project);
-        bar.add(row(button("Inspector",() -> {
-            if(!ready()) return;
-            if(runtime==null) runtime=new RuntimePanel(this,board,this::ready,this::select);
-            runtime.setVisible(true);
-            runtime.toFront();
-        }),button("+  Group", () -> place(null,null)),undo,redo,save,button("另存为",() -> save(true)),
-            button("导出合图",this::exportAtlas)), BorderLayout.EAST);
-        main.add(bar,BorderLayout.NORTH);
-        JPanel browser=left();
-        JPanel middle = panel(BACK,0);
-        JPanel tools = panel(PANEL,4);
-        tools.setBorder(new EmptyBorder(7,14,7,6));
+        bar.add(row(button("Inspector", () -> {
+                    if (!ready()) return;
+                    if (runtime == null) runtime = new RuntimePanel(this, board, this::ready, this::select);
+                    runtime.setVisible(true);
+                    runtime.toFront();
+                }), button("+  Group", () -> place(null, null)), undo, redo, save, button("另存为", () -> save(true)),
+                button("导出合图", this::exportAtlas)), BorderLayout.EAST);
+        main.add(bar, BorderLayout.NORTH);
+        JPanel browser = left();
+        JPanel middle = panel(BACK, 0);
+        JPanel tools = panel(PANEL, 4);
+        tools.setBorder(new EmptyBorder(7, 14, 7, 6));
         tools.add(title);
-        tools.add(row(zoom,button("1 : 1", () -> board.zoom(1)),button("适应画布",board::fit)),BorderLayout.EAST);
-        JPanel commands=panel(PANEL,0);
-        commands.add(tools,BorderLayout.NORTH);
-        JButton align=button("对齐…",() -> {});
-        JPopupMenu menu=new JPopupMenu();
+        tools.add(row(zoom, button("1 : 1", () -> board.zoom(1)), button("适应画布", board::fit)), BorderLayout.EAST);
+        JPanel commands = panel(PANEL, 0);
+        commands.add(tools, BorderLayout.NORTH);
+        JButton align = button("对齐…", () -> {
+        });
+        JPopupMenu menu = new JPopupMenu();
         menu.setLightWeightPopupEnabled(false);
-        for(int i=0;i<Arrange.commands.length;i++) {
-            int mode=i;
-            JMenuItem item=new JMenuItem(Arrange.commands[i]);
+        for (int i = 0; i < Arrange.commands.length; i++) {
+            int mode = i;
+            JMenuItem item = new JMenuItem(Arrange.commands[i]);
             item.addActionListener(e -> arrange(mode));
             menu.add(item);
         }
-        align.addActionListener(e -> menu.show(align,0,align.getHeight()));
-        JCheckBox snap=new JCheckBox("吸附",true);
+        align.addActionListener(e -> menu.show(align, 0, align.getHeight()));
+        JCheckBox snap = new JCheckBox("吸附", true);
         snap.setForeground(MINT);
         snap.setOpaque(false);
         snap.setFont(BODY);
-        snap.addActionListener(e -> board.snapping=snap.isSelected());
+        snap.addActionListener(e -> board.snapping = snap.isSelected());
         snap.setToolTipText("移动时吸附父容器和同级节点的边缘或中心，Ctrl 临时关闭");
-        JButton prefab=button("预制体",() -> {});
-        JPopupMenu components=new JPopupMenu();
+        JButton prefab = button("预制体", () -> {
+        });
+        JPopupMenu components = new JPopupMenu();
         components.setLightWeightPopupEnabled(false);
         components.add("保存选中节点…").addActionListener(e -> prefab(true));
         components.add("插入独立副本…").addActionListener(e -> prefab(false));
-        prefab.addActionListener(e -> components.show(prefab,0,prefab.getHeight()));
-        JPanel actions=row(snap,align,button("分组",() -> arrange(-1)),button("九宫格",this::ninePatch),prefab,button("分辨率",this::resolution),check);
-        actions.setBorder(new EmptyBorder(0,6,7,0));
+        prefab.addActionListener(e -> components.show(prefab, 0, prefab.getHeight()));
+        JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), button("九宫格", this::ninePatch), prefab, button("分辨率", this::resolution), check);
+        actions.setBorder(new EmptyBorder(0, 6, 7, 0));
         commands.add(actions);
-        middle.add(commands,BorderLayout.NORTH);
+        middle.add(commands, BorderLayout.NORTH);
         // LWJGL sizes the native surface to the entire parent, including on HiDPI screens.
-        JPanel surface = panel(BACK,0);
+        JPanel surface = panel(BACK, 0);
         surface.add(canvas);
         middle.add(surface);
-        middle.setMinimumSize(new Dimension(actions.getPreferredSize().width,260));
-        browser.setMinimumSize(new Dimension(205,260));
-        properties.setPreferredSize(new Dimension(308,346));
-        properties.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0,0,1,0,LINE),
-            new EmptyBorder(12,14,12,14)));
+        middle.setMinimumSize(new Dimension(actions.getPreferredSize().width, 260));
+        browser.setMinimumSize(new Dimension(205, 260));
+        properties.setPreferredSize(new Dimension(308, 346));
+        properties.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE),
+                new EmptyBorder(12, 14, 12, 14)));
         // The viewport fills spare height. Keep the grid at its preferred height.
-        JPanel propertyArea=panel(PANEL,0);
-        propertyArea.add(properties,BorderLayout.NORTH);
-        JScrollPane inspector=scroll(propertyArea);
-        inspector.setMinimumSize(new Dimension(230,110));
-        inspector.setPreferredSize(new Dimension(320,350));
+        JPanel propertyArea = panel(PANEL, 0);
+        propertyArea.add(properties, BorderLayout.NORTH);
+        JScrollPane inspector = scroll(propertyArea);
+        inspector.setMinimumSize(new Dimension(230, 110));
+        inspector.setPreferredSize(new Dimension(320, 350));
         inspector.getVerticalScrollBar().setUnitIncrement(22);
-        library.setMinimumSize(new Dimension(230,150));
-        JSplitPane right=split(false,inspector,library,0);
-        right.setPreferredSize(new Dimension(320,500));
-        JSplitPane work=split(true,middle,right,1);
-        main.add(split(true,browser,work,0));
-        JPanel bottom = panel(PANEL,8);
-        bottom.setBorder(new EmptyBorder(5,14,5,10));
+        library.setMinimumSize(new Dimension(230, 150));
+        JSplitPane right = split(false, inspector, library, 0);
+        right.setPreferredSize(new Dimension(320, 500));
+        JSplitPane work = split(true, middle, right, 1);
+        main.add(split(true, browser, work, 0));
+        JPanel bottom = panel(PANEL, 8);
+        bottom.setBorder(new EmptyBorder(5, 14, 5, 10));
         bottom.add(status);
         problems.setVisible(false);
-        bottom.add(row(problems,label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL,DIM)),BorderLayout.EAST);
-        main.add(bottom,BorderLayout.SOUTH);
+        bottom.add(row(problems, label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL, DIM)), BorderLayout.EAST);
+        main.add(bottom, BorderLayout.SOUTH);
         Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        setMinimumSize(new Dimension(1150,710));
-        setSize(Math.min(1440,screen.width), Math.min(940,screen.height));
+        setMinimumSize(new Dimension(1150, 710));
+        setSize(Math.min(1440, screen.width), Math.min(940, screen.height));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
-            @Override public void windowClosing(WindowEvent e) {
+            @Override
+            public void windowClosing(WindowEvent e) {
                 if (!discard()) return;
                 library.dispose();
                 gl.stop();
@@ -212,17 +221,19 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
-    static JSplitPane split(boolean horizontal,JComponent first,JComponent second,double weight) {
-        JSplitPane split=new JSplitPane(horizontal?JSplitPane.HORIZONTAL_SPLIT:JSplitPane.VERTICAL_SPLIT,true,first,second);
+    static JSplitPane split(boolean horizontal, JComponent first, JComponent second, double weight) {
+        JSplitPane split = new JSplitPane(horizontal ? JSplitPane.HORIZONTAL_SPLIT : JSplitPane.VERTICAL_SPLIT, true, first, second);
         split.setUI(new javax.swing.plaf.basic.BasicSplitPaneUI() {
-            @Override public javax.swing.plaf.basic.BasicSplitPaneDivider createDefaultDivider() {
+            @Override
+            public javax.swing.plaf.basic.BasicSplitPaneDivider createDefaultDivider() {
                 return new javax.swing.plaf.basic.BasicSplitPaneDivider(this) {
-                    @Override public void paint(Graphics g) {
+                    @Override
+                    public void paint(Graphics g) {
                         g.setColor(BACK);
-                        g.fillRect(0,0,getWidth(),getHeight());
-                        g.setColor(isMouseOver()?MINT:LINE.brighter());
-                        if(horizontal) g.fillRoundRect(2,getHeight()/2-20,2,40,2,2);
-                        else g.fillRoundRect(getWidth()/2-20,2,40,2,2,2);
+                        g.fillRect(0, 0, getWidth(), getHeight());
+                        g.setColor(isMouseOver() ? MINT : LINE.brighter());
+                        if (horizontal) g.fillRoundRect(2, getHeight() / 2 - 20, 2, 40, 2, 2);
+                        else g.fillRoundRect(getWidth() / 2 - 20, 2, 40, 2, 2, 2);
                     }
                 };
             }
@@ -230,177 +241,210 @@ public final class LayoutStudio extends JFrame {
         split.setBorder(null);
         split.setDividerSize(6);
         split.setResizeWeight(weight);
-        split.setDividerLocation(horizontal && weight==1?-1:horizontal?255:first.getPreferredSize().height);
+        split.setDividerLocation(horizontal && weight == 1 ? -1 : horizontal ? 255 : first.getPreferredSize().height);
         return split;
     }
 
     private JPanel left() {
-        JPanel left = panel(PANEL,10);
-        left.setPreferredSize(new Dimension(255,0));
-        JPanel files = panel(PANEL,8);
-        files.setPreferredSize(new Dimension(250,238));
-        files.setBorder(new EmptyBorder(12,12,0,10));
-        JPanel header = panel(PANEL,8);
-        JPanel title=panel(PANEL,4);
-        title.add(label("布局",BOLD,TEXT));
-        JButton folder=button("+ 目录",() -> createLayoutItem(false));
-        JButton scene=button("+ 场景",() -> createLayoutItem(true));
+        JPanel left = panel(PANEL, 10);
+        left.setPreferredSize(new Dimension(255, 0));
+        JPanel files = panel(PANEL, 8);
+        files.setPreferredSize(new Dimension(250, 238));
+        files.setBorder(new EmptyBorder(12, 12, 0, 10));
+        JPanel header = panel(PANEL, 8);
+        JPanel title = panel(PANEL, 4);
+        title.add(label("布局", BOLD, TEXT));
+        JButton folder = button("+ 目录", () -> createLayoutItem(false));
+        JButton scene = button("+ 场景", () -> createLayoutItem(true));
         folder.setToolTipText("在选中的目录下新建文件夹");
         scene.setToolTipText("在选中的目录下新建场景 JSON");
-        JButton move=button("移动",this::chooseLayoutFolder);
-        for(JButton b:new JButton[]{folder,scene,move}) b.setBorder(new EmptyBorder(6,6,6,6));
-        title.add(row(folder,scene,move),BorderLayout.EAST);
+        JButton move = button("移动", this::chooseLayoutFolder);
+        for (JButton b : new JButton[]{folder, scene, move})
+            b.setBorder(new EmptyBorder(6, 6, 6, 6));
+        title.add(row(folder, scene, move), BorderLayout.EAST);
         layouts.enableMove(this::moveLayout);
-        header.add(title,BorderLayout.NORTH);
-        header.add(label("搜索",SMALL,DIM),BorderLayout.WEST);
+        header.add(title, BorderLayout.NORTH);
+        header.add(label("搜索", SMALL, DIM), BorderLayout.WEST);
         header.add(filter);
-        files.add(header,BorderLayout.NORTH);
+        files.add(header, BorderLayout.NORTH);
         filter.getDocument().addDocumentListener(new DocumentListener() {
-            public void insertUpdate(DocumentEvent e) { refreshFiles(); }
-            public void removeUpdate(DocumentEvent e) { refreshFiles(); }
-            public void changedUpdate(DocumentEvent e) { refreshFiles(); }
+            public void insertUpdate(DocumentEvent e) {
+                refreshFiles();
+            }
+
+            public void removeUpdate(DocumentEvent e) {
+                refreshFiles();
+            }
+
+            public void changedUpdate(DocumentEvent e) {
+                refreshFiles();
+            }
         });
         files.add(scroll(layouts.tree));
-        files.setMinimumSize(new Dimension(185,105));
-        JPanel hierarchy = panel(PANEL,8);
-        JPanel head = panel(PANEL,6);
-        head.setBorder(new EmptyBorder(6,12,2,12));
-        head.add(label("场景树",BOLD,TEXT));
-        JButton delete=button("删除",this::deleteSelection);
-        delete.setBorder(new EmptyBorder(3,7,3,7));
+        files.setMinimumSize(new Dimension(185, 105));
+        JPanel hierarchy = panel(PANEL, 8);
+        JPanel head = panel(PANEL, 6);
+        head.setBorder(new EmptyBorder(6, 12, 2, 12));
+        head.add(label("场景树", BOLD, TEXT));
+        JButton delete = button("删除", this::deleteSelection);
+        delete.setBorder(new EmptyBorder(3, 7, 3, 7));
         delete.setToolTipText("Delete 删除所选节点及子节点，Ctrl+Z 恢复");
-        head.add(row(count,delete),BorderLayout.EAST);
-        hierarchy.add(head,BorderLayout.NORTH);
+        head.add(row(count, delete), BorderLayout.EAST);
+        hierarchy.add(head, BorderLayout.NORTH);
         tree.setModel(null);
         tree.setFont(BODY);
         tree.setBackground(PANEL);
         tree.setRowHeight(28);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
-        tree.setCellRenderer((t,item,s,expanded,leaf,row,focus) -> {
-            Node node = (Node)((DefaultMutableTreeNode)item).getUserObject();
+        tree.setCellRenderer((t, item, s, expanded, leaf, row, focus) -> {
+            Node node = (Node) ((DefaultMutableTreeNode) item).getUserObject();
             String mark = "Group".equals(node.kind()) ? "G" : "BitmapFont".equals(node.kind()) ? "T" : "I";
-            JLabel cell = label("  " + mark + "   " + node + "   ",BODY,s ? MINT :
-                node.data.getBoolean("VisibleForFrame",true) ? TEXT : DIM);
-            JTree.DropLocation drop=t.getDropLocation();
-            boolean target=drop!=null && drop.getChildIndex()<0 && drop.getPath()!=null &&
-                drop.getPath().getLastPathComponent()==item;
+            JLabel cell = label("  " + mark + "   " + node + "   ", BODY, s ? MINT :
+                    node.data.getBoolean("VisibleForFrame", true) ? TEXT : DIM);
+            JTree.DropLocation drop = t.getDropLocation();
+            boolean target = drop != null && drop.getChildIndex() < 0 && drop.getPath() != null &&
+                    drop.getPath().getLastPathComponent() == item;
             cell.setOpaque(target);
-            if(target) { cell.setBackground(MINT); cell.setForeground(BACK); }
+            if (target) {
+                cell.setBackground(MINT);
+                cell.setForeground(BACK);
+            }
             return cell;
         });
         tree.addTreeSelectionListener(e -> {
-            TreePath[] selected=tree.getSelectionPaths();
-            if(selected==null) { board.multi.clear(); return; }
-            TreePath lead=e.getNewLeadSelectionPath();
-            if(lead==null || !tree.isPathSelected(lead)) lead=selected[selected.length-1];
-            Node next=(Node)((DefaultMutableTreeNode)lead.getLastPathComponent()).getUserObject();
-            if(next!=board.selected && paths.containsKey(board.selected) && !properties.apply()) {
+            TreePath[] selected = tree.getSelectionPaths();
+            if (selected == null) {
+                board.multi.clear();
+                return;
+            }
+            TreePath lead = e.getNewLeadSelectionPath();
+            if (lead == null || !tree.isPathSelected(lead)) lead = selected[selected.length - 1];
+            Node next = (Node) ((DefaultMutableTreeNode) lead.getLastPathComponent()).getUserObject();
+            if (next != board.selected && paths.containsKey(board.selected) && !properties.apply()) {
                 tree.setSelectionPath(paths.get(board.selected));
                 return;
             }
             board.multi.clear();
-            for(TreePath path:selected) board.multi.add((Node)((DefaultMutableTreeNode)path.getLastPathComponent()).getUserObject());
-            board.selected=next;
-            count.setText(paths.size()+" 节点"+(selected.length>1?"  /  已选 "+selected.length:""));
+            for (TreePath path : selected)
+                board.multi.add((Node) ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject());
+            board.selected = next;
+            count.setText(paths.size() + " 节点" + (selected.length > 1 ? "  /  已选 " + selected.length : ""));
             properties.refresh();
         });
         tree.setDragEnabled(true);
         tree.setDropMode(DropMode.ON_OR_INSERT);
         tree.setTransferHandler(new TransferHandler() {
             private Node source;
-            @Override public int getSourceActions(JComponent c) { return MOVE; }
-            @Override protected Transferable createTransferable(JComponent c) {
-                if(loading || board.selected==null || board.selected.parent==null) return null;
-                source=board.selected;
+
+            @Override
+            public int getSourceActions(JComponent c) {
+                return MOVE;
+            }
+
+            @Override
+            protected Transferable createTransferable(JComponent c) {
+                if (loading || board.selected == null || board.selected.parent == null) return null;
+                source = board.selected;
                 return new StringSelection(source.name);
             }
-            @Override public boolean canImport(TransferSupport support) {
-                if(!support.isDrop() || source==null || source!=board.selected || loading) return false;
-                JTree.DropLocation drop=(JTree.DropLocation)support.getDropLocation();
-                if(drop.getPath()==null) return false;
-                Node target=(Node)((DefaultMutableTreeNode)drop.getPath().getLastPathComponent()).getUserObject();
-                if(target==source.parent) return board.multi.stream().allMatch(n -> n.parent==target);
-                return Reparent.allowed(board.scene,board.multi,target);
+
+            @Override
+            public boolean canImport(TransferSupport support) {
+                if (!support.isDrop() || source == null || source != board.selected || loading)
+                    return false;
+                JTree.DropLocation drop = (JTree.DropLocation) support.getDropLocation();
+                if (drop.getPath() == null) return false;
+                Node target = (Node) ((DefaultMutableTreeNode) drop.getPath().getLastPathComponent()).getUserObject();
+                if (target == source.parent)
+                    return board.multi.stream().allMatch(n -> n.parent == target);
+                return Reparent.allowed(board.scene, board.multi, target);
             }
-            @Override public boolean importData(TransferSupport support) {
-                if(!canImport(support)) return false;
-                JTree.DropLocation drop=(JTree.DropLocation)support.getDropLocation();
-                Node target=(Node)((DefaultMutableTreeNode)drop.getPath().getLastPathComponent()).getUserObject();
-                int gap=drop.getChildIndex()<0?target.children.size():drop.getChildIndex();
-                return moveSelection(Move.DROP,gap,target);
+
+            @Override
+            public boolean importData(TransferSupport support) {
+                if (!canImport(support)) return false;
+                JTree.DropLocation drop = (JTree.DropLocation) support.getDropLocation();
+                Node target = (Node) ((DefaultMutableTreeNode) drop.getPath().getLastPathComponent()).getUserObject();
+                int gap = drop.getChildIndex() < 0 ? target.children.size() : drop.getChildIndex();
+                return moveSelection(Move.DROP, gap, target);
             }
-            @Override protected void exportDone(JComponent c,Transferable data,int action) { source=null; }
+
+            @Override
+            protected void exportDone(JComponent c, Transferable data, int action) {
+                source = null;
+            }
         });
-        JScrollPane treeScroll=scroll(tree);
+        JScrollPane treeScroll = scroll(tree);
         treeScroll.getViewport().setBackground(PANEL);
         hierarchy.add(treeScroll);
-        JPanel layerTools=new JPanel(new GridLayout(1,4,4,0));
+        JPanel layerTools = new JPanel(new GridLayout(1, 4, 4, 0));
         layerTools.setBackground(PANEL);
-        layerTools.setBorder(new EmptyBorder(0,6,7,6));
-        layerTools.add(layerButton("置底",Move.BACK,"移到同级开头，最先绘制"));
-        layerTools.add(layerButton("↑ 上移",Move.UP,"树中上移一行，画面退后一层  Alt + ↑"));
-        layerTools.add(layerButton("↓ 下移",Move.DOWN,"树中下移一行，画面前进一层  Alt + ↓"));
-        layerTools.add(layerButton("置顶",Move.FRONT,"移到同级末尾，最后绘制"));
-        hierarchy.add(layerTools,BorderLayout.SOUTH);
-        tree.registerKeyboardAction(e -> reorder(Move.UP,-1),KeyStroke.getKeyStroke("alt UP"),JComponent.WHEN_FOCUSED);
-        tree.registerKeyboardAction(e -> reorder(Move.DOWN,-1),KeyStroke.getKeyStroke("alt DOWN"),JComponent.WHEN_FOCUSED);
-        hierarchy.setMinimumSize(new Dimension(185,130));
-        left.add(split(false,files,hierarchy,0));
+        layerTools.setBorder(new EmptyBorder(0, 6, 7, 6));
+        layerTools.add(layerButton("置底", Move.BACK, "移到同级开头，最先绘制"));
+        layerTools.add(layerButton("↑ 上移", Move.UP, "树中上移一行，画面退后一层  Alt + ↑"));
+        layerTools.add(layerButton("↓ 下移", Move.DOWN, "树中下移一行，画面前进一层  Alt + ↓"));
+        layerTools.add(layerButton("置顶", Move.FRONT, "移到同级末尾，最后绘制"));
+        hierarchy.add(layerTools, BorderLayout.SOUTH);
+        tree.registerKeyboardAction(e -> reorder(Move.UP, -1), KeyStroke.getKeyStroke("alt UP"), JComponent.WHEN_FOCUSED);
+        tree.registerKeyboardAction(e -> reorder(Move.DOWN, -1), KeyStroke.getKeyStroke("alt DOWN"), JComponent.WHEN_FOCUSED);
+        hierarchy.setMinimumSize(new Dimension(185, 130));
+        left.add(split(false, files, hierarchy, 0));
         return left;
     }
 
     private void deleteFromKeyboard() {
-        Component focus=KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-        if(focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus!=tree)) return;
+        Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        if (focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus != tree))
+            return;
         deleteSelection();
     }
 
     private void deleteSelection() {
-        if(loading || file==null || board.device!=null || board.selected==null) return;
-        if(board.selected.parent==null && board.multi.size()<=1) return;
-        if(!ready()) return;
-        Set<Node> selection=new LinkedHashSet<>(board.multi);
+        if (loading || file == null || board.device != null || board.selected == null) return;
+        if (board.selected.parent == null && board.multi.size() <= 1) return;
+        if (!ready()) return;
+        Set<Node> selection = new LinkedHashSet<>(board.multi);
         selection.add(board.selected);
-        int removed=board.history.delete(board.scene,board.selected,selection);
-        if(removed==0) return;
+        int removed = board.history.delete(board.scene, board.selected, selection);
+        if (removed == 0) return;
         rebuild(board.scene.doc.root);
         updateHistory();
-        message("已删除 "+removed+" 个节点    ·    Ctrl+Z 恢复");
+        message("已删除 " + removed + " 个节点    ·    Ctrl+Z 恢复");
     }
 
-    private JButton layerButton(String name,Move move,String tip) {
-        JButton b=button(name,() -> reorder(move,-1));
-        b.setBorder(new EmptyBorder(6,0,6,0));
+    private JButton layerButton(String name, Move move, String tip) {
+        JButton b = button(name, () -> reorder(move, -1));
+        b.setBorder(new EmptyBorder(6, 0, 6, 0));
         b.setFont(SMALL);
         b.setToolTipText(tip);
         return b;
     }
 
-    private boolean reorder(Move move,int gap) {
-        return moveSelection(move,gap,null);
+    private boolean reorder(Move move, int gap) {
+        return moveSelection(move, gap, null);
     }
 
-    private boolean moveSelection(Move move,int gap,Node target) {
-        if(!ready()) return false;
-        Node lead=board.selected;
-        Set<Node> selection=new LinkedHashSet<>(board.multi);
+    private boolean moveSelection(Move move, int gap, Node target) {
+        if (!ready()) return false;
+        Node lead = board.selected;
+        Set<Node> selection = new LinkedHashSet<>(board.multi);
         try {
-            boolean transfer=target!=null && target!=lead.parent;
-            if(transfer) Reparent.move(board.scene,board.history,lead,selection,target,gap);
-            else if(!LayerOrder.move(board.scene,board.history,lead,selection,move,gap)) {
+            boolean transfer = target != null && target != lead.parent;
+            if (transfer) Reparent.move(board.scene, board.history, lead, selection, target, gap);
+            else if (!LayerOrder.move(board.scene, board.history, lead, selection, move, gap)) {
                 message("节点已在目标位置");
                 return false;
             }
             rebuild(lead);
-            if(selection.size()>1) {
+            if (selection.size() > 1) {
                 selection.remove(lead);
                 selection.add(lead);
                 tree.setSelectionPaths(selection.stream().map(paths::get).toArray(TreePath[]::new));
             }
             updateHistory();
-            message(transfer?"已移入 "+target+"    ·    保持画布位置":"已调整同级顺序    ·    场景树中越靠下，画面中越靠前");
+            message(transfer ? "已移入 " + target + "    ·    保持画布位置" : "已调整同级顺序    ·    场景树中越靠下，画面中越靠前");
             return true;
-        } catch(IllegalArgumentException ex) {
+        } catch (IllegalArgumentException ex) {
             warning(ex.getMessage());
             return false;
         }
@@ -408,18 +452,18 @@ public final class LayoutStudio extends JFrame {
 
     private void refreshFiles() {
         if (index == null) return;
-        layouts.refresh(index,filter.getText());
+        layouts.refresh(index, filter.getText());
     }
 
     private void registerLayout(Path target) {
-        if(index==null || !target.startsWith(index.root)) return;
-        Path rel=index.root.relativize(target);
-        if(!index.layouts.contains(rel)) {
+        if (index == null || !target.startsWith(index.root)) return;
+        Path rel = index.root.relativize(target);
+        if (!index.layouts.contains(rel)) {
             index.layouts.add(rel);
             Collections.sort(index.layouts);
-            for(Path dir=target.getParent();dir!=null && dir.startsWith(index.layoutRoot);dir=dir.getParent())
+            for (Path dir = target.getParent(); dir != null && dir.startsWith(index.layoutRoot); dir = dir.getParent())
                 index.layoutFolders.add(dir);
-            project.setText(index.projectRoot().getFileName()+"    /    "+index.layouts.size()+" 个布局");
+            project.setText(index.projectRoot().getFileName() + "    /    " + index.layouts.size() + " 个布局");
             filter.setText("");
             refreshFiles();
         }
@@ -427,99 +471,108 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void chooseLayoutFolder() {
-        Path source=layouts.selectedFile();
-        if(loading) return;
-        if(source==null) { warning("请先选择要移动的布局 JSON"); return; }
-        JFileChooser picker=new JFileChooser(source.getParent().toFile());
+        Path source = layouts.selectedFile();
+        if (loading) return;
+        if (source == null) {
+            warning("请先选择要移动的布局 JSON");
+            return;
+        }
+        JFileChooser picker = new JFileChooser(source.getParent().toFile());
         picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        if(picker.showDialog(this,"移到此目录")==JFileChooser.APPROVE_OPTION)
-            moveLayout(source,picker.getSelectedFile().toPath().toAbsolutePath().normalize());
+        if (picker.showDialog(this, "移到此目录") == JFileChooser.APPROVE_OPTION)
+            moveLayout(source, picker.getSelectedFile().toPath().toAbsolutePath().normalize());
     }
 
-    private boolean moveLayout(Path source,Path dir) {
-        if(loading || index==null) return false;
-        if(!dir.startsWith(index.layoutRoot) || !Files.isDirectory(dir)) {
-            warning("请在布局目录内移动    "+index.layoutRoot);
+    private boolean moveLayout(Path source, Path dir) {
+        if (loading || index == null) return false;
+        if (!dir.startsWith(index.layoutRoot) || !Files.isDirectory(dir)) {
+            warning("请在布局目录内移动    " + index.layoutRoot);
             return false;
         }
-        Path target=dir.resolve(source.getFileName());
-        if(Files.exists(target)) { warning("目标目录已有同名文件    "+target); return false; }
-        boolean active=file!=null && source.equals(file.path);
-        if(active && !ready()) return false;
-        boolean dirty=active && board.history.dirty();
-        String prompt=(dirty?"保存当前修改并移动":"移动")+" "+source.getFileName()+" 到\n"+dir+
-            "\n游戏代码或其他布局中引用的 JSON 路径需另行更新。";
-        if(JOptionPane.showConfirmDialog(this,prompt,"移动布局",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)
+        Path target = dir.resolve(source.getFileName());
+        if (Files.exists(target)) {
+            warning("目标目录已有同名文件    " + target);
+            return false;
+        }
+        boolean active = file != null && source.equals(file.path);
+        if (active && !ready()) return false;
+        boolean dirty = active && board.history.dirty();
+        String prompt = (dirty ? "保存当前修改并移动" : "移动") + " " + source.getFileName() + " 到\n" + dir +
+                "\n游戏代码或其他布局中引用的 JSON 路径需另行更新。";
+        if (JOptionPane.showConfirmDialog(this, prompt, "移动布局", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
             return false;
         try {
-            LayoutFile moving=file;
-            if(!active) {
-                LayoutDocument doc=LayoutDocument.read(source);
-                moving=new LayoutFile(doc,doc.resourceBase());
+            LayoutFile moving = file;
+            if (!active) {
+                LayoutDocument doc = LayoutDocument.read(source);
+                moving = new LayoutFile(doc, doc.resourceBase());
             }
-            moving.move(target,dirty);
-            if(active) board.history.markSaved();
+            moving.move(target, dirty);
+            if (active) board.history.markSaved();
             index.layouts.remove(index.root.relativize(source));
             registerLayout(target);
             updateHistory();
-            message("已移动    "+target);
+            message("已移动    " + target);
             return true;
-        } catch(Exception ex) { warning("移动失败    "+ex.getMessage()); return false; }
+        } catch (Exception ex) {
+            warning("移动失败    " + ex.getMessage());
+            return false;
+        }
     }
 
     private void createLayoutItem(boolean scene) {
-        if(loading) return;
+        if (loading) return;
         Path dir;
-        if(index!=null) dir=layouts.directory();
+        if (index != null) dir = layouts.directory();
         else {
-            JFileChooser picker=new JFileChooser();
+            JFileChooser picker = new JFileChooser();
             picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-            if(picker.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
-            dir=picker.getSelectedFile().toPath().toAbsolutePath().normalize();
-            if(Files.isDirectory(dir.resolve("assets"))) dir=dir.resolve("assets");
-            if(Files.isDirectory(dir.resolve("cocos"))) dir=dir.resolve("cocos");
+            if (picker.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            dir = picker.getSelectedFile().toPath().toAbsolutePath().normalize();
+            if (Files.isDirectory(dir.resolve("assets"))) dir = dir.resolve("assets");
+            if (Files.isDirectory(dir.resolve("cocos"))) dir = dir.resolve("cocos");
         }
-        JTextField name=new JTextField(scene?"Scene":"新建目录",22);
+        JTextField name = new JTextField(scene ? "Scene" : "新建目录", 22);
         name.selectAll();
-        int w=board.scene==null?1080:Math.max(1,Math.round(board.scene.doc.width));
-        int h=board.scene==null?1920:Math.max(1,Math.round(board.scene.doc.height));
-        JTextField width=new JTextField(String.valueOf(w),6),height=new JTextField(String.valueOf(h),6);
+        int w = board.scene == null ? 1080 : Math.max(1, Math.round(board.scene.doc.width));
+        int h = board.scene == null ? 1920 : Math.max(1, Math.round(board.scene.doc.height));
+        JTextField width = new JTextField(String.valueOf(w), 6), height = new JTextField(String.valueOf(h), 6);
         width.enableInputMethods(false);
         height.enableInputMethods(false);
-        Object[] fields=scene?new Object[]{dir.toString(),"场景名称",name,
-            row(new JLabel("画布宽度"),width,new JLabel("高度"),height)}
-            :new Object[]{dir.toString(),"目录名称",name};
-        while(JOptionPane.showConfirmDialog(this,fields,scene?"新建场景 JSON":"新建目录",
-            JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)==JOptionPane.OK_OPTION) {
+        Object[] fields = scene ? new Object[]{dir.toString(), "场景名称", name,
+                row(new JLabel("画布宽度"), width, new JLabel("高度"), height)}
+                : new Object[]{dir.toString(), "目录名称", name};
+        while (JOptionPane.showConfirmDialog(this, fields, scene ? "新建场景 JSON" : "新建目录",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             try {
-                Path target=LayoutBrowser.destination(dir,name.getText(),scene);
-                if(scene) {
-                    w=Integer.parseInt(width.getText().trim());
-                    h=Integer.parseInt(height.getText().trim());
-                    if(w<1 || h<1) throw new NumberFormatException();
-                    if(!discard()) return;
-                    LayoutBrowser.createScene(target,w,h);
-                    if(index==null) scanProject(assetRoot(target),target);
+                Path target = LayoutBrowser.destination(dir, name.getText(), scene);
+                if (scene) {
+                    w = Integer.parseInt(width.getText().trim());
+                    h = Integer.parseInt(height.getText().trim());
+                    if (w < 1 || h < 1) throw new NumberFormatException();
+                    if (!discard()) return;
+                    LayoutBrowser.createScene(target, w, h);
+                    if (index == null) scanProject(assetRoot(target), target);
                     else {
                         registerLayout(target);
-                        board.blocked=loading=true;
-                        load(target,index);
+                        board.blocked = loading = true;
+                        load(target, index);
                     }
                 } else {
-                    if(index==null && !discard()) return;
+                    if (index == null && !discard()) return;
                     Files.createDirectory(target);
-                    if(index!=null) {
+                    if (index != null) {
                         index.layoutFolders.add(target);
                         filter.setText("");
                         refreshFiles();
                         layouts.reveal(target);
-                    } else scanProject(assetRoot(target),null,target);
-                    message("已创建目录    "+target);
+                    } else scanProject(assetRoot(target), null, target);
+                    message("已创建目录    " + target);
                 }
                 return;
-            } catch(Exception ex) {
-                JOptionPane.showMessageDialog(this,ex instanceof NumberFormatException?"宽高必须为正整数":ex.getMessage(),
-                    "创建失败",JOptionPane.WARNING_MESSAGE);
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, ex instanceof NumberFormatException ? "宽高必须为正整数" : ex.getMessage(),
+                        "创建失败", JOptionPane.WARNING_MESSAGE);
             }
         }
     }
@@ -528,97 +581,111 @@ public final class LayoutStudio extends JFrame {
         if (loading) return;
         JFileChooser picker = new JFileChooser(index == null ? null : index.root.toFile());
         picker.setFileSelectionMode(directory ? JFileChooser.DIRECTORIES_ONLY : JFileChooser.FILES_ONLY);
-        if (!directory) picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON","json"));
+        if (!directory)
+            picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"));
         if (picker.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
         Path path = picker.getSelectedFile().toPath().toAbsolutePath().normalize();
-        if (directory) project(path,null);
+        if (directory) project(path, null);
         else if (index != null && path.startsWith(index.root)) open(path);
-        else project(assetRoot(path),path);
+        else project(assetRoot(path), path);
     }
 
-    private void shortcut(String key,Runnable action) {
-        getRootPane().registerKeyboardAction(e -> action.run(),KeyStroke.getKeyStroke(key),JComponent.WHEN_IN_FOCUSED_WINDOW);
+    private void shortcut(String key, Runnable action) {
+        getRootPane().registerKeyboardAction(e -> action.run(), KeyStroke.getKeyStroke(key), JComponent.WHEN_IN_FOCUSED_WINDOW);
     }
 
     private void updateHistory() {
-        boolean dirty=board.history.dirty();
+        boolean dirty = board.history.dirty();
         undo.setEnabled(board.history.canUndo());
         redo.setEnabled(board.history.canRedo());
-        undo.setForeground(undo.isEnabled()?TEXT:DIM);
-        redo.setForeground(redo.isEnabled()?TEXT:DIM);
+        undo.setForeground(undo.isEnabled() ? TEXT : DIM);
+        redo.setForeground(redo.isEnabled() ? TEXT : DIM);
         save.setForeground(dirty ? GOLD : MINT);
-        if (file==null) return;
-        LayoutDocument doc=board.scene.doc;
-        String name=file.path==null ? "空白画布" : file.path.getFileName().toString();
-        title.setText((dirty?"*  ":"")+name+"    /    "+(int)doc.width+" × "+(int)doc.height);
-        if(board.device!=null) title.setText("预览  ·  "+board.device);
-        setTitle((dirty?"* ":"")+name+"  ·  Scene2D Layout Studio");
+        if (file == null) return;
+        LayoutDocument doc = board.scene.doc;
+        String name = file.path == null ? "空白画布" : file.path.getFileName().toString();
+        title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
+        if (board.device != null) title.setText("预览  ·  " + board.device);
+        setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
     }
 
     private void step(boolean forward) {
-        if (loading || file==null) return;
+        if (loading || file == null) return;
         board.finish(false);
         if (!properties.apply()) return;
         if (forward ? !board.history.canRedo() : !board.history.canUndo()) return;
-        Node node=board.history.step(forward);
+        Node node = board.history.step(forward);
         rebuild(node);
         updateHistory();
-        message((forward?"已重做   ":"已撤销   ")+node);
+        message((forward ? "已重做   " : "已撤销   ") + node);
     }
 
     private void exportAtlas() {
-        if(!ready()) return;
-        String name=file.path==null?"Layout.json":file.path.getFileName().toString();
-        Path root=file.path==null?board.scene.base:file.path.getParent();
-        JFileChooser chooser=new JFileChooser(root.toFile());
+        if (!ready()) return;
+        String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
+        Path root = file.path == null ? board.scene.base : file.path.getParent();
+        JFileChooser chooser = new JFileChooser(root.toFile());
         chooser.setDialogTitle("导出合图 · 输入新目录名，保留原布局");
-        chooser.setSelectedFile(root.resolve(name.replaceFirst("(?i)[.]json$","")+"_packed").toFile());
-        if(chooser.showDialog(this,"导出到新目录")!=JFileChooser.APPROVE_OPTION) return;
-        Path folder=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
-        if(Files.exists(folder)) { warning("请输入新目录名，已有文件和目录不会覆盖"); return; }
+        chooser.setSelectedFile(root.resolve(name.replaceFirst("(?i)[.]json$", "") + "_packed").toFile());
+        if (chooser.showDialog(this, "导出到新目录") != JFileChooser.APPROVE_OPTION) return;
+        Path folder = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+        if (Files.exists(folder)) {
+            warning("请输入新目录名，已有文件和目录不会覆盖");
+            return;
+        }
         byte[] copy;
-        try { copy=file.encode(folder); }
-        catch(RuntimeException ex) { warning("请在与资源相同的磁盘导出    "+ex.getMessage()); return; }
+        try {
+            copy = file.encode(folder);
+        } catch (RuntimeException ex) {
+            warning("请在与资源相同的磁盘导出    " + ex.getMessage());
+            return;
+        }
         message("正在打包当前布局的单图…");
-        new SwingWorker<Integer,Void>() {
-            protected Integer doInBackground() throws Exception { return AtlasExport.write(copy,folder,name); }
+        new SwingWorker<Integer, Void>() {
+            protected Integer doInBackground() throws Exception {
+                return AtlasExport.write(copy, folder, name);
+            }
+
             protected void done() {
-                try { message("已打包 "+get()+" 张单图    "+folder.resolve(name)); }
-                catch(Exception ex) { warning("合图导出失败    "+ex.getMessage()); }
+                try {
+                    message("已打包 " + get() + " 张单图    " + folder.resolve(name));
+                } catch (Exception ex) {
+                    warning("合图导出失败    " + ex.getMessage());
+                }
             }
         }.execute();
     }
 
     private boolean save(boolean as) {
-        if (loading || file==null) return false;
+        if (loading || file == null) return false;
         board.finish(true);
         if (!properties.apply()) return false;
-        Path target=file.path;
-        if (target==null || as) {
-            Path dir=target==null ? (index==null?board.scene.base:layouts.directory()) : target.getParent();
-            JFileChooser chooser=new JFileChooser(dir.toFile());
-            chooser.setSelectedFile(dir.resolve(target==null ? "Layout.json" : "Copy_"+target.getFileName()).toFile());
-            if (chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION) return false;
-            target=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+        Path target = file.path;
+        if (target == null || as) {
+            Path dir = target == null ? (index == null ? board.scene.base : layouts.directory()) : target.getParent();
+            JFileChooser chooser = new JFileChooser(dir.toFile());
+            chooser.setSelectedFile(dir.resolve(target == null ? "Layout.json" : "Copy_" + target.getFileName()).toFile());
+            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return false;
+            target = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
             if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".json"))
-                target=target.resolveSibling(target.getFileName()+".json");
+                target = target.resolveSibling(target.getFileName() + ".json");
         }
         try {
-            boolean exists=Files.exists(target);
-            boolean same=target.equals(file.path);
+            boolean exists = Files.exists(target);
+            boolean same = target.equals(file.path);
             if ((same && file.externalChange()) || (!same && exists)) {
-                String question=same?"文件在编辑器外已更改或被删除。仍要写入？":"目标已存在。确认覆盖？";
-                if (JOptionPane.showConfirmDialog(this,question+"\n"+target,"确认保存",JOptionPane.YES_NO_OPTION,
-                    JOptionPane.WARNING_MESSAGE)!=JOptionPane.YES_OPTION) return false;
+                String question = same ? "文件在编辑器外已更改或被删除。仍要写入？" : "目标已存在。确认覆盖？";
+                if (JOptionPane.showConfirmDialog(this, question + "\n" + target, "确认保存", JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return false;
             }
-            file.save(target,exists);
+            file.save(target, exists);
             board.history.markSaved();
             registerLayout(target);
             updateHistory();
-            message("已保存    "+target);
+            message("已保存    " + target);
             return true;
         } catch (Exception ex) {
-            warning("保存失败   "+ex.getMessage());
+            warning("保存失败   " + ex.getMessage());
             return false;
         }
     }
@@ -627,31 +694,36 @@ public final class LayoutStudio extends JFrame {
         board.finish(true);
         if (!properties.apply()) return false;
         if (!board.history.dirty()) return true;
-        String[] options={"保存","放弃修改","取消"};
-        int choice=JOptionPane.showOptionDialog(this,"当前布局有未保存的修改。","布局编辑",JOptionPane.DEFAULT_OPTION,
-            JOptionPane.WARNING_MESSAGE,null,options,options[0]);
-        return choice==1 || (choice==0 && save(false));
+        String[] options = {"保存", "放弃修改", "取消"};
+        int choice = JOptionPane.showOptionDialog(this, "当前布局有未保存的修改。", "布局编辑", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+        return choice == 1 || (choice == 0 && save(false));
     }
 
     private void project(Path path, Path file) {
         if (loading || !discard()) return;
-        scanProject(path,file);
+        scanProject(path, file);
     }
 
-    private void scanProject(Path path,Path file) {
-        scanProject(path,file,null);
+    private void scanProject(Path path, Path file) {
+        scanProject(path, file, null);
     }
 
-    private void scanProject(Path path,Path file,Path newDirectory) {
-        board.blocked=loading=true;
+    private void scanProject(Path path, Path file, Path newDirectory) {
+        board.blocked = loading = true;
         message("正在扫描 " + path);
-        new SwingWorker<AssetIndex,Void>() {
-            protected AssetIndex doInBackground() throws Exception { return new AssetIndex(path); }
+        new SwingWorker<AssetIndex, Void>() {
+            protected AssetIndex doInBackground() throws Exception {
+                return new AssetIndex(path);
+            }
+
             protected void done() {
                 try {
                     AssetIndex next = get();
-                    load(file,next,newDirectory);
-                } catch (Exception ex) { error(ex.toString()); }
+                    load(file, next, newDirectory);
+                } catch (Exception ex) {
+                    error(ex.toString());
+                }
             }
         }.execute();
     }
@@ -659,24 +731,24 @@ public final class LayoutStudio extends JFrame {
     private void open(Path file) {
         if (loading) return;
         if (!discard()) {
-            board.blocked=loading=true;
-            layouts.reveal(this.file==null?null:this.file.path);
-            board.blocked=loading=false;
+            board.blocked = loading = true;
+            layouts.reveal(this.file == null ? null : this.file.path);
+            board.blocked = loading = false;
             return;
         }
-        board.blocked=loading=true;
-        load(file,index);
+        board.blocked = loading = true;
+        load(file, index);
     }
 
     private void load(Path file, AssetIndex next) {
-        load(file,next,null);
+        load(file, next, null);
     }
 
-    private void load(Path file, AssetIndex next,Path newDirectory) {
+    private void load(Path file, AssetIndex next, Path newDirectory) {
         try {
             LayoutDocument doc = file == null ? LayoutDocument.blank() : LayoutDocument.read(file);
             Path base = file == null ? (next == null ? Paths.get(".").toAbsolutePath() :
-                Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root) : doc.resourceBase();
+                                        Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root) : doc.resourceBase();
             message("正在加载画布…");
             board.open(doc, base, () -> {
                 if (next != index) {
@@ -690,201 +762,239 @@ public final class LayoutStudio extends JFrame {
                 }
                 if (index != null && file != null) registerLayout(file);
                 else layouts.reveal(newDirectory);
-                this.file=new LayoutFile(doc,base);
-                board.blocked=loading=false;
+                this.file = new LayoutFile(doc, base);
+                board.blocked = loading = false;
                 updateHistory();
                 rebuild(doc.root);
                 problems.setVisible(!board.scene.warnings.isEmpty());
                 problems.setText("资源提示  " + board.scene.warnings.size());
                 message((file == null ? "选中布局，或双击右侧图片放入画布" : file.toString()));
             });
-        } catch (Exception e) { error(e.toString()); }
+        } catch (Exception e) {
+            error(e.toString());
+        }
     }
 
     private boolean confirmRename(String name) {
-        if(index==null || index.sources.references(name).isEmpty()) return true;
-        return JOptionPane.showConfirmDialog(this,new Object[]{"项目中有 findActor 调用使用「"+name+"」，改名不会修改 Java 代码。继续？",
-            AuditReport.page(index.sources.references(name))},"检查名称引用",JOptionPane.YES_NO_OPTION,
-            JOptionPane.WARNING_MESSAGE)==JOptionPane.YES_OPTION;
+        if (index == null || index.sources.references(name).isEmpty()) return true;
+        return JOptionPane.showConfirmDialog(this, new Object[]{"项目中有 findActor 调用使用「" + name + "」，改名不会修改 Java 代码。继续？",
+                        AuditReport.page(index.sources.references(name))}, "检查名称引用", JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
     }
 
     private boolean ready() {
-        if(loading || file==null) return false;
+        if (loading || file == null) return false;
         board.finish(true);
         return properties.apply();
     }
 
     private void audit() {
-        if(!ready()) return;
-        AssetIndex project=index;
-        PreviewScene scene=board.scene;
-        String json=scene.doc.json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json);
-        String selected=board.selected==null?"":board.selected.name;
-        Map<String,String> renamed=new LinkedHashMap<>();
-        Prefab.walk(scene.doc.root,n -> {
-            if(!n.name.equals(n.originalName)) renamed.put(n.originalName,n.name);
+        if (!ready()) return;
+        AssetIndex project = index;
+        PreviewScene scene = board.scene;
+        String json = scene.doc.json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json);
+        String selected = board.selected == null ? "" : board.selected.name;
+        Map<String, String> renamed = new LinkedHashMap<>();
+        Prefab.walk(scene.doc.root, n -> {
+            if (!n.name.equals(n.originalName)) renamed.put(n.originalName, n.name);
         });
-        List<Path> layouts=new ArrayList<>();
-        if(index!=null) for(Path relative:index.layouts) {
-            Path path=index.root.resolve(relative);
-            if(!path.equals(file.path)) layouts.add(path);
+        List<Path> layouts = new ArrayList<>();
+        if (index != null) for (Path relative : index.layouts) {
+            Path path = index.root.resolve(relative);
+            if (!path.equals(file.path)) layouts.add(path);
         }
         message("正在检查当前布局并扫描 Java 引用…");
         check.setEnabled(false);
-        new SwingWorker<AuditReport,Void>() {
+        new SwingWorker<AuditReport, Void>() {
             protected AuditReport doInBackground() throws Exception {
-                return new AuditReport(project==null?null:project.projectRoot(),scene.base,json,selected,renamed,layouts);
+                return new AuditReport(project == null ? null : project.projectRoot(), scene.base, json, selected, renamed, layouts);
             }
+
             protected void done() {
                 check.setEnabled(true);
-                if(board.scene!=scene || loading) return;
+                if (board.scene != scene || loading) return;
                 try {
-                    AuditReport report=get();
-                    if(project!=null) project.sources=report.sources;
-                    message("检查完成    "+report.audit.issues.size()+" 个资源问题");
-                    JOptionPane.showMessageDialog(LayoutStudio.this,report.tabs(),"布局检查  ·  点击检查时的快照",JOptionPane.PLAIN_MESSAGE);
-                } catch(Exception ex) { warning("检查失败    "+ex.getMessage()); }
+                    AuditReport report = get();
+                    if (project != null) project.sources = report.sources;
+                    message("检查完成    " + report.audit.issues.size() + " 个资源问题");
+                    JOptionPane.showMessageDialog(LayoutStudio.this, report.tabs(), "布局检查  ·  点击检查时的快照", JOptionPane.PLAIN_MESSAGE);
+                } catch (Exception ex) {
+                    warning("检查失败    " + ex.getMessage());
+                }
             }
         }.execute();
     }
 
     private void prefab(boolean saveComponent) {
-        if(!ready()) return;
-        Node selected=board.selected;
-        if(selected==null || board.multi.size()>1) { warning("请选择单个节点，多选内容可先分组"); return; }
-        if(saveComponent && selected.parent==null) { warning("请选中画布下的组或单个节点"); return; }
-        Path root=index==null?(file.path==null?board.scene.base:file.path.getParent()):index.projectRoot();
-        Path folder=root.resolve("layout-prefabs");
-        JFileChooser chooser=new JFileChooser((Files.isDirectory(folder)?folder:root).toFile());
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)","prefab"));
-        if(saveComponent) {
-            try { Files.createDirectories(folder); }
-            catch(java.io.IOException ex) { warning(ex.getMessage()); return; }
-            chooser.setCurrentDirectory(folder.toFile());
-            chooser.setSelectedFile(folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]","_")+".prefab").toFile());
-            if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION) return;
-            Path path=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
-            if(!path.toString().endsWith(".prefab")) path=path.resolveSibling(path.getFileName()+".prefab");
-            boolean replace=Files.exists(path);
-            if(replace && JOptionPane.showConfirmDialog(this,"覆盖 "+path+"？","保存预制体",JOptionPane.YES_NO_OPTION)!=0) return;
-            try {
-                Prefab.save(selected,board.scene.base,path,replace);
-                message("已保存预制体    "+path);
-            } catch(Exception ex) { warning("保存预制体失败    "+ex.getMessage()); }
+        if (!ready()) return;
+        Node selected = board.selected;
+        if (selected == null || board.multi.size() > 1) {
+            warning("请选择单个节点，多选内容可先分组");
             return;
         }
-        if(chooser.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION) return;
-        Path path=chooser.getSelectedFile().toPath();
-        Node target=selected;
-        while(target!=null && (!"Group".equals(target.kind()) ||
-            !(board.scene.actors.get(target) instanceof com.badlogic.gdx.scenes.scene2d.Group))) target=target.parent;
-        if(target==null) target=board.scene.doc.root;
-        Node parent=target;
-        PreviewScene scene=board.scene;
-        board.enqueue(() -> {
-            if(board.scene!=scene || board.blocked || !scene.actors.containsKey(parent)) return;
+        if (saveComponent && selected.parent == null) {
+            warning("请选中画布下的组或单个节点");
+            return;
+        }
+        Path root = index == null ? (file.path == null ? board.scene.base : file.path.getParent()) : index.projectRoot();
+        Path folder = root.resolve("layout-prefabs");
+        JFileChooser chooser = new JFileChooser((Files.isDirectory(folder) ? folder : root).toFile());
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)", "prefab"));
+        if (saveComponent) {
             try {
-                Node copy=scene.instantiate(path,parent);
-                board.history.insert(scene,copy);
+                Files.createDirectories(folder);
+            } catch (java.io.IOException ex) {
+                warning(ex.getMessage());
+                return;
+            }
+            chooser.setCurrentDirectory(folder.toFile());
+            chooser.setSelectedFile(folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]", "_") + ".prefab").toFile());
+            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            Path path = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            if (!path.toString().endsWith(".prefab"))
+                path = path.resolveSibling(path.getFileName() + ".prefab");
+            boolean replace = Files.exists(path);
+            if (replace && JOptionPane.showConfirmDialog(this, "覆盖 " + path + "？", "保存预制体", JOptionPane.YES_NO_OPTION) != 0)
+                return;
+            try {
+                Prefab.save(selected, board.scene.base, path, replace);
+                message("已保存预制体    " + path);
+            } catch (Exception ex) {
+                warning("保存预制体失败    " + ex.getMessage());
+            }
+            return;
+        }
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        Path path = chooser.getSelectedFile().toPath();
+        Node target = selected;
+        while (target != null && (!"Group".equals(target.kind()) ||
+                !(board.scene.actors.get(target) instanceof com.badlogic.gdx.scenes.scene2d.Group)))
+            target = target.parent;
+        if (target == null) target = board.scene.doc.root;
+        Node parent = target;
+        PreviewScene scene = board.scene;
+        board.enqueue(() -> {
+            if (board.scene != scene || board.blocked || !scene.actors.containsKey(parent)) return;
+            try {
+                Node copy = scene.instantiate(path, parent);
+                board.history.insert(scene, copy);
                 updateHistory();
                 rebuild(copy);
                 problems.setVisible(!scene.warnings.isEmpty());
-                problems.setText("资源提示  "+scene.warnings.size());
-                message("已插入独立副本    "+copy+"    →    "+parent);
-            } catch(Exception ex) { warning("插入预制体失败    "+ex.getMessage()); }
+                problems.setText("资源提示  " + scene.warnings.size());
+                message("已插入独立副本    " + copy + "    →    " + parent);
+            } catch (Exception ex) {
+                warning("插入预制体失败    " + ex.getMessage());
+            }
         });
     }
 
     private void resolution() {
-        if(!ready()) return;
-        DeviceFrame d=board.device;
-        JSpinner width=new JSpinner(new SpinnerNumberModel(d==null?1080:d.width,1,16384,1));
-        JSpinner height=new JSpinner(new SpinnerNumberModel(d==null?1920:d.height,1,16384,1));
-        ((JSpinner.DefaultEditor)width.getEditor()).getTextField().enableInputMethods(false);
-        ((JSpinner.DefaultEditor)height.getEditor()).getTextField().enableInputMethods(false);
-        JComboBox<String> sizes=new JComboBox<>(new String[]{"自定义","720 × 1280","1080 × 1920","1080 × 2400","1536 × 2048","1920 × 1080"});
+        if (!ready()) return;
+        DeviceFrame d = board.device;
+        JSpinner width = new JSpinner(new SpinnerNumberModel(d == null ? 1080 : d.width, 1, 16384, 1));
+        JSpinner height = new JSpinner(new SpinnerNumberModel(d == null ? 1920 : d.height, 1, 16384, 1));
+        ((JSpinner.DefaultEditor) width.getEditor()).getTextField().enableInputMethods(false);
+        ((JSpinner.DefaultEditor) height.getEditor()).getTextField().enableInputMethods(false);
+        JComboBox<String> sizes = new JComboBox<>(new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1536 × 2048", "1920 × 1080"});
         sizes.addActionListener(e -> {
-            if(sizes.getSelectedIndex()==0) return;
-            String[] pair=sizes.getSelectedItem().toString().split(" × ");
+            if (sizes.getSelectedIndex() == 0) return;
+            String[] pair = sizes.getSelectedItem().toString().split(" × ");
             width.setValue(Integer.valueOf(pair[0]));
             height.setValue(Integer.valueOf(pair[1]));
         });
-        JComboBox<String> mode=new JComboBox<>(new String[]{"Extend   扩展视野","Fit   完整留边","Fill   铺满裁切"});
-        if(d!=null) mode.setSelectedIndex(d.mode.ordinal());
-        Object[] options={"预览","返回编辑","取消"};
-        int result=JOptionPane.showOptionDialog(this,new Object[]{sizes,row(width,new JLabel("×"),height),mode,
-            "预览按设计中心对齐，保留原始布局尺寸。"},"分辨率预览",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,options,options[0]);
-        if(result!=0 && result!=1) return;
-        try { width.commitEdit(); height.commitEdit(); }
-        catch(java.text.ParseException ex) { if(result==0) { warning("请输入 1 至 16384 之间的整数"); return; } }
-        board.device=result==1?null:new DeviceFrame((Integer)width.getValue(),(Integer)height.getValue(),DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
+        JComboBox<String> mode = new JComboBox<>(new String[]{"Extend   扩展视野", "Fit   完整留边", "Fill   铺满裁切"});
+        if (d != null) mode.setSelectedIndex(d.mode.ordinal());
+        Object[] options = {"预览", "返回编辑", "取消"};
+        int result = JOptionPane.showOptionDialog(this, new Object[]{sizes, row(width, new JLabel("×"), height), mode,
+                "预览按设计中心对齐，保留原始布局尺寸。"}, "分辨率预览", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        if (result != 0 && result != 1) return;
+        try {
+            width.commitEdit();
+            height.commitEdit();
+        } catch (java.text.ParseException ex) {
+            if (result == 0) {
+                warning("请输入 1 至 16384 之间的整数");
+                return;
+            }
+        }
+        board.device = result == 1 ? null : new DeviceFrame((Integer) width.getValue(), (Integer) height.getValue(), DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
         board.fit();
         updateHistory();
-        message(board.device==null?"已返回编辑模式":"分辨率预览    "+board.device+"    ·    画布拖动已关闭，再点分辨率可返回编辑");
+        message(board.device == null ? "已返回编辑模式" : "分辨率预览    " + board.device + "    ·    画布拖动已关闭，再点分辨率可返回编辑");
     }
 
     private void arrange(int mode) {
-        if(loading || file==null || !properties.apply()) return;
+        if (loading || file == null || !properties.apply()) return;
         board.finish(true);
         try {
-            Arrange arrange=new Arrange(board.scene,board.multi);
-            if(mode<0) {
-                Node group=arrange.group(board.history);
+            Arrange arrange = new Arrange(board.scene, board.multi);
+            if (mode < 0) {
+                Node group = arrange.group(board.history);
                 rebuild(group);
-                message("已分组    "+group+"    ·    原节点保留名称，父节点已变化");
+                message("已分组    " + group + "    ·    原节点保留名称，父节点已变化");
             } else {
-                arrange.align(board.history,mode);
+                arrange.align(board.history, mode);
                 properties.refresh();
-                message(Arrange.commands[mode]+"    ·    "+arrange.nodes.size()+" 个节点");
+                message(Arrange.commands[mode] + "    ·    " + arrange.nodes.size() + " 个节点");
             }
             updateHistory();
-        } catch(IllegalArgumentException ex) { warning(ex.getMessage()); }
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+        }
     }
 
     private void focusNode() {
-        if(ready()) board.focusSelection();
+        if (ready()) board.focusSelection();
     }
 
     private void restoreSize() {
-        if(!ready()) return;
-        PreviewScene current=board.scene;
-        Node n=board.selected;
+        if (!ready()) return;
+        PreviewScene current = board.scene;
+        Node n = board.selected;
         board.enqueue(() -> {
-            if(board.scene!=current || board.selected!=n || board.blocked) return;
+            if (board.scene != current || board.selected != n || board.blocked) return;
             try {
-                Artwork.originalSize(current,board.history,n);
+                Artwork.originalSize(current, board.history, n);
                 board.committed.run();
                 message("已恢复图片原始尺寸和 1 倍缩放，锚点位置保持不变");
-            } catch(RuntimeException ex) { warning("恢复失败    "+ex.getMessage()); }
+            } catch (RuntimeException ex) {
+                warning("恢复失败    " + ex.getMessage());
+            }
         });
     }
 
     private void ninePatch() {
-        if(loading || file==null || !properties.apply()) return;
+        if (loading || file == null || !properties.apply()) return;
         board.finish(true);
         try {
-            Artwork.editPatch(this,board.scene,board.history,board.selected);
+            Artwork.editPatch(this, board.scene, board.history, board.selected);
             board.committed.run();
-        } catch(RuntimeException ex) { warning("九宫格    "+ex.getMessage()); }
+        } catch (RuntimeException ex) {
+            warning("九宫格    " + ex.getMessage());
+        }
     }
 
     private void place(AssetIndex.Art art, Point drop) {
-        if (loading || file==null || !properties.apply()) return;
+        if (loading || file == null || !properties.apply()) return;
         board.finish(true);
-        if(art!=null && art.font() && drop==null &&
-            board.scene.actors.get(board.selected) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label) {
-            PreviewScene current=board.scene;
-            Node label=board.selected;
+        if (art != null && art.font() && drop == null &&
+                board.scene.actors.get(board.selected) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label) {
+            PreviewScene current = board.scene;
+            Node label = board.selected;
             board.enqueue(() -> {
-                if(board.scene!=current || board.blocked) return;
-                Artwork.replaceFont(current,board.history,label,art.file);
+                if (board.scene != current || board.blocked) return;
+                Artwork.replaceFont(current, board.history, label, art.file);
                 board.committed.run();
-                message("已切换字体    "+art.title());
+                message("已切换字体    " + art.title());
             });
             return;
         }
-        if(board.device!=null) { warning("请在分辨率中返回编辑再添加节点"); return; }
-        board.insert(art,drop,node -> {
+        if (board.device != null) {
+            warning("请在分辨率中返回编辑再添加节点");
+            return;
+        }
+        board.insert(art, drop, node -> {
             updateHistory();
             rebuild(node);
             message("已添加 " + node + " 到 " + node.parent);
@@ -892,13 +1002,14 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void rebuild(Node selected) {
-        boolean firstView=!paths.containsKey(board.scene.doc.root);
+        boolean firstView = !paths.containsKey(board.scene.doc.root);
         Set<Node> expanded = new HashSet<>();
-        for (Map.Entry<Node,TreePath> entry : paths.entrySet()) if (tree.isExpanded(entry.getValue())) expanded.add(entry.getKey());
+        for (Map.Entry<Node, TreePath> entry : paths.entrySet())
+            if (tree.isExpanded(entry.getValue())) expanded.add(entry.getKey());
         paths.clear();
-        tree.setModel(new DefaultTreeModel(branch(board.scene.doc.root,null)));
+        tree.setModel(new DefaultTreeModel(branch(board.scene.doc.root, null)));
         tree.expandRow(0);
-        if(firstView && board.scene.doc.root.children.size()==1) tree.expandRow(1);
+        if (firstView && board.scene.doc.root.children.size() == 1) tree.expandRow(1);
         for (Node node : expanded) if (paths.containsKey(node)) tree.expandPath(paths.get(node));
         count.setText(paths.size() + " 节点");
         select(selected);
@@ -907,15 +1018,15 @@ public final class LayoutStudio extends JFrame {
     private DefaultMutableTreeNode branch(Node node, TreePath parent) {
         DefaultMutableTreeNode branch = new DefaultMutableTreeNode(node);
         TreePath path = parent == null ? new TreePath(branch) : parent.pathByAddingChild(branch);
-        paths.put(node,path);
-        for (Node child : LayerOrder.displayed(board.scene,node)) branch.add(branch(child,path));
+        paths.put(node, path);
+        for (Node child : LayerOrder.displayed(board.scene, node)) branch.add(branch(child, path));
         return branch;
     }
 
     private void select(Node node) {
         board.selected = node;
         TreePath path = paths.get(node);
-        if (tree.getSelectionCount()!=1 || !path.equals(tree.getSelectionPath())) {
+        if (tree.getSelectionCount() != 1 || !path.equals(tree.getSelectionPath())) {
             tree.setSelectionPath(path);
             tree.scrollPathToVisible(path);
             return;
@@ -935,17 +1046,17 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void error(String text) {
-        board.blocked=loading=false;
-        if (board.scene!=null) properties.refresh();
-        layouts.reveal(file==null?null:file.path);
+        board.blocked = loading = false;
+        if (board.scene != null) properties.refresh();
+        layouts.reveal(file == null ? null : file.path);
         message("加载失败    " + text);
         status.setForeground(GOLD);
     }
 
     private void warnings() {
-        JTextArea log = new JTextArea(String.join("\n",board.scene.warnings),12,60);
+        JTextArea log = new JTextArea(String.join("\n", board.scene.warnings), 12, 60);
         log.setEditable(false);
         log.setFont(BODY);
-        JOptionPane.showMessageDialog(this,new JScrollPane(log),"资源提示",JOptionPane.WARNING_MESSAGE);
+        JOptionPane.showMessageDialog(this, new JScrollPane(log), "资源提示", JOptionPane.WARNING_MESSAGE);
     }
 }
