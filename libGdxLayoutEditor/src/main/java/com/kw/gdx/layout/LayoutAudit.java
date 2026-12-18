@@ -67,7 +67,7 @@ final class LayoutAudit {
     void check(LayoutDocument doc) {
         Prefab.walk(doc.root,n -> {
             if(!n.name.isEmpty()) names.merge(n.name,1,Integer::sum);
-            for(String key:new String[]{"FileData","FontResource","LabelBMFontFile_CNB","ImageFileData"}) {
+            for(String key:LayoutDocument.RESOURCE_FIELDS) {
                 JsonValue f=n.data.get(key);
                 if(f==null) continue;
                 String pack=f.getString("Plist",""), path=f.getString("Path","");

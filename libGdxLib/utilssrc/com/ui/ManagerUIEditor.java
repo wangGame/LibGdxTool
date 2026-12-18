@@ -100,6 +100,11 @@ public class ManagerUIEditor extends BaseCocoStudioUIEditor implements Disposabl
 		if (!filedir.equals("")) {
 			filedir += "/";
 		}
+		// Layout Studio exports internal paths for both direct loads and ManagerUILoader dependencies.
+		if ("assets".equals(export.ResourceRoot)) {
+			this.dirName = "";
+			filedir = "";
+		}
 	}
 
 	public CCExport getExport1() {

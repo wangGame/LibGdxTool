@@ -15,6 +15,7 @@ final class LayoutFile {
     private final LayoutDocument doc;
     private final Path base;
     private byte[] last;
+    private boolean rootedOnDisk;
     Path path;
 
     LayoutFile(LayoutDocument doc,Path base) {
@@ -22,19 +23,43 @@ final class LayoutFile {
         this.base=base.toAbsolutePath().normalize();
         path=doc.file;
         last=doc.source;
+        rootedOnDisk="assets".equals(doc.json.getString("ResourceRoot",""));
     }
 
     boolean externalChange() throws IOException {
         return path!=null && (!Files.isRegularFile(path) || !Arrays.equals(last,Files.readAllBytes(path)));
     }
 
+    void move(Path target,boolean dirty) throws IOException {
+        Path source=path;
+        Path out=target.toAbsolutePath().normalize();
+        if(source==null || externalChange()) throw new IOException("源文件已在外部更改，请重新打开");
+        if(Files.exists(out,LinkOption.NOFOLLOW_LINKS)) throw new FileAlreadyExistsException(out.toString());
+        Path assets=LayoutDocument.assetRoot(source.getParent());
+        if(!dirty && rootedOnDisk && assets!=null && assets.equals(LayoutDocument.assetRoot(out.getParent()))) {
+            Files.move(source,out);
+        } else {
+            // Publish the validated copy before removing the original. Do not overwrite concurrent changes.
+            LayoutFile copy=new LayoutFile(doc,base);
+            copy.save(out,false);
+            if(externalChange()) throw new IOException("源文件已变化，已保留两份布局");
+            Files.delete(source);
+            last=copy.last;
+            rootedOnDisk=copy.rootedOnDisk;
+        }
+        path=out;
+    }
+
     private String relative(Path directory,String value) {
-        if (directory.equals(base) || value.isEmpty()) return value;
-        return directory.relativize(base.resolve(value).normalize()).toString().replace('\\','/');
+        if (value.isEmpty()) return value;
+        Path relative=directory.relativize(base.resolve(value.replace('\\','/')).normalize());
+        if(directory.equals(LayoutDocument.assetRoot(directory)) && relative.startsWith(".."))
+            throw new IllegalArgumentException("资源位于 assets 目录之外    "+value);
+        return relative.toString().replace('\\','/');
     }
 
     private void resources(Node node,JsonValue data,Path directory,JsonValue used,Set<String> known) {
-        for (String field : new String[]{"FileData","LabelBMFontFile_CNB","FontResource","ImageFileData"}) {
+        for (String field : LayoutDocument.RESOURCE_FIELDS) {
             JsonValue file=data.get(field);
             if (file==null || !file.isObject()) continue;
             String key=file.getString("Plist","").isEmpty() ? "Path" : "Plist";
@@ -50,7 +75,13 @@ final class LayoutFile {
     }
 
     byte[] encode(Path directory) {
+        return encode(directory,false);
+    }
+
+    private byte[] encode(Path directory,boolean rooted) {
         JsonValue copy=new JsonReader().parse(doc.json.toJson(OutputType.json));
+        copy.remove("ResourceRoot");
+        if(rooted) copy.addChild("ResourceRoot",new JsonValue("assets"));
         JsonValue content=copy.get("Content").get("Content");
         if (!content.has("UsedResources")) content.addChild("UsedResources",new JsonValue(JsonValue.ValueType.array));
         JsonValue used=content.get("UsedResources");
@@ -67,7 +98,9 @@ final class LayoutFile {
     void save(Path target,boolean replace) throws IOException {
         Path out=target.toAbsolutePath().normalize();
         Path dir=out.getParent();
-        byte[] bytes=encode(dir);
+        Path assets=out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")
+            ? LayoutDocument.assetRoot(dir) : null;
+        byte[] bytes=assets==null?encode(dir):encode(assets,true);
         Path tmp=Files.createTempFile(dir,".layout-",".tmp");
         try {
             Files.write(tmp,bytes);
@@ -81,6 +114,7 @@ final class LayoutFile {
             }
             path=out;
             last=bytes;
+            rootedOnDisk=assets!=null;
         } finally { Files.deleteIfExists(tmp); }
     }
 }

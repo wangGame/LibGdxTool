@@ -247,7 +247,10 @@ public final class LayoutStudio extends JFrame {
         JButton scene=button("+ 场景",() -> createLayoutItem(true));
         folder.setToolTipText("在选中的目录下新建文件夹");
         scene.setToolTipText("在选中的目录下新建场景 JSON");
-        title.add(row(folder,scene),BorderLayout.EAST);
+        JButton move=button("移动",this::chooseLayoutFolder);
+        for(JButton b:new JButton[]{folder,scene,move}) b.setBorder(new EmptyBorder(6,6,6,6));
+        title.add(row(folder,scene,move),BorderLayout.EAST);
+        layouts.enableMove(this::moveLayout);
         header.add(title,BorderLayout.NORTH);
         header.add(label("搜索",SMALL,DIM),BorderLayout.WEST);
         header.add(filter);
@@ -421,6 +424,47 @@ public final class LayoutStudio extends JFrame {
             refreshFiles();
         }
         layouts.reveal(target);
+    }
+
+    private void chooseLayoutFolder() {
+        Path source=layouts.selectedFile();
+        if(loading) return;
+        if(source==null) { warning("请先选择要移动的布局 JSON"); return; }
+        JFileChooser picker=new JFileChooser(source.getParent().toFile());
+        picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        if(picker.showDialog(this,"移到此目录")==JFileChooser.APPROVE_OPTION)
+            moveLayout(source,picker.getSelectedFile().toPath().toAbsolutePath().normalize());
+    }
+
+    private boolean moveLayout(Path source,Path dir) {
+        if(loading || index==null) return false;
+        if(!dir.startsWith(index.layoutRoot) || !Files.isDirectory(dir)) {
+            warning("请在布局目录内移动    "+index.layoutRoot);
+            return false;
+        }
+        Path target=dir.resolve(source.getFileName());
+        if(Files.exists(target)) { warning("目标目录已有同名文件    "+target); return false; }
+        boolean active=file!=null && source.equals(file.path);
+        if(active && !ready()) return false;
+        boolean dirty=active && board.history.dirty();
+        String prompt=(dirty?"保存当前修改并移动":"移动")+" "+source.getFileName()+" 到\n"+dir+
+            "\n游戏代码或其他布局中引用的 JSON 路径需另行更新。";
+        if(JOptionPane.showConfirmDialog(this,prompt,"移动布局",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)
+            return false;
+        try {
+            LayoutFile moving=file;
+            if(!active) {
+                LayoutDocument doc=LayoutDocument.read(source);
+                moving=new LayoutFile(doc,doc.resourceBase());
+            }
+            moving.move(target,dirty);
+            if(active) board.history.markSaved();
+            index.layouts.remove(index.root.relativize(source));
+            registerLayout(target);
+            updateHistory();
+            message("已移动    "+target);
+            return true;
+        } catch(Exception ex) { warning("移动失败    "+ex.getMessage()); return false; }
     }
 
     private void createLayoutItem(boolean scene) {
@@ -632,7 +676,7 @@ public final class LayoutStudio extends JFrame {
         try {
             LayoutDocument doc = file == null ? LayoutDocument.blank() : LayoutDocument.read(file);
             Path base = file == null ? (next == null ? Paths.get(".").toAbsolutePath() :
-                Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root) : doc.file.getParent();
+                Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root) : doc.resourceBase();
             message("正在加载画布…");
             board.open(doc, base, () -> {
                 if (next != index) {

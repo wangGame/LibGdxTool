@@ -48,6 +48,41 @@ final class LayoutBrowser {
         return selected.getAllowsChildren()?selection:selection.getParent();
     }
 
+    Path selectedFile() {
+        DefaultMutableTreeNode n=entries.get(selection);
+        return n!=null && !n.getAllowsChildren()?selection:null;
+    }
+
+    void enableMove(java.util.function.BiPredicate<Path,Path> move) {
+        tree.setDragEnabled(true);
+        tree.setDropMode(DropMode.ON);
+        tree.setTransferHandler(new TransferHandler() {
+            private Path source;
+            @Override public int getSourceActions(JComponent c) { return MOVE; }
+            @Override protected java.awt.datatransfer.Transferable createTransferable(JComponent c) {
+                source=selectedFile();
+                return source==null?null:new java.awt.datatransfer.StringSelection(source.getFileName().toString());
+            }
+            private Path folder(TransferSupport support) {
+                TreePath path=((JTree.DropLocation)support.getDropLocation()).getPath();
+                if(path==null) return null;
+                DefaultMutableTreeNode n=(DefaultMutableTreeNode)path.getLastPathComponent();
+                return n.getAllowsChildren()?(Path)n.getUserObject():null;
+            }
+            @Override public boolean canImport(TransferSupport support) {
+                if(!support.isDrop() || source==null) return false;
+                Path to=folder(support);
+                return to!=null && !source.getParent().equals(to);
+            }
+            @Override public boolean importData(TransferSupport support) {
+                return canImport(support) && move.test(source,folder(support));
+            }
+            @Override protected void exportDone(JComponent c,java.awt.datatransfer.Transferable data,int action) {
+                source=null;
+            }
+        });
+    }
+
     private DefaultMutableTreeNode add(Path path,boolean directory) {
         DefaultMutableTreeNode found=entries.get(path);
         if(found!=null) return found;

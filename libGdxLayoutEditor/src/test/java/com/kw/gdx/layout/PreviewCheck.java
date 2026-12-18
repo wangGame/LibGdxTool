@@ -42,7 +42,7 @@ public final class PreviewCheck extends ApplicationAdapter {
         Path current=test.files.element();
         List<Path> others=new ArrayList<>(test.files);
         others.remove(current);
-        AuditReport audit=new AuditReport(index.projectRoot(),current.getParent(),
+        AuditReport audit=new AuditReport(index.projectRoot(),LayoutDocument.read(current).resourceBase(),
             LayoutDocument.read(current).json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json),
             "",Collections.emptyMap(),others);
         System.out.println("Java files="+audit.sources.files+" referenced names="+audit.sources.hits.size()
@@ -287,7 +287,7 @@ public final class PreviewCheck extends ApplicationAdapter {
             // Save As into a separate folder and render the copy with the actual game parser.
             Path copy=scratch.resolve("preview-"+copies.size()+".json");
             copies.add(copy);
-            new LayoutFile(doc,file.getParent()).save(copy,false);
+            new LayoutFile(doc,doc.resourceBase()).save(copy,false);
             doc=LayoutDocument.read(copy);
             preview = new PreviewScene(doc, scratch);
             preview.create();

@@ -45,8 +45,9 @@ final class AuditReport {
         int failures=0;
         for(Path path:layouts) {
             try {
-                LayoutAudit next=new LayoutAudit(path.getParent());
-                next.check(LayoutDocument.read(path));
+                LayoutDocument doc=LayoutDocument.read(path);
+                LayoutAudit next=new LayoutAudit(doc.resourceBase());
+                next.check(doc);
                 known.addAll(next.names.keySet());
                 for(String issue:next.issues) resources.add(root.relativize(path)+"    "+issue);
             } catch(Exception ex) {

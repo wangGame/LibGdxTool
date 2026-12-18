@@ -21,6 +21,7 @@ package net.mwplay.cocostudio.ui.model;
 public class CCExport {
     public String ID;
     public String Version;
+    public String ResourceRoot;
     public String Name;
     public CCData Content;
     public String Type;

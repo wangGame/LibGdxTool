@@ -71,6 +71,25 @@ public final class LayoutDocument {
         return doc;
     }
 
+    static Path assetRoot(Path directory) {
+        for(Path p=directory;p!=null && p.getFileName()!=null;p=p.getParent())
+            if("assets".equalsIgnoreCase(p.getFileName().toString())) return p;
+        return null;
+    }
+
+    Path resourceBase() {
+        Path directory=file.getParent();
+        if(!"assets".equals(json.getString("ResourceRoot",""))) return directory;
+        Path assets=assetRoot(directory);
+        if(assets==null) throw new IllegalArgumentException("此布局使用 assets 根路径，请放在项目 assets 目录中打开");
+        return assets;
+    }
+
+    static final String[] RESOURCE_FIELDS={"FileData","LabelBMFontFile_CNB","FontResource","ImageFileData",
+        "ProgressBarData","BackGroundData","BallNormalData","DisableBackFileData","DisabledFileData",
+        "LabelAtlasFileImage_CNB","NodeDisableFileData","NodeNormalFileData","NormalBackFileData",
+        "NormalFileData","PressedBackFileData","PressedFileData","TextureFile"};
+
     LayoutDocument(Path file, JsonValue json) {
         this.file = file;
         this.json = json;

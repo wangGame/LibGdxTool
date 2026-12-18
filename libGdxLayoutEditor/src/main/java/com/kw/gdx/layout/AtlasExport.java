@@ -46,8 +46,8 @@ final class AtlasExport {
         Path temp=Files.createTempDirectory(folder.getParent(),".layout-export-");
         try {
             pack(sources,temp);
-            // The two directories are siblings. Keep references to the final directory unchanged.
-            new LayoutFile(copy,temp).save(temp.resolve(filename),false);
+            // Rooted output must point at the published atlas, not the staging folder.
+            new LayoutFile(copy,LayoutDocument.assetRoot(folder)==null?temp:folder).save(temp.resolve(filename),false);
             if(AssetIndex.regions(temp.resolve(ATLAS)).size()!=sources.size())
                 throw new IOException("合图回读校验失败");
             Files.move(temp,folder);
