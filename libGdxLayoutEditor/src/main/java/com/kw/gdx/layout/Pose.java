@@ -2,7 +2,9 @@ package com.kw.gdx.layout;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.*;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.JsonReader;
@@ -59,6 +61,34 @@ final class Pose {
         touch = p.touch;
         transform = p.transform;
         font = p.font;
+    }
+
+    static BigDecimal hundredths(float value) {
+        return new BigDecimal(Float.toString(value)).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    static JsonValue number(float f) {
+        return new JsonValue(hundredths(f).doubleValue());
+    }
+
+    private static JsonValue object(JsonValue data, String key) {
+        JsonValue old = data.get(key);
+        return old == null || !old.isObject() ? new JsonValue(JsonValue.ValueType.object) : new JsonReader().parse(old.toJson(JsonWriter.OutputType.json));
+    }
+
+    private static void put(JsonValue obj, String key, JsonValue val) {
+        JsonValue old = obj.get(key);
+        if (old == null) obj.addChild(key, val);
+        else if (val.isDouble()) old.set(val.asDouble(), null);
+        else old.set(val.asLong(), null);
+    }
+
+    private static JsonValue pair(JsonValue data, String key, String prefix, float x, float y) {
+        JsonValue obj = object(data, key);
+        // Keep dimensionless ratios precise. Rounding a pivot can move a large image by several pixels.
+        put(obj, prefix + "X", prefix.isEmpty() ? number(x) : new JsonValue(Double.parseDouble(Float.toString(x))));
+        put(obj, prefix + "Y", prefix.isEmpty() ? number(y) : new JsonValue(Double.parseDouble(Float.toString(y))));
+        return obj;
     }
 
     float scaleX() {
@@ -137,34 +167,6 @@ final class Pose {
             visual.setSize(w, h);
         }
         visual.setColor(Color.valueOf(rgba));
-    }
-
-    static BigDecimal hundredths(float value) {
-        return new BigDecimal(Float.toString(value)).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    static JsonValue number(float f) {
-        return new JsonValue(hundredths(f).doubleValue());
-    }
-
-    private static JsonValue object(JsonValue data, String key) {
-        JsonValue old = data.get(key);
-        return old == null || !old.isObject() ? new JsonValue(JsonValue.ValueType.object) : new JsonReader().parse(old.toJson(JsonWriter.OutputType.json));
-    }
-
-    private static void put(JsonValue obj, String key, JsonValue val) {
-        JsonValue old = obj.get(key);
-        if (old == null) obj.addChild(key, val);
-        else if (val.isDouble()) old.set(val.asDouble(), null);
-        else old.set(val.asLong(), null);
-    }
-
-    private static JsonValue pair(JsonValue data, String key, String prefix, float x, float y) {
-        JsonValue obj = object(data, key);
-        // Keep dimensionless ratios precise. Rounding a pivot can move a large image by several pixels.
-        put(obj, prefix + "X", prefix.isEmpty() ? number(x) : new JsonValue(Double.parseDouble(Float.toString(x))));
-        put(obj, prefix + "Y", prefix.isEmpty() ? number(y) : new JsonValue(Double.parseDouble(Float.toString(y))));
-        return obj;
     }
 
     /**

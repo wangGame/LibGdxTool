@@ -1,28 +1,89 @@
 package com.kw.gdx.layout;
 
+import static com.kw.gdx.layout.Style.ACTIVE;
+import static com.kw.gdx.layout.Style.BACK;
+import static com.kw.gdx.layout.Style.BODY;
+import static com.kw.gdx.layout.Style.BOLD;
+import static com.kw.gdx.layout.Style.DIM;
+import static com.kw.gdx.layout.Style.GOLD;
+import static com.kw.gdx.layout.Style.LINE;
+import static com.kw.gdx.layout.Style.MINT;
+import static com.kw.gdx.layout.Style.PANEL;
+import static com.kw.gdx.layout.Style.SMALL;
+import static com.kw.gdx.layout.Style.TEXT;
+import static com.kw.gdx.layout.Style.button;
+import static com.kw.gdx.layout.Style.field;
+import static com.kw.gdx.layout.Style.label;
+import static com.kw.gdx.layout.Style.panel;
+import static com.kw.gdx.layout.Style.row;
+import static com.kw.gdx.layout.Style.scroll;
+
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl.LwjglCanvas;
-import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.kw.gdx.layout.LayerOrder.Move;
 import com.kw.gdx.layout.LayoutDocument.Node;
 
-import javax.swing.*;
+import java.awt.BorderLayout;
+import java.awt.Canvas;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.EventQueue;
+import java.awt.Graphics;
+import java.awt.GraphicsEnvironment;
+import java.awt.GridLayout;
+import java.awt.KeyboardFocusManager;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.Transferable;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+import javax.swing.BorderFactory;
+import javax.swing.DropMode;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.JSplitPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.JTree;
+import javax.swing.KeyStroke;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.TransferHandler;
+import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.tree.*;
-
-import java.awt.*;
-import java.awt.event.*;
-import java.awt.datatransfer.StringSelection;
-import java.awt.datatransfer.Transferable;
-
-import com.kw.gdx.layout.LayerOrder.Move;
-
-import java.nio.file.*;
-import java.util.*;
-import java.util.List;
-
-import static com.kw.gdx.layout.Style.*;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
+import javax.swing.tree.TreeSelectionModel;
 
 public final class LayoutStudio extends JFrame {
     private final JLabel project = label("选择项目或 assets 目录", BODY, DIM);
@@ -30,50 +91,14 @@ public final class LayoutStudio extends JFrame {
     private final JLabel zoom = label("100%", BODY, MINT);
     private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移", SMALL, DIM);
     private final JLabel count = label("", SMALL, DIM);
-    private final JButton check = button("检查", this::audit);
-    private final JButton problems = button("资源提示", this::warnings);
     private final JTextField filter = field();
-    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
-    private final JTree tree = new SceneTree(this::focusNode);
-    private final Map<Node, TreePath> paths = new IdentityHashMap<>();
-    private final Board board = new Board(this::select, this::error, zoom::setText);
+    private final Map<Node, TreePath> paths = new IdentityHashMap<>();    private final JButton check = button("检查", this::audit);
     private final LwjglCanvas gl;
-    private final Library library;
+    private final Library library;    private final JButton problems = button("资源提示", this::warnings);
     private RuntimePanel runtime;
     private AssetIndex index;
-    private boolean loading;
+    private boolean loading;    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
     private LayoutFile file;
-    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
-    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
-    private final JButton save = button("保存", () -> save(false));
-
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            UIManager.put("Tree.paintLines", false);
-            UIManager.put("Tree.background", PANEL);
-            UIManager.put("Tree.selectionBackground", ACTIVE);
-            UIManager.put("Tree.selectionForeground", MINT);
-            UIManager.put("Tree.textForeground", TEXT);
-            UIManager.put("Tree.hash", LINE);
-            LayoutStudio studio = new LayoutStudio();
-            studio.setVisible(true);
-            Path path = Paths.get(args.length == 0 ? "." : args[0]).toAbsolutePath().normalize();
-            if (Files.isRegularFile(path)){
-                studio.project(assetRoot(path), path);
-            } else if (args.length > 0 || Files.isDirectory(path.resolve("assets"))) {
-                studio.project(path, null);
-            } else{
-                studio.open(null);
-            }
-        });
-    }
-
-    static Path assetRoot(Path file) {
-        for (Path p = file.getParent(); p != null && p.getFileName() != null; p = p.getParent())
-            if (p.getFileName().toString().equalsIgnoreCase("assets")) return p;
-        return file.getParent();
-    }
-
     private LayoutStudio() {
         super("Scene2D Layout Studio");
         LwjglApplicationConfiguration.disableAudio = true;
@@ -219,6 +244,33 @@ public final class LayoutStudio extends JFrame {
                 EventQueue.invokeLater(LayoutStudio.this::dispose);
             }
         });
+    }    private final JTree tree = new SceneTree(this::focusNode);
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            UIManager.put("Tree.paintLines", false);
+            UIManager.put("Tree.background", PANEL);
+            UIManager.put("Tree.selectionBackground", ACTIVE);
+            UIManager.put("Tree.selectionForeground", MINT);
+            UIManager.put("Tree.textForeground", TEXT);
+            UIManager.put("Tree.hash", LINE);
+            LayoutStudio studio = new LayoutStudio();
+            studio.setVisible(true);
+            Path path = Paths.get(args.length == 0 ? "." : args[0]).toAbsolutePath().normalize();
+            if (Files.isRegularFile(path)) {
+                studio.project(assetRoot(path), path);
+            } else if (args.length > 0 || Files.isDirectory(path.resolve("assets"))) {
+                studio.project(path, null);
+            } else {
+                studio.open(null);
+            }
+        });
+    }
+
+    static Path assetRoot(Path file) {
+        for (Path p = file.getParent(); p != null && p.getFileName() != null; p = p.getParent())
+            if (p.getFileName().toString().equalsIgnoreCase("assets")) return p;
+        return file.getParent();
     }
 
     static JSplitPane split(boolean horizontal, JComponent first, JComponent second, double weight) {
@@ -243,7 +295,7 @@ public final class LayoutStudio extends JFrame {
         split.setResizeWeight(weight);
         split.setDividerLocation(horizontal && weight == 1 ? -1 : horizontal ? 255 : first.getPreferredSize().height);
         return split;
-    }
+    }    private final Board board = new Board(this::select, this::error, zoom::setText);
 
     private JPanel left() {
         JPanel left = panel(PANEL, 10);
@@ -468,7 +520,7 @@ public final class LayoutStudio extends JFrame {
             refreshFiles();
         }
         layouts.reveal(target);
-    }
+    }    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
 
     private void chooseLayoutFolder() {
         Path source = layouts.selectedFile();
@@ -518,7 +570,7 @@ public final class LayoutStudio extends JFrame {
             warning("移动失败    " + ex.getMessage());
             return false;
         }
-    }
+    }    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
 
     private void createLayoutItem(boolean scene) {
         if (loading) return;
@@ -588,7 +640,7 @@ public final class LayoutStudio extends JFrame {
         if (directory) project(path, null);
         else if (index != null && path.startsWith(index.root)) open(path);
         else project(assetRoot(path), path);
-    }
+    }    private final JButton save = button("保存", () -> save(false));
 
     private void shortcut(String key, Runnable action) {
         getRootPane().registerKeyboardAction(e -> action.run(), KeyStroke.getKeyStroke(key), JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -1059,4 +1111,20 @@ public final class LayoutStudio extends JFrame {
         log.setFont(BODY);
         JOptionPane.showMessageDialog(this, new JScrollPane(log), "资源提示", JOptionPane.WARNING_MESSAGE);
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 }

@@ -1,0 +1,27 @@
+
+images_1.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+part_2
+  rotate: false
+  xy: 2,2
+  size: 1718,1795
+  orig: 1718, 1795
+  offset: 0, 0
+  index: -1
+part_1
+  rotate: false
+  xy: 2,1799
+  size: 142,142
+  orig: 142, 142
+  offset: 0, 0
+  index: -1
+part_3
+  rotate: false
+  xy: 146,1799
+  size: 192,132
+  orig: 192, 132
+  offset: 0, 0
+  index: -1

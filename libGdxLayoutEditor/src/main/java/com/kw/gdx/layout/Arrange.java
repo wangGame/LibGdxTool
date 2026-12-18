@@ -5,69 +5,16 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.kw.gdx.layout.LayoutDocument.Node;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
 final class Arrange {
     static final String[] commands = {"左对齐", "水平居中", "右对齐", "底对齐", "垂直居中", "顶对齐", "水平等间距", "垂直等间距"};
-
-    /**
-     * 计算控件的边界矩形
-     */
-    static final class Box {
-        float l = Float.POSITIVE_INFINITY, b = l, r = -l, t = -l;
-
-        Box() {
-        }
-
-        //计算边界  四个角
-        Box(Pose p) {
-            for (int i = 0; i < 4; i++) {
-                Vector2 q = p.point(i % 2, i / 2);
-                include(q.x, q.y);
-            }
-        }
-
-        /**
-         *
-         * @param x
-         * @param y
-         */
-        void include(float x, float y) {
-            l = Math.min(l, x);
-            b = Math.min(b, y);
-            r = Math.max(r, x);
-            t = Math.max(t, y);
-        }
-
-        /**
-         * 0 = 左边
-         * 1 = 水平中心
-         * 2 = 右边
-         *
-         * 3 = 底边
-         * 4 = 垂直中心
-         * 5 = 顶边
-         * @param i
-         * @return
-         */
-        float at(int i) {
-            switch (i) {
-                case 0:
-                    return l;
-                case 1:
-                    return (l + r) / 2;
-                case 2:
-                    return r;
-                case 3:
-                    return b;
-                case 4:
-                    return (b + t) / 2;
-                default:
-                    return t;
-            }
-        }
-    }
-
     //	当前预览场景
     final PreviewScene scene;
     // 当前选中的节点
@@ -78,7 +25,6 @@ final class Arrange {
     final Box total = new Box();
     //共同父节点
     final Node parent;
-
     Arrange(PreviewScene scene, Collection<Node> selection) {
         this.scene = scene;
         nodes = new ArrayList<>(selection);
@@ -88,7 +34,7 @@ final class Arrange {
         parent = nodes.get(0).parent;
         for (Node n : nodes) {
             //检测同父类
-            if (parent == null || parent != n.parent){
+            if (parent == null || parent != n.parent) {
                 throw new IllegalArgumentException("请选择同一容器下的节点");
             }
             Box box = new Box(new Pose(n, scene.actors.get(n)));
@@ -101,6 +47,7 @@ final class Arrange {
 
     /**
      * 修改完成存历史
+     *
      * @param h
      * @param n
      * @param dx
@@ -117,7 +64,7 @@ final class Arrange {
 
     /**
      * 对其方式
-     *
+     * <p>
      * 0	左对齐	0
      * 1	水平居中	1
      * 2	右对齐	2
@@ -126,6 +73,7 @@ final class Arrange {
      * 5	顶对齐	5
      * 6	水平等间距	0、2
      * 7	垂直等间距	3、5
+     *
      * @param h
      * @param mode
      */
@@ -198,6 +146,65 @@ final class Arrange {
             }, redo);
         });
         return group;
+    }
+
+    /**
+     * 计算控件的边界矩形
+     */
+    static final class Box {
+        Box() {
+        }        float l = Float.POSITIVE_INFINITY, b = l, r = -l, t = -l;
+
+        //计算边界  四个角
+        Box(Pose p) {
+            for (int i = 0; i < 4; i++) {
+                Vector2 q = p.point(i % 2, i / 2);
+                include(q.x, q.y);
+            }
+        }
+
+        /**
+         *
+         * @param x
+         * @param y
+         */
+        void include(float x, float y) {
+            l = Math.min(l, x);
+            b = Math.min(b, y);
+            r = Math.max(r, x);
+            t = Math.max(t, y);
+        }
+
+        /**
+         * 0 = 左边
+         * 1 = 水平中心
+         * 2 = 右边
+         * <p>
+         * 3 = 底边
+         * 4 = 垂直中心
+         * 5 = 顶边
+         *
+         * @param i
+         * @return
+         */
+        float at(int i) {
+            switch (i) {
+                case 0:
+                    return l;
+                case 1:
+                    return (l + r) / 2;
+                case 2:
+                    return r;
+                case 3:
+                    return b;
+                case 4:
+                    return (b + t) / 2;
+                default:
+                    return t;
+            }
+        }
+
+
     }
 
     /**

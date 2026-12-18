@@ -1,0 +1,94 @@
+{
+"Version": "3.10.0.0",
+"Name": "Layout",
+"Content": {
+	"Content": {
+		"UsedResources": [
+			"images.atlas"
+		],
+		"AnimationList": [],
+		"Animation": {
+			"Duration": 0,
+			"Speed": 1,
+			"Timelines": [],
+			"ctype": "TimelineActionData"
+		},
+		"ObjectData": {
+			"ctype": "SingleNodeObjectData",
+			"Name": "Root",
+			"Size": {
+				"X": 1080,
+				"Y": 1920
+			},
+			"Children": [
+				{
+					"Name": "frm_red",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Path": "part_1.png",
+						"Plist": "images.atlas",
+						"Type": "PlistSubImage"
+					},
+					"Position": {
+						"X": 1163.81,
+						"Y": 1107.49
+					},
+					"Size": {
+						"X": 142.0,
+						"Y": 142.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0
+				},
+				{
+					"Name": "3_34_24",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Path": "part_2.png",
+						"Plist": "images.atlas",
+						"Type": "PlistSubImage"
+					},
+					"Position": {
+						"X": 655.6,
+						"Y": 1063.29
+					},
+					"Size": {
+						"X": 1718.0,
+						"Y": 1795.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0
+				},
+				{
+					"Name": "7",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Path": "part_3.png",
+						"Plist": "images.atlas",
+						"Type": "PlistSubImage"
+					},
+					"Position": {
+						"X": 1222.73,
+						"Y": 1070.66
+					},
+					"Size": {
+						"X": 192.0,
+						"Y": 132.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"ZOrder": 0
+				}
+			]
+		}
+	}
+}
+}

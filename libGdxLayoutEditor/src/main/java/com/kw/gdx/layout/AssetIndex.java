@@ -5,49 +5,49 @@ import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData;
 import com.ui.plist.PlistAtlas.PlistAtlasData;
 
 import java.io.IOException;
-import java.nio.file.*;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 final class AssetIndex {
     final Path root;
     final Path layoutRoot;
-    final Set<Path> layoutFolders=new TreeSet<>();
-    LayoutAudit.Sources sources;
-    Path projectRoot() {
-        return root.endsWith("assets") && root.getParent()!=null ? root.getParent() : root;
-    }
-    final Map<Path,String> invalidFonts=new HashMap<>();
-
-    private void checkFont(Path file,Path relative) {
-        try {
-            com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData data=
-                new com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData(new FileHandle(file.toFile()),false);
-            for(String page:data.getImagePaths()) if(page==null || !Files.isRegularFile(Paths.get(page))) {
-                invalidFonts.put(relative,"字体缺少贴图  "+page);
-                break;
-            }
-        } catch(RuntimeException e) { invalidFonts.put(relative,"无法解析字体  "+relative); }
-    }
+    final Set<Path> layoutFolders = new TreeSet<>();
+    final Map<Path, String> invalidFonts = new HashMap<>();
     final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
+    LayoutAudit.Sources sources;
 
     AssetIndex(Path directory) throws IOException {
         Path path = directory.toAbsolutePath().normalize();
         root = Files.isDirectory(path.resolve("assets")) ? path.resolve("assets") : path;
-        try { sources=LayoutAudit.Sources.read(projectRoot()); }
-        catch(IOException ex) { sources=new LayoutAudit.Sources(); sources.errors++; }
+        try {
+            sources = LayoutAudit.Sources.read(projectRoot());
+        } catch (IOException ex) {
+            sources = new LayoutAudit.Sources();
+            sources.errors++;
+        }
         boolean cocos = Files.isDirectory(root.resolve("cocos"));
-        layoutRoot=cocos?root.resolve("cocos"):root;
+        layoutRoot = cocos ? root.resolve("cocos") : root;
         try (Stream<Path> paths = Files.walk(root)) {
             paths.forEach(file -> {
-                if(Files.isDirectory(file,LinkOption.NOFOLLOW_LINKS) && file.startsWith(layoutRoot)) {
+                if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS) && file.startsWith(layoutRoot)) {
                     layoutFolders.add(file);
                     return;
                 }
-                if(!Files.isRegularFile(file)) return;
+                if (!Files.isRegularFile(file)) return;
                 Path rel = root.relativize(file);
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-                if (name.endsWith(".fnt")) checkFont(file,rel);
+                if (name.endsWith(".fnt")) checkFont(file, rel);
                 if (name.endsWith(".json") && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
                 if (name.endsWith(".fnt") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".atlas") || name.endsWith(".plist"))
                     files.add(rel);
@@ -55,25 +55,6 @@ final class AssetIndex {
         }
         Collections.sort(layouts);
         Collections.sort(files);
-    }
-
-    static final class Art {
-        final Path file, page;
-        final String region;
-        final int x, y, w, h;
-        final boolean rotate;
-        Art(Path file, Path page, String region, int x, int y, int w, int h, boolean rotate) {
-            this.file = file;
-            this.page = page;
-            this.region = region;
-            this.x = x;
-            this.y = y;
-            this.w = w;
-            this.h = h;
-            this.rotate = rotate;
-        }
-        boolean font() { return file.toString().toLowerCase(Locale.ROOT).endsWith(".fnt"); }
-        String title() { return region == null ? file.getFileName().toString() : region; }
     }
 
     static List<Art> regions(Path file) {
@@ -90,5 +71,49 @@ final class AssetIndex {
                 result.add(new Art(file, r.page.textureFile.file().toPath(), r.name, r.left, r.top, r.width, r.height, r.rotate));
         } else result.add(new Art(file, file, null, 0, 0, 0, 0, false));
         return result;
+    }
+
+    Path projectRoot() {
+        return root.endsWith("assets") && root.getParent() != null ? root.getParent() : root;
+    }
+ 
+    private void checkFont(Path file, Path relative) {
+        try {
+            com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData data =
+                    new com.badlogic.gdx.graphics.g2d.BitmapFont.BitmapFontData(new FileHandle(file.toFile()), false);
+            for (String page : data.getImagePaths())
+                if (page == null || !Files.isRegularFile(Paths.get(page))) {
+                    invalidFonts.put(relative, "字体缺少贴图  " + page);
+                    break;
+                }
+        } catch (RuntimeException e) {
+            invalidFonts.put(relative, "无法解析字体  " + relative);
+        }
+    }
+
+    static final class Art {
+        final Path file, page;
+        final String region;
+        final int x, y, w, h;
+        final boolean rotate;
+
+        Art(Path file, Path page, String region, int x, int y, int w, int h, boolean rotate) {
+            this.file = file;
+            this.page = page;
+            this.region = region;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.rotate = rotate;
+        }
+
+        boolean font() {
+            return file.toString().toLowerCase(Locale.ROOT).endsWith(".fnt");
+        }
+
+        String title() {
+            return region == null ? file.getFileName().toString() : region;
+        }
     }
 }
