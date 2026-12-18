@@ -2,7 +2,9 @@ package com.kw.gdx.inspector.agent;
 
 import com.kw.gdx.inspector.protocol.Snapshot;
 
-/** Only the render thread changes playback state. One queued step consumes one actual render. */
+/**
+ * Only the render thread changes playback state. One queued step consumes one actual render.
+ */
 final class Playback {
     static final float STEP_SECONDS = 1f / 60;
     volatile boolean paused;
@@ -33,8 +35,13 @@ final class Playback {
         return true;
     }
 
-    void finish() { stepThread = null; }
-    boolean pending() { return steps > 0; }
+    void finish() {
+        stepThread = null;
+    }
+
+    boolean pending() {
+        return steps > 0;
+    }
 
     float delta(float original) {
         if (!paused) return original * Snapshot.SPEEDS[speed];

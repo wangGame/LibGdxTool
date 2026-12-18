@@ -7,7 +7,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.function.IntConsumer;
 
-/** All writes originate on the Swing event thread. */
+/**
+ * All writes originate on the Swing event thread.
+ */
 final class Commands implements IntConsumer {
     private final DataOutputStream output;
     private final Runnable disconnected;
@@ -17,7 +19,10 @@ final class Commands implements IntConsumer {
         this.disconnected = disconnected;
     }
 
-    @Override public void accept(int code) { send(code, null); }
+    @Override
+    public void accept(int code) {
+        send(code, null);
+    }
 
     void diagnostic(int code, int id) {
         try {

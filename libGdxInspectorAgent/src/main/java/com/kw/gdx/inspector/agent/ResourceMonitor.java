@@ -9,10 +9,20 @@ import com.kw.gdx.inspector.protocol.Profile;
 
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Lifecycle hooks may run on loader threads. Never acquire an AssetManager lock under the registry lock. */
+/**
+ * Lifecycle hooks may run on loader threads. Never acquire an AssetManager lock under the registry lock.
+ */
 public final class ResourceMonitor {
     private static final AtomicInteger ids = new AtomicInteger();
     private static final List<Manager> managers = new ArrayList<>();
@@ -20,27 +30,6 @@ public final class ResourceMonitor {
     private static final Map<Integer, List<Image>> textures = new HashMap<>();
     private static final ArrayDeque<String> missing = new ArrayDeque<>();
     private static int disposed, lost;
-
-    static final class Asset extends WeakReference<Object> {
-        final int token = ids.incrementAndGet();
-        Asset(Object object) { super(object); }
-    }
-
-    static final class Manager extends WeakReference<AssetManager> {
-        final String name = "M" + ids.incrementAndGet();
-        final Map<String, Asset> loaded = new HashMap<>();
-        Manager(AssetManager manager) { super(manager); }
-    }
-
-    private static final class Image extends WeakReference<Texture> {
-        final int hash, token = ids.incrementAndGet();
-        String name, source;
-        Image(Texture t) {
-            super(t, collected);
-            hash = System.identityHashCode(t);
-            name = "Texture #" + token;
-        }
-    }
 
     public static synchronized void manager(AssetManager manager) {
         if (!InspectorAgent.enabled) return;
@@ -69,7 +58,7 @@ public final class ResourceMonitor {
 
     private static void drain() {
         Image image;
-        while ((image = (Image)collected.poll()) != null) {
+        while ((image = (Image) collected.poll()) != null) {
             List<Image> bucket = textures.get(image.hash);
             if (bucket == null || !bucket.remove(image)) continue;
             if (bucket.isEmpty()) textures.remove(image.hash);
@@ -103,10 +92,11 @@ public final class ResourceMonitor {
                     names.add(path);
                     Object value = manager.get(path);
                     Asset asset = owner.loaded.get(path);
-                    if (asset == null || asset.get() != value) owner.loaded.put(path, asset = new Asset(value));
+                    if (asset == null || asset.get() != value)
+                        owner.loaded.put(path, asset = new Asset(value));
                     Array<String> deps = manager.getDependencies(path);
                     row(p, asset.token, owner.name, path, manager.getAssetType(path).getSimpleName(),
-                        manager.getReferenceCount(path), deps == null ? "" : deps.toString(", "), value, seen);
+                            manager.getReferenceCount(path), deps == null ? "" : deps.toString(", "), value, seen);
                 }
                 owner.loaded.keySet().retainAll(names);
             }
@@ -124,8 +114,9 @@ public final class ResourceMonitor {
             Texture t = image.get();
             if (t == null || t.getTextureObjectHandle() == 0) continue;
             if (t.getTextureData() instanceof FileTextureData)
-                image.name = ((FileTextureData)t.getTextureData()).getFileHandle().path();
-            if (!seen.contains(t)) row(p, image.token, "独立", image.name + "   ·   " + image.source, "Texture", -1, "", t, seen);
+                image.name = ((FileTextureData) t.getTextureData()).getFileHandle().path();
+            if (!seen.contains(t))
+                row(p, image.token, "独立", image.name + "   ·   " + image.source, "Texture", -1, "", t, seen);
         }
     }
 
@@ -133,7 +124,7 @@ public final class ResourceMonitor {
                             String deps, Object value, Set<Texture> seen) {
         String size = "", kib = "";
         if (value instanceof Texture) {
-            Texture t = (Texture)value;
+            Texture t = (Texture) value;
             if (t.getTextureObjectHandle() == 0) size = "句柄为 0";
             else {
                 int w = t.getWidth(), h = t.getHeight();
@@ -182,7 +173,8 @@ public final class ResourceMonitor {
             if (other == null || other == manager) continue;
             synchronized (other) {
                 for (String key : other.getAssetNames())
-                    if (other.get(key) == value) return "其他管理器也在使用  " + owner.name + "  " + key;
+                    if (other.get(key) == value)
+                        return "其他管理器也在使用  " + owner.name + "  " + key;
             }
         }
         synchronized (manager) {
@@ -191,11 +183,41 @@ public final class ResourceMonitor {
             if (manager.getReferenceCount(path) != 1) return "引用数不为 1，操作取消";
             for (String other : manager.getAssetNames()) {
                 Array<String> dependencies = manager.getDependencies(other);
-                if (dependencies != null && dependencies.contains(path, false)) return "仍被依赖  " + other;
-                if (!path.equals(other) && manager.get(other) == value) return "存在共享对象  " + other;
+                if (dependencies != null && dependencies.contains(path, false))
+                    return "仍被依赖  " + other;
+                if (!path.equals(other) && manager.get(other) == value)
+                    return "存在共享对象  " + other;
             }
             manager.unload(path);
             return "已卸载  " + path;
+        }
+    }
+
+    static final class Asset extends WeakReference<Object> {
+        final int token = ids.incrementAndGet();
+
+        Asset(Object object) {
+            super(object);
+        }
+    }
+
+    static final class Manager extends WeakReference<AssetManager> {
+        final String name = "M" + ids.incrementAndGet();
+        final Map<String, Asset> loaded = new HashMap<>();
+
+        Manager(AssetManager manager) {
+            super(manager);
+        }
+    }
+
+    private static final class Image extends WeakReference<Texture> {
+        final int hash, token = ids.incrementAndGet();
+        String name, source;
+
+        Image(Texture t) {
+            super(t, collected);
+            hash = System.identityHashCode(t);
+            name = "Texture #" + token;
         }
     }
 }

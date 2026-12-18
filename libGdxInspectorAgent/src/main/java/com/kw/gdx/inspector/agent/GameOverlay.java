@@ -10,7 +10,9 @@ import com.badlogic.gdx.utils.BufferUtils;
 
 import java.nio.IntBuffer;
 
-/** Drawn after the game, without adding debug actors to its hierarchy or changing Actor.debug. */
+/**
+ * Drawn after the game, without adding debug actors to its hierarchy or changing Actor.debug.
+ */
 final class GameOverlay {
     private final IntBuffer viewport = BufferUtils.newIntBuffer(16);
     private final Matrix4 projection = new Matrix4();

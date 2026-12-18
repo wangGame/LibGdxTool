@@ -1,26 +1,31 @@
 package com.kw.gdx.inspector;
 
-import javax.swing.*;
-import java.awt.*;
+import static com.kw.gdx.inspector.Theme.BACK;
+import static com.kw.gdx.inspector.Theme.DIM;
+import static com.kw.gdx.inspector.Theme.FIELD;
+import static com.kw.gdx.inspector.Theme.GOLD;
+import static com.kw.gdx.inspector.Theme.smooth;
 
-import static com.kw.gdx.inspector.Theme.*;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 
-/** Coordinates follow Scene2D, so the bottom-left corner is (0, 0). */
+import javax.swing.JComponent;
+
+/**
+ * Coordinates follow Scene2D, so the bottom-left corner is (0, 0).
+ */
 final class AnchorPreview extends JComponent {
     private static final String[][] PRESETS = {
-        {"左下", "底部居中", "右下"}, {"左中", "中心", "右中"}, {"左上", "顶部居中", "右上"}
+            {"左下", "底部居中", "右下"}, {"左中", "中心", "右中"}, {"左上", "顶部居中", "右上"}
     };
     private float x, y;
 
     AnchorPreview() {
         setPreferredSize(new Dimension(84, 82));
         setToolTipText("左下角为 (0, 0)，右上角为 (1, 1)。金色标记表示运行时原点。");
-    }
-
-    void update(float x, float y) {
-        this.x = x;
-        this.y = y;
-        repaint();
     }
 
     static String description(float x, float y) {
@@ -32,7 +37,14 @@ final class AnchorPreview extends JComponent {
         return "自定义";
     }
 
-    @Override protected void paintComponent(Graphics graphics) {
+    void update(float x, float y) {
+        this.x = x;
+        this.y = y;
+        repaint();
+    }
+
+    @Override
+    protected void paintComponent(Graphics graphics) {
         Graphics2D g = smooth(graphics);
         boolean valid = Float.isFinite(x) && Float.isFinite(y);
         // Fit both the actor and any external pivot, without snapping the marker to an edge.
@@ -50,7 +62,8 @@ final class AnchorPreview extends JComponent {
         g.drawLine(x0 + size / 2, y0 - size, x0 + size / 2, y0);
         g.setColor(DIM);
         for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) g.fillOval(x0 + i * size / 2 - 2, y0 - j * size / 2 - 2, 5, 5);
+            for (int j = 0; j < 3; j++)
+                g.fillOval(x0 + i * size / 2 - 2, y0 - j * size / 2 - 2, 5, 5);
         }
         if (valid) {
             int px = x0 + Math.round(x * scale), py = y0 - Math.round(y * scale);

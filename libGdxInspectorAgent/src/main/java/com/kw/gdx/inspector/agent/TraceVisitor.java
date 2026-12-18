@@ -1,23 +1,31 @@
 package com.kw.gdx.inspector.agent;
 
-import org.objectweb.asm.MethodVisitor;
-import static org.objectweb.asm.Opcodes.*;
+import static org.objectweb.asm.Opcodes.ALOAD;
+import static org.objectweb.asm.Opcodes.ASM9;
+import static org.objectweb.asm.Opcodes.DUP;
+import static org.objectweb.asm.Opcodes.DUP2;
+import static org.objectweb.asm.Opcodes.ICONST_0;
+import static org.objectweb.asm.Opcodes.ICONST_1;
+import static org.objectweb.asm.Opcodes.ILOAD;
+import static org.objectweb.asm.Opcodes.INVOKEINTERFACE;
+import static org.objectweb.asm.Opcodes.INVOKESTATIC;
+import static org.objectweb.asm.Opcodes.IRETURN;
+import static org.objectweb.asm.Opcodes.POP;
 
-/** All injections preserve the original operand stack and control flow, including early returns. */
+import org.objectweb.asm.MethodVisitor;
+
+/**
+ * All injections preserve the original operand stack and control flow, including early returns.
+ */
 final class TraceVisitor extends MethodVisitor {
     private static final String BASE = "com/badlogic/gdx/scenes/scene2d/";
     private static final String ACTOR = BASE + "Actor", STAGE = BASE + "Stage";
-    private static final String LOG = "com/kw/gdx/inspector/agent/TraceLog";
     private static final String A = "L" + ACTOR + ";", E = "L" + BASE + "Event;";
+    private static final String LOG = "com/kw/gdx/inspector/agent/TraceLog";
     private static final String L = "L" + BASE + "EventListener;", ACTION = "L" + BASE + "Action;";
     private static final String INPUT = "L" + BASE + "InputEvent;";
     private final String method, desc;
     private final boolean actor, stage;
-
-    static boolean supports(String name) {
-        return ACTOR.equals(name) || STAGE.equals(name) || (BASE + "utils/ClickListener").equals(name)
-            || "com/kw/gdx/listener/MClickListener".equals(name);
-    }
 
     TraceVisitor(MethodVisitor next, String owner, String method, String desc) {
         super(ASM9, next);
@@ -25,6 +33,11 @@ final class TraceVisitor extends MethodVisitor {
         this.desc = desc;
         actor = ACTOR.equals(owner);
         stage = STAGE.equals(owner);
+    }
+
+    static boolean supports(String name) {
+        return ACTOR.equals(name) || STAGE.equals(name) || (BASE + "utils/ClickListener").equals(name)
+                || "com/kw/gdx/listener/MClickListener".equals(name);
     }
 
     private void hook(String name, String signature) {
@@ -36,7 +49,8 @@ final class TraceVisitor extends MethodVisitor {
         mv.visitVarInsn(ALOAD, 1);
     }
 
-    @Override public void visitCode() {
+    @Override
+    public void visitCode() {
         super.visitCode();
         if (!actor) return;
         if (method.equals("fire") && desc.equals("(" + E + ")Z")) {
@@ -52,7 +66,8 @@ final class TraceVisitor extends MethodVisitor {
         }
     }
 
-    @Override public void visitInsn(int opcode) {
+    @Override
+    public void visitInsn(int opcode) {
         if (actor && opcode == IRETURN && desc.equals("(" + L + ")Z")
                 && (method.equals("removeListener") || method.equals("removeCaptureListener"))) {
             mv.visitInsn(DUP);
@@ -63,7 +78,8 @@ final class TraceVisitor extends MethodVisitor {
         super.visitInsn(opcode);
     }
 
-    @Override public void visitMethodInsn(int opcode, String owner, String call, String signature, boolean itf) {
+    @Override
+    public void visitMethodInsn(int opcode, String owner, String call, String signature, boolean itf) {
         if ((stage || (actor && method.equals("notify"))) && opcode == INVOKEINTERFACE
                 && owner.equals(BASE + "EventListener") && call.equals("handle") && signature.equals("(" + E + ")Z")) {
             hook(stage ? "focus" : "dispatch", "(" + L + E + ")Z");

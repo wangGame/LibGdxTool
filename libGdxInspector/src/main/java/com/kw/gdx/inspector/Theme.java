@@ -1,13 +1,34 @@
 package com.kw.gdx.inspector;
 
-import javax.swing.*;
-import javax.swing.plaf.basic.BasicButtonUI;
-import javax.swing.plaf.basic.BasicScrollBarUI;
-import java.awt.*;
-
 import static javax.swing.BorderFactory.createEmptyBorder;
 
-/** Shared Swing styles, local to the inspector process. */
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+
+import javax.swing.AbstractButton;
+import javax.swing.ButtonModel;
+import javax.swing.Icon;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollBar;
+import javax.swing.JScrollPane;
+import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicScrollBarUI;
+
+/**
+ * Shared Swing styles, local to the inspector process.
+ */
 final class Theme {
     static final Color BACK = new Color(0x10141C), PANEL = new Color(0x1A202B), BAR = new Color(0x151B25);
     static final Color FIELD = new Color(0x242D3A), LINE = new Color(0x303A4A), DIM = new Color(0x8392A9);
@@ -40,7 +61,8 @@ final class Theme {
 
     static void style(AbstractButton b, Icon icon, Color accent) {
         b.setUI(new BasicButtonUI() {
-            @Override public void paint(Graphics graphics, JComponent c) {
+            @Override
+            public void paint(Graphics graphics, JComponent c) {
                 Graphics2D g = smooth(graphics);
                 ButtonModel m = b.getModel();
                 boolean on = m.isSelected();
@@ -69,26 +91,33 @@ final class Theme {
 
     static JScrollPane scroll(JComponent content) {
         JScrollPane pane = new JScrollPane(content, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
-            JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         pane.setBorder(null);
         pane.getViewport().setBackground(PANEL);
         JScrollBar bar = pane.getVerticalScrollBar();
         bar.setUnitIncrement(26);
         bar.setPreferredSize(new Dimension(9, 0));
         bar.setUI(new BasicScrollBarUI() {
-            @Override protected JButton createDecreaseButton(int orientation) {
+            @Override
+            protected JButton createDecreaseButton(int orientation) {
                 JButton b = new JButton();
                 b.setPreferredSize(new Dimension());
                 return b;
             }
-            @Override protected JButton createIncreaseButton(int orientation) {
+
+            @Override
+            protected JButton createIncreaseButton(int orientation) {
                 return createDecreaseButton(orientation);
             }
-            @Override protected void paintTrack(Graphics g, JComponent c, Rectangle r) {
+
+            @Override
+            protected void paintTrack(Graphics g, JComponent c, Rectangle r) {
                 g.setColor(PANEL);
                 g.fillRect(r.x, r.y, r.width, r.height);
             }
-            @Override protected void paintThumb(Graphics g, JComponent c, Rectangle r) {
+
+            @Override
+            protected void paintThumb(Graphics g, JComponent c, Rectangle r) {
                 g.setColor(isThumbRollover() ? DIM : new Color(0x455268));
                 g.fillRoundRect(r.x + 1, r.y, r.width - 3, r.height, 6, 6);
             }
@@ -99,10 +128,18 @@ final class Theme {
     enum Glyph implements Icon {
         LAYERS, OUTLINE, TARGET, WINDOW, SEARCH, RIGHT, DOWN, PLAY, EVENT;
 
-        @Override public int getIconWidth() { return this == LAYERS ? 24 : 16; }
-        @Override public int getIconHeight() { return getIconWidth(); }
+        @Override
+        public int getIconWidth() {
+            return this == LAYERS ? 24 : 16;
+        }
 
-        @Override public void paintIcon(Component c, Graphics graphics, int x, int y) {
+        @Override
+        public int getIconHeight() {
+            return getIconWidth();
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics graphics, int x, int y) {
             Graphics2D g = smooth(graphics);
             g.translate(x, y);
             g.setColor(c.getForeground());

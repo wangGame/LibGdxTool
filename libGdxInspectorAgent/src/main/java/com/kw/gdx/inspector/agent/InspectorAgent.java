@@ -1,17 +1,26 @@
 package com.kw.gdx.inspector.agent;
 
-import com.kw.gdx.inspector.protocol.Snapshot;
 import com.kw.gdx.inspector.protocol.Edit;
 import com.kw.gdx.inspector.protocol.Profile;
+import com.kw.gdx.inspector.protocol.Snapshot;
 
-import java.io.*;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.IOException;
 import java.lang.instrument.Instrumentation;
 import java.lang.management.ManagementFactory;
-import java.net.*;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 
-/** The agent and the UI run in separate JVMs. Only the transport threads ever wait for I/O. */
+/**
+ * The agent and the UI run in separate JVMs. Only the transport threads ever wait for I/O.
+ */
 public final class InspectorAgent {
     private static final ArrayBlockingQueue<Snapshot> pending = new ArrayBlockingQueue<>(1);
     static volatile boolean enabled;
@@ -46,8 +55,8 @@ public final class InspectorAgent {
             File jar = new File(InspectorAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             String java = new File(System.getProperty("java.home"), "bin/java").getAbsolutePath();
             Process ui = new ProcessBuilder(java, "-Dkw.inspector.ui=true", "-jar", jar.getAbsolutePath())
-                .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                    .redirectOutput(ProcessBuilder.Redirect.INHERIT)
+                    .redirectError(ProcessBuilder.Redirect.INHERIT).start();
             // Pass the session key through the child's private stdin, not a command line.
             try (DataOutputStream init = new DataOutputStream(ui.getOutputStream())) {
                 init.writeInt(server.getLocalPort());
@@ -71,7 +80,8 @@ public final class InspectorAgent {
                         if (command <= Profile.OPEN && command >= Profile.WATCH)
                             FrameHooks.diagnostic(command, command == Profile.WATCH || command == Profile.UNLOAD ? input.readInt() : 0);
                         else if (command == Snapshot.EDIT) FrameHooks.edit(Edit.read(input), false);
-                        else if (command == Snapshot.UNDO) FrameHooks.edit(new Edit(input.readInt()), true);
+                        else if (command == Snapshot.UNDO)
+                            FrameHooks.edit(new Edit(input.readInt()), true);
                         else FrameHooks.command(command);
                         if (command == Snapshot.CLOSE) break;
                     }

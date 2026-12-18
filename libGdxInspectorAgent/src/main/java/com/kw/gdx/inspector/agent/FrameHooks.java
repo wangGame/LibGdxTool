@@ -2,17 +2,19 @@ package com.kw.gdx.inspector.agent;
 
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Game;
-import com.badlogic.gdx.InputProcessor;
-import com.kw.gdx.inspector.protocol.Edit;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.kw.gdx.inspector.protocol.Edit;
 import com.kw.gdx.inspector.protocol.Snapshot;
 
 import java.lang.reflect.Field;
 
-/** Playback and scene operations run on the LWJGL thread. */
+/**
+ * Playback and scene operations run on the LWJGL thread.
+ */
 public final class FrameHooks {
     private static final Playback clock = new Playback();
     private static final ActorEdits edits = new ActorEdits();
@@ -20,18 +22,18 @@ public final class FrameHooks {
     private static int width, height;
     private static SceneModel scene;
     private static ActorDrag drag;
-
-    private static void pointerChanged() {
-        dirty = true;
-        refreshAt = 0;
-        Gdx.graphics.requestRendering();
-    }
     private static Thread renderer;
     private static boolean highlight = true, anchor = true;
     private static GameOverlay overlay;
     private static long refreshAt;
     private static long window = -1;
     private static boolean reported;
+
+    private static void pointerChanged() {
+        dirty = true;
+        refreshAt = 0;
+        Gdx.graphics.requestRendering();
+    }
 
     static void diagnostic(int command, int arg) {
         if (Gdx.app == null) return;
@@ -66,7 +68,8 @@ public final class FrameHooks {
                 drag = new ActorDrag(scene, edits, FrameHooks::pointerChanged);
             if (command == Snapshot.DRAG_OFF) drag = null;
             clock.command(command);
-            if (command > 0 || command <= Snapshot.HIDE_OUTLINE && command >= Snapshot.SHOW_ANCHOR) dirty = true;
+            if (command > 0 || command <= Snapshot.HIDE_OUTLINE && command >= Snapshot.SHOW_ANCHOR)
+                dirty = true;
             if (command == Snapshot.CLEAR_TRACE) TraceLog.clear();
             if (command > 0) scene.select(command);
             if (command == Snapshot.SHOW_OUTLINE || command == Snapshot.HIDE_OUTLINE) {
@@ -79,9 +82,17 @@ public final class FrameHooks {
         });
     }
 
-    public static float delta(float raw) { return InspectorAgent.enabled ? clock.delta(raw) : raw; }
-    public static float limit(float cap) { return InspectorAgent.enabled ? clock.limit(cap) : cap; }
-    public static boolean swap() { return !InspectorAgent.enabled || present; }
+    public static float delta(float raw) {
+        return InspectorAgent.enabled ? clock.delta(raw) : raw;
+    }
+
+    public static float limit(float cap) {
+        return InspectorAgent.enabled ? clock.limit(cap) : cap;
+    }
+
+    public static boolean swap() {
+        return !InspectorAgent.enabled || present;
+    }
 
     public static InputProcessor input(InputProcessor current) {
         if (!InspectorAgent.enabled) return current;
@@ -183,7 +194,7 @@ public final class FrameHooks {
         try {
             Class<?> display = Class.forName("org.lwjgl.opengl.Display");
             if ((Boolean) display.getMethod("isFullscreen").invoke(null)
-                || display.getMethod("getParent").invoke(null) != null) return 0;
+                    || display.getMethod("getParent").invoke(null) != null) return 0;
             Field implementation = display.getDeclaredField("display_impl");
             implementation.setAccessible(true);
             Object windows = implementation.get(null);

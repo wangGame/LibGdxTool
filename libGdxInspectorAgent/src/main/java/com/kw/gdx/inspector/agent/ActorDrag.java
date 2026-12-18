@@ -7,7 +7,9 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 
-/** Receives the backend queue only while the user explicitly opts in to picking. */
+/**
+ * Receives the backend queue only while the user explicitly opts in to picking.
+ */
 final class ActorDrag extends InputAdapter {
     private final SceneModel scene;
     private final ActorEdits edits;
@@ -26,9 +28,12 @@ final class ActorDrag extends InputAdapter {
         this.refresh = refresh;
     }
 
-    boolean active() { return actor != null; }
+    boolean active() {
+        return actor != null;
+    }
 
-    @Override public boolean touchDown(int x, int y, int pointer, int button) {
+    @Override
+    public boolean touchDown(int x, int y, int pointer, int button) {
         if (pointer != 0 || button != Input.Buttons.LEFT) return true;
         finish();
         Actor hit = scene.pick(x, y, point);
@@ -77,7 +82,8 @@ final class ActorDrag extends InputAdapter {
         if (moved && drawn == stage) position();
     }
 
-    @Override public boolean touchDragged(int x, int y, int pointer) {
+    @Override
+    public boolean touchDragged(int x, int y, int pointer) {
         if (pointer != 0 || actor == null) return true;
         if (!moved && x == downX && y == downY) return true;
         mouseX = x;
@@ -87,7 +93,8 @@ final class ActorDrag extends InputAdapter {
         return true;
     }
 
-    @Override public boolean touchUp(int x, int y, int pointer, int button) {
+    @Override
+    public boolean touchUp(int x, int y, int pointer, int button) {
         if (pointer == 0 && button == Input.Buttons.LEFT && actor != null) {
             if (x != mouseX || y != mouseY) touchDragged(x, y, pointer);
             finish();
@@ -95,7 +102,8 @@ final class ActorDrag extends InputAdapter {
         return true;
     }
 
-    @Override public boolean touchCancelled(int x, int y, int pointer, int button) {
+    @Override
+    public boolean touchCancelled(int x, int y, int pointer, int button) {
         if (pointer == 0 && actor != null) {
             if (attached() && moved) actor.setPosition(originalX, originalY);
             release();

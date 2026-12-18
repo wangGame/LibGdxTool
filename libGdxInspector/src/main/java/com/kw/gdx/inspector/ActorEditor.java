@@ -1,22 +1,44 @@
 package com.kw.gdx.inspector;
 
+import static com.kw.gdx.inspector.Theme.ACTIVE;
+import static com.kw.gdx.inspector.Theme.FIELD;
+import static com.kw.gdx.inspector.Theme.GOLD;
+import static com.kw.gdx.inspector.Theme.MINT;
+import static com.kw.gdx.inspector.Theme.MUTED;
+import static com.kw.gdx.inspector.Theme.NUMBER;
+import static com.kw.gdx.inspector.Theme.PANEL;
+import static com.kw.gdx.inspector.Theme.SMALL;
+import static com.kw.gdx.inspector.Theme.TEXT;
+import static com.kw.gdx.inspector.Theme.label;
+import static com.kw.gdx.inspector.Theme.panel;
+import static com.kw.gdx.inspector.Theme.style;
+import static javax.swing.BorderFactory.createEmptyBorder;
+
 import com.kw.gdx.inspector.protocol.Edit;
 import com.kw.gdx.inspector.protocol.Edit.Field;
 import com.kw.gdx.inspector.protocol.Snapshot;
-import java.awt.*;
+
+import java.awt.BorderLayout;
+import java.awt.GridLayout;
 import java.util.EnumMap;
-import javax.swing.*;
 
-import static com.kw.gdx.inspector.Theme.*;
-import static javax.swing.BorderFactory.createEmptyBorder;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 
-/** Draft values remain independent of live samples until Apply. */
+/**
+ * Draft values remain independent of live samples until Apply.
+ */
 final class ActorEditor extends JPanel {
     private final EnumMap<Field, JComponent> controls = new EnumMap<>(Field.class);
     private final JLabel message = label("", SMALL, GOLD);
     private final JButton apply = new JButton("应用修改");
     private final EnumMap<Field, String> baseline = new EnumMap<>(Field.class);
     private int actorId, moveSerial;
+    private boolean following;
 
     ActorEditor(Commands command, Runnable close) {
         super(new BorderLayout(0, 12));
@@ -32,7 +54,7 @@ final class ActorEditor extends JPanel {
             JComponent control;
             if (field == Field.VISIBLE || field == Field.TOUCH) {
                 String[] choices = field == Field.VISIBLE ? new String[]{"是", "否"}
-                    : new String[]{"enabled", "disabled", "childrenOnly"};
+                        : new String[]{"enabled", "disabled", "childrenOnly"};
                 JButton button = new JButton();
                 style(button, null, MINT);
                 button.setToolTipText("点击切换");
@@ -77,7 +99,7 @@ final class ActorEditor extends JPanel {
                 Edit edit = new Edit(actorId);
                 for (Field f : Field.values()) {
                     JComponent c = controls.get(f);
-                    String v = c instanceof JButton ? ((JButton)c).getText() : ((JTextField)c).getText().trim();
+                    String v = c instanceof JButton ? ((JButton) c).getText() : ((JTextField) c).getText().trim();
                     if (!v.equals(baseline.get(f))) edit.changes.put(f, v);
                 }
                 edit.validate();
@@ -93,16 +115,15 @@ final class ActorEditor extends JPanel {
         add(bottom, BorderLayout.SOUTH);
     }
 
-    private boolean following;
-
     void followPosition(Snapshot snapshot) {
-        if (actorId != snapshot.selected || (!snapshot.dragging && !following && moveSerial == snapshot.moveSerial)) return;
+        if (actorId != snapshot.selected || (!snapshot.dragging && !following && moveSerial == snapshot.moveSerial))
+            return;
         moveSerial = snapshot.moveSerial;
         following = snapshot.dragging;
         // Preserve other draft fields while updating the position and its comparison baseline.
         for (Field f : new Field[]{Field.X, Field.Y}) {
             baseline.put(f, f.value(snapshot));
-            ((JTextField)controls.get(f)).setText(baseline.get(f));
+            ((JTextField) controls.get(f)).setText(baseline.get(f));
         }
     }
 
@@ -113,12 +134,12 @@ final class ActorEditor extends JPanel {
         for (Field f : Field.values()) {
             baseline.put(f, f.value(snapshot));
             JComponent c = controls.get(f);
-            if (c instanceof JButton) ((JButton)c).setText(f.value(snapshot));
-            else ((JTextField)c).setText(f.value(snapshot));
+            if (c instanceof JButton) ((JButton) c).setText(f.value(snapshot));
+            else ((JTextField) c).setText(f.value(snapshot));
         }
         message.setText("原点和锚点每轴选填一个，修改仅在运行时生效");
         SwingUtilities.invokeLater(() -> {
-            JTextField x = (JTextField)controls.get(Field.X);
+            JTextField x = (JTextField) controls.get(Field.X);
             x.requestFocusInWindow();
             x.selectAll();
         });

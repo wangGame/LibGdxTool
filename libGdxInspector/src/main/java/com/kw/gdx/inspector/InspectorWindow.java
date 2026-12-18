@@ -1,21 +1,64 @@
 package com.kw.gdx.inspector;
 
-import com.kw.gdx.inspector.protocol.Snapshot;
-import com.kw.gdx.inspector.protocol.LayoutLink;
+import static com.kw.gdx.inspector.Theme.ACTIVE;
+import static com.kw.gdx.inspector.Theme.BACK;
+import static com.kw.gdx.inspector.Theme.BAR;
+import static com.kw.gdx.inspector.Theme.BLUE;
+import static com.kw.gdx.inspector.Theme.BODY;
+import static com.kw.gdx.inspector.Theme.DIM;
+import static com.kw.gdx.inspector.Theme.FIELD;
+import static com.kw.gdx.inspector.Theme.GOLD;
+import static com.kw.gdx.inspector.Theme.Glyph;
+import static com.kw.gdx.inspector.Theme.HEADING;
+import static com.kw.gdx.inspector.Theme.LINE;
+import static com.kw.gdx.inspector.Theme.MINT;
+import static com.kw.gdx.inspector.Theme.MUTED;
+import static com.kw.gdx.inspector.Theme.NUMBER;
+import static com.kw.gdx.inspector.Theme.PANEL;
+import static com.kw.gdx.inspector.Theme.SMALL;
+import static com.kw.gdx.inspector.Theme.TEXT;
+import static com.kw.gdx.inspector.Theme.label;
+import static com.kw.gdx.inspector.Theme.panel;
+import static com.kw.gdx.inspector.Theme.scroll;
+import static com.kw.gdx.inspector.Theme.smooth;
+import static com.kw.gdx.inspector.Theme.style;
+import static javax.swing.BorderFactory.createEmptyBorder;
 
+import com.kw.gdx.inspector.protocol.LayoutLink;
+import com.kw.gdx.inspector.protocol.Snapshot;
+
+import java.awt.BorderLayout;
+import java.awt.Canvas;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.EventQueue;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
 import java.util.concurrent.atomic.AtomicReference;
 
-
-import javax.swing.*;
-import java.awt.*;
-import java.awt.image.BufferedImage;
-
-import static com.kw.gdx.inspector.Theme.*;
-import static javax.swing.BorderFactory.createEmptyBorder;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
+import javax.swing.SwingConstants;
+import javax.swing.Timer;
 
 final class InspectorWindow extends JFrame {
     private final Canvas canvas = new Canvas();
@@ -25,8 +68,6 @@ final class InspectorWindow extends JFrame {
     private final JToggleButton outline = new JToggleButton("轮廓", true);
     private final JToggleButton anchor = new JToggleButton("锚点", true);
     private final JButton dock = new JButton();
-    private GameWindow game;
-    private boolean embedded;
     private final ActorTree tree;
     private final JLabel screenName = label("", BODY, TEXT);
     private final JLabel fps = label("", BODY, MINT), counts = label("", SMALL, DIM);
@@ -34,58 +75,19 @@ final class InspectorWindow extends JFrame {
     private final Timer timer;
     private final JButton pause = new JButton("暂停"), step = new JButton("单帧"), speed = new JButton("1× ▾");
     private final JLabel frame = label("", NUMBER, GOLD);
-    private boolean paused;
-
     private final DiagnosticsWindow diagnostics;
     private final Commands commands;
-    private final JButton linkButton=new JButton("连接布局编辑器");
+    private final JButton linkButton = new JButton("连接布局编辑器");
+    private GameWindow game;
+    private boolean embedded;
+    private boolean paused;
     private volatile LayoutLink link;
     private Snapshot latestScene;
 
-    private void stopLink() {
-        if(link!=null) {
-            try { link.close(); } catch(java.io.IOException ignored) {}
-            link=null;
-        }
-        linkButton.setText("连接布局编辑器");
-    }
-
-    private void showLink() {
-        if(link==null) {
-            try {
-                link=new LayoutLink(latestScene,request -> {
-                    LayoutLink session=link;
-                    EventQueue.invokeLater(() -> {
-                        if(session==null || link!=session) return;
-                        if(request.changes.isEmpty()) commands.accept(request.actor);
-                        else if(latestScene.selected==request.actor) commands.send(Snapshot.EDIT,request);
-                    });
-                });
-            } catch(java.io.IOException ex) {
-                JOptionPane.showMessageDialog(this,ex.getMessage());
-                return;
-            }
-        }
-        linkButton.setText("布局联动已开启  ·  管理");
-        JTextField code=new JTextField(link.code());
-        code.setEditable(false);
-        Object[] options={"复制连接码","关闭联动","返回"};
-        int choice=JOptionPane.showOptionDialog(this,new Object[]{"在 Layout Studio 的「Inspector」窗口粘贴此码。",
-            "持码的本机程序可读取场景并修改选中节点，请勿分享。",code},"布局联动",
-            JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,options,options[0]);
-        if(choice==1) stopLink();
-        else if(choice==0 && link!=null) {
-            try {
-                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
-                    new java.awt.datatransfer.StringSelection(code.getText()),null);
-            } catch(IllegalStateException ex) { JOptionPane.showMessageDialog(this,"剪贴板忙，请重新复制"); }
-        }
-    }
-
     InspectorWindow(Snapshot first, int pid, AtomicReference<Snapshot> latest, Commands command) {
         super("Scene2D Inspector  /  PID " + pid);
-        commands=command;
-        latestScene=first;
+        commands = command;
+        latestScene = first;
         diagnostics = new DiagnosticsWindow(this, command);
         tree = new ActorTree(command);
         pause.addActionListener(e -> command.accept(paused ? Snapshot.RESUME : Snapshot.PAUSE));
@@ -136,16 +138,68 @@ final class InspectorWindow extends JFrame {
         anchor.addActionListener(e -> command.accept(anchor.isSelected() ? Snapshot.SHOW_ANCHOR : Snapshot.HIDE_ANCHOR));
         dock.addActionListener(e -> setEmbedded(!embedded));
         canvas.addComponentListener(new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent e) {
+            @Override
+            public void componentResized(ComponentEvent e) {
                 if (embedded) game.resize();
             }
         });
         addWindowListener(new WindowAdapter() {
-            @Override public void windowClosing(WindowEvent event) {
+            @Override
+            public void windowClosing(WindowEvent event) {
                 dispose();
                 command.accept(Snapshot.CLOSE);
             }
         });
+    }
+
+    private static String speedLabel(int index) {
+        return Float.toString(Snapshot.SPEEDS[index]).replace(".0", "") + "×";
+    }
+
+    private void stopLink() {
+        if (link != null) {
+            try {
+                link.close();
+            } catch (java.io.IOException ignored) {
+            }
+            link = null;
+        }
+        linkButton.setText("连接布局编辑器");
+    }
+
+    private void showLink() {
+        if (link == null) {
+            try {
+                link = new LayoutLink(latestScene, request -> {
+                    LayoutLink session = link;
+                    EventQueue.invokeLater(() -> {
+                        if (session == null || link != session) return;
+                        if (request.changes.isEmpty()) commands.accept(request.actor);
+                        else if (latestScene.selected == request.actor)
+                            commands.send(Snapshot.EDIT, request);
+                    });
+                });
+            } catch (java.io.IOException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage());
+                return;
+            }
+        }
+        linkButton.setText("布局联动已开启  ·  管理");
+        JTextField code = new JTextField(link.code());
+        code.setEditable(false);
+        Object[] options = {"复制连接码", "关闭联动", "返回"};
+        int choice = JOptionPane.showOptionDialog(this, new Object[]{"在 Layout Studio 的「Inspector」窗口粘贴此码。",
+                        "持码的本机程序可读取场景并修改选中节点，请勿分享。", code}, "布局联动",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        if (choice == 1) stopLink();
+        else if (choice == 0 && link != null) {
+            try {
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                        new java.awt.datatransfer.StringSelection(code.getText()), null);
+            } catch (IllegalStateException ex) {
+                JOptionPane.showMessageDialog(this, "剪贴板忙，请重新复制");
+            }
+        }
     }
 
     void open(Snapshot first, int pid) {
@@ -191,7 +245,7 @@ final class InspectorWindow extends JFrame {
     private JPanel toolbar() {
         JPanel bar = panel(BAR);
         bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE),
-            createEmptyBorder(11, 17, 11, 14)));
+                createEmptyBorder(11, 17, 11, 14)));
         JLabel brand = label("Scene2D Inspector", new Font("Segoe UI", Font.BOLD, 16), TEXT);
         brand.setIcon(Glyph.LAYERS);
         brand.setIconTextGap(10);
@@ -199,7 +253,7 @@ final class InspectorWindow extends JFrame {
         bar.add(brand, BorderLayout.WEST);
         JPanel info = panel(BAR);
         screenName.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, LINE),
-            createEmptyBorder(0, 19, 0, 10)));
+                createEmptyBorder(0, 19, 0, 10)));
         info.add(screenName);
         fps.setBorder(createEmptyBorder(0, 10, 0, 18));
         info.add(fps, BorderLayout.EAST);
@@ -247,7 +301,8 @@ final class InspectorWindow extends JFrame {
         title.add(counts, BorderLayout.EAST);
         header.add(title, BorderLayout.NORTH);
         JTextField search = new JTextField() {
-            @Override protected void paintComponent(Graphics graphics) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
                 if (getText().isEmpty()) {
                     Graphics2D g = smooth(graphics);
@@ -275,7 +330,8 @@ final class InspectorWindow extends JFrame {
         });
         search.addActionListener(e -> find.doClick());
         JPanel field = new JPanel(new BorderLayout(5, 0)) {
-            @Override protected void paintComponent(Graphics graphics) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
                 Graphics2D g = smooth(graphics);
                 g.setColor(FIELD);
                 g.fillRoundRect(0, 0, getWidth(), getHeight(), 9, 9);
@@ -289,9 +345,9 @@ final class InspectorWindow extends JFrame {
         header.add(field);
         left.add(header, BorderLayout.NORTH);
         left.add(scroll(tree));
-        style(linkButton,null,MINT);
+        style(linkButton, null, MINT);
         linkButton.addActionListener(e -> showLink());
-        left.add(linkButton,BorderLayout.SOUTH);
+        left.add(linkButton, BorderLayout.SOUTH);
         return left;
     }
 
@@ -312,13 +368,16 @@ final class InspectorWindow extends JFrame {
         canvas.setIgnoreRepaint(true);
         canvas.setBackground(Color.BLACK);
         JPanel viewport = new JPanel(null) {
-            @Override public void doLayout() {
+            @Override
+            public void doLayout() {
                 int w = Math.min(getWidth(), (int) (getHeight() * aspect));
                 int h = Math.min(getHeight(), (int) (getWidth() / aspect));
                 separate.setBounds(0, 0, getWidth(), getHeight());
                 canvas.setBounds((getWidth() - w) / 2, (getHeight() - h) / 2, Math.max(1, w), Math.max(1, h));
             }
-            @Override protected void paintComponent(Graphics graphics) {
+
+            @Override
+            protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
                 graphics.setColor(new Color(0x28313F));
                 for (int x = 10; x < getWidth(); x += 18) {
@@ -335,13 +394,9 @@ final class InspectorWindow extends JFrame {
         return center;
     }
 
-    private static String speedLabel(int index) {
-        return Float.toString(Snapshot.SPEEDS[index]).replace(".0", "") + "×";
-    }
-
     private void refresh(Snapshot data) {
-        latestScene=data;
-        if(link!=null) link.update(data);
+        latestScene = data;
+        if (link != null) link.update(data);
         paused = data.paused;
         pause.setText(paused ? "继续" : "暂停");
         pause.setForeground(paused ? GOLD : TEXT);
@@ -357,7 +412,8 @@ final class InspectorWindow extends JFrame {
         diagnostics.refresh(data);
     }
 
-    @Override public void dispose() {
+    @Override
+    public void dispose() {
         stopLink();
         timer.stop();
         if (game != null) game.detach();

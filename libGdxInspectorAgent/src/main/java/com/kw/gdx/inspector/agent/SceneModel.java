@@ -3,11 +3,11 @@ package com.kw.gdx.inspector.agent;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.viewport.Viewport;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Array;
+import com.badlogic.gdx.utils.viewport.Viewport;
 import com.kw.gdx.inspector.protocol.Snapshot;
 
 import java.util.ArrayList;
@@ -15,22 +15,28 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Confined to the render thread. Ids survive reordering, duplicate names and changes of parent. */
+/**
+ * Confined to the render thread. Ids survive reordering, duplicate names and changes of parent.
+ */
 final class SceneModel {
     final Diagnostics diagnostics = new Diagnostics();
-    private String priorScreen = "";
-
-    boolean contains(Object value) {
-        return value instanceof Actor ? ids.containsKey(value) : stages.contains(value);
-    }
-
     private final ActorInfo info = new ActorInfo();
     private final List<Stage> stages = new ArrayList<>();
+    private String priorScreen = "";
     private Map<Actor, Integer> ids = new IdentityHashMap<>();
     private int nextId = 1;
     private int selection;
     private Actor selected;
     private boolean fromTree;
+
+    private static boolean visible(Actor actor) {
+        for (Actor p = actor; p != null; p = p.getParent()) if (!p.isVisible()) return false;
+        return true;
+    }
+
+    boolean contains(Object value) {
+        return value instanceof Actor ? ids.containsKey(value) : stages.contains(value);
+    }
 
     void beginFrame() {
         stages.clear();
@@ -53,7 +59,8 @@ final class SceneModel {
             Viewport view = stage.getViewport();
             int bottomY = Gdx.graphics.getHeight() - 1 - y;
             if (x < view.getScreenX() || x >= view.getScreenX() + view.getScreenWidth()
-                || bottomY < view.getScreenY() || bottomY >= view.getScreenY() + view.getScreenHeight()) continue;
+                    || bottomY < view.getScreenY() || bottomY >= view.getScreenY() + view.getScreenHeight())
+                continue;
             stage.screenToStageCoordinates(point.set(x, y));
             // A tree selection lets the user move a whole panel, even when a child covers it.
             if (fromTree && selected != null && selected.hasParent() && selected.getStage() == stage
@@ -74,12 +81,9 @@ final class SceneModel {
         return null;
     }
 
-    private static boolean visible(Actor actor) {
-        for (Actor p = actor; p != null; p = p.getParent()) if (!p.isVisible()) return false;
-        return true;
+    int selectedId() {
+        return selection;
     }
-
-    int selectedId() { return selection; }
 
     Actor selected() {
         return selected != null && stages.contains(selected.getStage()) ? selected : null;
@@ -87,14 +91,15 @@ final class SceneModel {
 
     Actor target(int id) {
         Actor actor = selected();
-        if (actor == null || selection != id || !Integer.valueOf(id).equals(ids.get(actor))) return null;
+        if (actor == null || selection != id || !Integer.valueOf(id).equals(ids.get(actor)))
+            return null;
         return actor;
     }
 
     boolean redraw() {
         if (stages.isEmpty()) return false;
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT
-            | GL20.GL_DEPTH_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
+                | GL20.GL_DEPTH_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
         for (Stage stage : stages) {
             stage.getViewport().apply();
             stage.draw();

@@ -1,29 +1,62 @@
 package com.kw.gdx.inspector;
 
-import com.kw.gdx.inspector.protocol.Snapshot;
-
-import javax.swing.*;
-import javax.swing.text.*;
-import java.awt.*;
-
-
-import static com.kw.gdx.inspector.Theme.*;
+import static com.kw.gdx.inspector.Theme.ACTIVE;
+import static com.kw.gdx.inspector.Theme.BAR;
+import static com.kw.gdx.inspector.Theme.BLUE;
+import static com.kw.gdx.inspector.Theme.BODY;
+import static com.kw.gdx.inspector.Theme.GOLD;
+import static com.kw.gdx.inspector.Theme.MINT;
+import static com.kw.gdx.inspector.Theme.MUTED;
+import static com.kw.gdx.inspector.Theme.PANEL;
+import static com.kw.gdx.inspector.Theme.TEXT;
+import static com.kw.gdx.inspector.Theme.label;
+import static com.kw.gdx.inspector.Theme.panel;
+import static com.kw.gdx.inspector.Theme.scroll;
+import static com.kw.gdx.inspector.Theme.style;
 import static javax.swing.BorderFactory.createEmptyBorder;
 
-/** History remains readable when a click removes its target or changes the screen. */
+import com.kw.gdx.inspector.protocol.Snapshot;
+
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.FlowLayout;
+import java.awt.GridLayout;
+
+import javax.swing.ButtonGroup;
+import javax.swing.JButton;
+import javax.swing.JEditorPane;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextPane;
+import javax.swing.JToggleButton;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultCaret;
+import javax.swing.text.DefaultStyledDocument;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+
+/**
+ * History remains readable when a click removes its target or changes the screen.
+ */
 final class TracePanel extends JPanel {
     private final DetailsPanel details;
     private final CardLayout cards = new CardLayout();
     private final JPanel body = new JPanel(cards);
     private final JLabel heading = label("", BODY, MINT);
     private final JTextPane log = new JTextPane() {
-        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
     };
-    private String displayed = "";
     private final JToggleButton listeners = new JToggleButton("仅监听");
     private final JScrollPane pane = scroll(log);
     private final JToggleButton hold = new JToggleButton("冻结");
     private final JButton clear = new JButton("清空");
+    private String displayed = "";
     private Snapshot latest;
     private int tab;
     private JToggleButton properties;
@@ -92,7 +125,7 @@ final class TracePanel extends JPanel {
         log.setSelectedTextColor(MINT);
         log.setBorder(createEmptyBorder(12, 14, 14, 10));
         log.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        ((DefaultCaret)log.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        ((DefaultCaret) log.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         history.add(pane);
         body.add(history, "history");
         add(body);
@@ -134,7 +167,7 @@ final class TracePanel extends JPanel {
         else if (tab == 2) value = listeners.isSelected() ? latest.listenerEvents : latest.recent;
         else value = latest.paths;
         if (value.isEmpty()) value = tab == 3 ? "在游戏里按下并松开鼠标，查看事件经过的节点和监听器。"
-            : "暂无记录。添加动作、注册监听器或触发事件后，最新记录会显示在顶部。";
+                : "暂无记录。添加动作、注册监听器或触发事件后，最新记录会显示在顶部。";
         if (!value.equals(displayed)) {
             displayed = value;
             paintLog(value);
@@ -150,8 +183,10 @@ final class TracePanel extends JPanel {
                 boolean title = text.startsWith("+") || text.startsWith("第 ") || text.startsWith("目标  ");
                 Color color = TEXT;
                 if (title) color = MINT;
-                else if (text.contains(" cancel") || text.contains(" stop") || text.contains("异常")) color = new Color(0xFF947F);
-                else if (text.startsWith("clicked") || text.startsWith("touchUp") || text.startsWith("取消焦点")) color = GOLD;
+                else if (text.contains(" cancel") || text.contains(" stop") || text.contains("异常"))
+                    color = new Color(0xFF947F);
+                else if (text.startsWith("clicked") || text.startsWith("touchUp") || text.startsWith("取消焦点"))
+                    color = GOLD;
                 else if (text.contains(".java:") || text.contains(".kt:")) color = BLUE;
                 else if (text.startsWith("捕获  ") || text.startsWith("冒泡  ")) color = MUTED;
                 StyleConstants.setForeground(style, color);

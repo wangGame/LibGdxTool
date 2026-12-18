@@ -2,17 +2,34 @@ package com.kw.gdx.inspector.agent;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.math.Vector2;
-import com.kw.gdx.inspector.protocol.Snapshot;
-import com.badlogic.gdx.scenes.scene2d.*;
-import com.badlogic.gdx.scenes.scene2d.actions.*;
+import com.badlogic.gdx.scenes.scene2d.Action;
+import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.EventListener;
+import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.actions.AddAction;
+import com.badlogic.gdx.scenes.scene2d.actions.AlphaAction;
+import com.badlogic.gdx.scenes.scene2d.actions.DelayAction;
+import com.badlogic.gdx.scenes.scene2d.actions.DelegateAction;
+import com.badlogic.gdx.scenes.scene2d.actions.MoveByAction;
+import com.badlogic.gdx.scenes.scene2d.actions.MoveToAction;
+import com.badlogic.gdx.scenes.scene2d.actions.ParallelAction;
+import com.badlogic.gdx.scenes.scene2d.actions.RepeatAction;
+import com.badlogic.gdx.scenes.scene2d.actions.RotateByAction;
+import com.badlogic.gdx.scenes.scene2d.actions.RotateToAction;
+import com.badlogic.gdx.scenes.scene2d.actions.ScaleToAction;
+import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Array;
+import com.kw.gdx.inspector.protocol.Snapshot;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 
-/** Formats values on the render thread. Never pass actors, pooled actions or listeners to Swing. */
+/**
+ * Formats values on the render thread. Never pass actors, pooled actions or listeners to Swing.
+ */
 final class ActorInfo {
     private final DecimalFormat number = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.ROOT));
 
@@ -26,6 +43,11 @@ final class ActorInfo {
     static String name(Actor actor) {
         String name = actor.getName();
         return name == null || name.isEmpty() ? type(actor) : name;
+    }
+
+    private static void clickState(StringBuilder out, int button, int taps, boolean pressed) {
+        out.append("点击 · 按键 ").append(button).append(" · 连击 ").append(taps)
+                .append(pressed ? " · 按下" : " · 松开").append('\n');
     }
 
     String pair(float x, float y) {
@@ -53,7 +75,7 @@ final class ActorInfo {
         if (actor.hasParent()) {
             actor.getStage().getViewport().project(point);
             t.pivotOffscreen = point.x < 0 || point.y < 0
-                || point.x > Gdx.graphics.getWidth() || point.y > Gdx.graphics.getHeight();
+                    || point.x > Gdx.graphics.getWidth() || point.y > Gdx.graphics.getHeight();
         }
         boolean hidden = false, blocked = false;
         for (Group p = actor.getParent(); p != null; p = p.getParent()) {
@@ -141,10 +163,5 @@ final class ActorInfo {
             if (!source.isEmpty()) out.append("注册  ").append(source).append('\n');
             out.append('\n');
         }
-    }
-
-    private static void clickState(StringBuilder out, int button, int taps, boolean pressed) {
-        out.append("点击 · 按键 ").append(button).append(" · 连击 ").append(taps)
-            .append(pressed ? " · 按下" : " · 松开").append('\n');
     }
 }

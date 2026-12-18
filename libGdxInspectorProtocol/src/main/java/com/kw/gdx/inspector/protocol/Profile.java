@@ -1,52 +1,25 @@
 package com.kw.gdx.inspector.protocol;
 
-import java.io.*;
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One diagnostic sample, entirely detached from the game's objects. */
+/**
+ * One diagnostic sample, entirely detached from the game's objects.
+ */
 public final class Profile {
     public static final int OPEN = -30, CLOSE = -31, GC = -32, CLEAR = -33, UNLOAD = -34, WATCH = -35;
     public static final int MAX_ASSETS = 5000, MAX_WATCHES = 256;
-    public long time, heap, committed, maximum, nonHeap, direct, gcCount, gcMillis, textureBytes;
-    public int threads, managers, loaded, queued, textures, disposed, lost, frames, slow, actions, listeners;
-    public double interval, p95, worst, render;
-    public String message = "", screen = "";
     // token, owner, name, type, reference count, dimensions, KiB, dependencies
     public final List<String[]> assets = new ArrayList<>();
     // status, kind, object, last scene, seconds away, GC cycles
     public final List<String[]> watches = new ArrayList<>();
-
-    public void write(DataOutput out) throws IOException {
-        out.writeLong(time);
-        out.writeLong(heap);
-        out.writeLong(committed);
-        out.writeLong(maximum);
-        out.writeLong(nonHeap);
-        out.writeLong(direct);
-        out.writeLong(gcCount);
-        out.writeLong(gcMillis);
-        out.writeLong(textureBytes);
-        out.writeInt(threads);
-        out.writeInt(managers);
-        out.writeInt(loaded);
-        out.writeInt(queued);
-        out.writeInt(textures);
-        out.writeInt(disposed);
-        out.writeInt(lost);
-        out.writeInt(frames);
-        out.writeInt(slow);
-        out.writeInt(actions);
-        out.writeInt(listeners);
-        out.writeDouble(interval);
-        out.writeDouble(p95);
-        out.writeDouble(worst);
-        out.writeDouble(render);
-        text(out, message);
-        text(out, screen);
-        rows(out, assets, 8, MAX_ASSETS);
-        rows(out, watches, 6, MAX_WATCHES);
-    }
+    public long time, heap, committed, maximum, nonHeap, direct, gcCount, gcMillis, textureBytes;
+    public int threads, managers, loaded, queued, textures, disposed, lost, frames, slow, actions, listeners;
+    public double interval, p95, worst, render;
+    public String message = "", screen = "";
 
     public static Profile read(DataInput in) throws IOException {
         Profile p = new Profile();
@@ -100,5 +73,36 @@ public final class Profile {
             for (int j = 0; j < width; j++) row[j] = in.readUTF();
             rows.add(row);
         }
+    }
+
+    public void write(DataOutput out) throws IOException {
+        out.writeLong(time);
+        out.writeLong(heap);
+        out.writeLong(committed);
+        out.writeLong(maximum);
+        out.writeLong(nonHeap);
+        out.writeLong(direct);
+        out.writeLong(gcCount);
+        out.writeLong(gcMillis);
+        out.writeLong(textureBytes);
+        out.writeInt(threads);
+        out.writeInt(managers);
+        out.writeInt(loaded);
+        out.writeInt(queued);
+        out.writeInt(textures);
+        out.writeInt(disposed);
+        out.writeInt(lost);
+        out.writeInt(frames);
+        out.writeInt(slow);
+        out.writeInt(actions);
+        out.writeInt(listeners);
+        out.writeDouble(interval);
+        out.writeDouble(p95);
+        out.writeDouble(worst);
+        out.writeDouble(render);
+        text(out, message);
+        text(out, screen);
+        rows(out, assets, 8, MAX_ASSETS);
+        rows(out, watches, 6, MAX_WATCHES);
     }
 }

@@ -3,13 +3,20 @@ package com.kw.gdx.inspector;
 import com.kw.gdx.inspector.protocol.Profile;
 import com.kw.gdx.inspector.protocol.Snapshot;
 
-import javax.swing.SwingUtilities;
-import java.io.*;
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Separate UI process. The classpath needs neither the game nor a LibGDX backend. */
+import javax.swing.SwingUtilities;
+
+/**
+ * Separate UI process. The classpath needs neither the game nor a LibGDX backend.
+ */
 public final class InspectorMain {
     private static InspectorWindow window;
 
