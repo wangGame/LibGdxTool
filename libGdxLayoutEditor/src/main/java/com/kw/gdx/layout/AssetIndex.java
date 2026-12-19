@@ -27,6 +27,7 @@ final class AssetIndex {
     final Map<Path, String> invalidFonts = new HashMap<>();
     //布局
     final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
+    private List<Art> textures;
     LayoutAudit.Sources sources;
 
     AssetIndex(Path directory) throws IOException {
@@ -80,6 +81,79 @@ final class AssetIndex {
         }
         Collections.sort(result);
         return result;
+    }
+
+    /**
+     * 项目内全部可替换纹理：单图文件（png / jpg）与合图子图（atlas / plist 区域）。
+     * 合图解析失败（例如非合图的 plist）时跳过该项，不影响其他资源。
+     */
+    List<Art> textures() {
+        if (textures != null) return textures;
+        List<Art> result = new ArrayList<>();
+        for (Path rel : files) {
+            String lower = rel.toString().toLowerCase(Locale.ROOT);
+            Path abs = root.resolve(rel);
+            if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+                result.add(new Art(abs, abs, null, 0, 0, 0, 0, false));
+            } else if (lower.endsWith(".atlas") || lower.endsWith(".plist")) {
+                try {
+                    for (Art art : regions(abs))
+                        if (art.region != null && art.page != null) result.add(art);
+                } catch (RuntimeException ignored) { /* 非合图 plist 或无法解析的合图跳过 */ }
+            }
+        }
+        textures = Collections.unmodifiableList(result);
+        return textures;
+    }
+
+    /** 资源相对 base 的路径（'/' 分隔）；不在 base 下时自然得到 ../ 或回退为绝对路径。 */
+    static String relative(Path base, Path file) {
+        if (file == null) return "";
+        Path abs = file.toAbsolutePath().normalize();
+        if (base == null) return abs.toString().replace('\\', '/');
+        try {
+            return base.toAbsolutePath().normalize().relativize(abs).toString().replace('\\', '/');
+        } catch (IllegalArgumentException ex) {
+            return abs.toString().replace('\\', '/');
+        }
+    }
+
+    /** 把文档里的相对路径规范成 '/' 分隔并去掉前导 ./ 。 */
+    static String normalizePath(String raw) {
+        if (raw == null) return "";
+        String path = raw.trim().replace('\\', '/');
+        while (path.startsWith("./")) path = path.substring(2);
+        return path;
+    }
+
+    /**
+     * 判断资源是否与图片节点的 FileData 当前纹理一致。
+     * 单图比对 Path；合图子图比对 Plist 与去掉 .png 的 Path（与加载器取区域名的规则一致）。
+     */
+    static boolean matchesTexture(Art art, String path, String plist, Path base) {
+        if (art == null) return false;
+        String currentPath = normalizePath(path);
+        String currentPlist = normalizePath(plist);
+        if (art.region == null) {
+            return currentPlist.isEmpty() && currentPath.equals(relative(base, art.file));
+        }
+        return relative(base, art.file).equals(currentPlist)
+                && currentPath.replaceFirst("(?i)\\.png$", "").equals(art.region);
+    }
+
+    /** 下拉列表中的简短显示名，例如 bg.png 或 btn_ok · ui.atlas。 */
+    static String textureName(Art art, Path base) {
+        if (art == null) return "";
+        String rel = relative(base, art.file);
+        String name = rel.substring(Math.max(rel.lastIndexOf('/'), rel.lastIndexOf('\\')) + 1);
+        return art.region == null ? name : art.region + "  ·  " + name;
+    }
+
+    /** 悬停提示：完整相对路径或 合图 / 子图。 */
+    static String textureTooltip(Art art, Path base) {
+        if (art == null) return "";
+        String rel = relative(base, art.file);
+        return art.region == null ? rel : rel + "  /  " + art.region;
     }
 
     static List<Art> regions(Path file) {
@@ -142,6 +216,14 @@ final class AssetIndex {
 
         boolean font() {
             return file.toString().toLowerCase(Locale.ROOT).endsWith(".fnt");
+        }
+
+        /** 可替换纹理：合图子图，或独立的 png / jpg 图片。 */
+        boolean texture() {
+            if (font()) return false;
+            if (region != null) return true;
+            String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+            return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg");
         }
 
         String title() {

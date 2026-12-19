@@ -4,6 +4,7 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
@@ -20,6 +21,7 @@ import java.awt.Canvas;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -63,6 +65,7 @@ final class Board extends ApplicationAdapter {
     private final List<Runnable> viewListeners = new ArrayList<>();
     private boolean guidesVisible = true;
     private int dragGuideAxis = -1, dragGuideIndex = -1; // 0=v, 1=h
+    private List<Float> dragGuideTargets = Collections.emptyList(); // 拖动参考线时的吸附候选
     private int mouseX = -1, mouseY = -1; // GL 像素坐标，供标尺指针标记使用
 
     private final InputAdapter input = new InputAdapter() {
@@ -84,6 +87,7 @@ final class Board extends ApplicationAdapter {
                     if (hit != null) {
                         dragGuideAxis = hit[0];
                         dragGuideIndex = hit[1];
+                        dragGuideTargets = guideCandidates(dragGuideAxis);
                         return true;
                     }
                 }
@@ -110,6 +114,7 @@ final class Board extends ApplicationAdapter {
                     removeGuide(dragGuideAxis, dragGuideIndex);
                 }
                 dragGuideAxis = dragGuideIndex = -1;
+                dragGuideTargets = Collections.emptyList();
                 fireView();
                 return true;
             }
@@ -126,7 +131,10 @@ final class Board extends ApplicationAdapter {
             mouseY = y;
             if (dragGuideAxis >= 0) {
                 Vector2 p = world(x, y);
-                setGuide(dragGuideAxis, dragGuideIndex, dragGuideAxis == 0 ? p.x : p.y);
+                float value = dragGuideAxis == 0 ? p.x : p.y;
+                if (snapping && !ctrl())
+                    value = Arrange.Snap.snapValue(value, dragGuideTargets, 7f / scale);
+                setGuide(dragGuideAxis, dragGuideIndex, value);
                 fireView();
                 return true;
             }
@@ -216,7 +224,8 @@ final class Board extends ApplicationAdapter {
     }
 
     private boolean ctrl() {
-        return Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
+        return Gdx.input != null && (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) ||
+                Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
     }
 
     private void begin(Vector2 point) {
@@ -266,7 +275,9 @@ final class Board extends ApplicationAdapter {
         snap.clear();
         if (snapping && companions.isEmpty() && gesture.handle == Gesture.MOVE && !ctrl() &&
                 (preview.x != gesture.start.x || preview.y != gesture.start.y))
-            snap.move(scene, gesture.node, preview, 7 / scale);
+            snap.move(scene, gesture.node, preview, 7 / scale,
+                    guidesVisible ? vGuides : Collections.<Float>emptyList(),
+                    guidesVisible ? hGuides : Collections.<Float>emptyList());
         preview.apply(gesture.node, gesture.actor);
         companions.forEach((n, p) -> scene.actors.get(n).setPosition(p.x + (preview.x - gesture.start.x), p.y + (preview.y - gesture.start.y)));
         live.run();
@@ -346,12 +357,45 @@ final class Board extends ApplicationAdapter {
         vGuides.clear();
         hGuides.clear();
         dragGuideAxis = dragGuideIndex = -1;
+        dragGuideTargets = Collections.emptyList();
         fireView();
     }
 
     void setGuideForRuler(int axis, int index, float value) {
+        if (snapping && !ctrl() && scene != null)
+            value = Arrange.Snap.snapValue(value, guideCandidates(axis), 7f / scale);
         setGuide(axis, index, value);
         fireView();
+    }
+
+    /**
+     * 拖动参考线时的吸附候选值：画布左/中/右（或下/中/上）以及所有可见节点的舞台包围盒
+     * 左/中/右（或下/中/上）。参考线本身始终是世界/舞台坐标，不依赖父容器旋转。
+     */
+    private List<Float> guideCandidates(int axis) {
+        List<Float> values = new ArrayList<>();
+        if (scene == null) return values;
+        float w = scene.doc.width, h = scene.doc.height;
+        values.add(0f);
+        values.add(axis == 0 ? w / 2f : h / 2f);
+        values.add(axis == 0 ? w : h);
+        for (Actor a : scene.actors.values()) {
+            if (a == scene.root || !a.isVisible() || a.getParent() == null) continue;
+            float min = Float.POSITIVE_INFINITY, max = Float.NEGATIVE_INFINITY;
+            for (int i = 0; i < 4; i++) {
+                Vector2 p = a.localToStageCoordinates(new Vector2((i & 1) == 0 ? 0 : a.getWidth(),
+                        i < 2 ? 0 : a.getHeight()));
+                float v = axis == 0 ? p.x : p.y;
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+            if (min <= max) {
+                values.add(min);
+                values.add((min + max) / 2f);
+                values.add(max);
+            }
+        }
+        return values;
     }
 
     void removeGuideForRuler(int axis, int index) {
@@ -464,6 +508,26 @@ final class Board extends ApplicationAdapter {
         });
     }
 
+    /** 把 Swing 画布落点换算成 GL 世界坐标并命中场景节点。 */
+    private Node pickAt(java.awt.Point drop) {
+        if (scene == null || drop == null || canvas == null || canvas.getParent() == null) return null;
+        Vector2 point = world(drop.x * Gdx.graphics.getWidth() / Math.max(1, canvas.getParent().getWidth()),
+                drop.y * Gdx.graphics.getHeight() / Math.max(1, canvas.getParent().getHeight()));
+        return pick(scene.root, point);
+    }
+
+    /** 屏幕落点下的文字节点；供资源库把 .fnt 拖到已有 Label 上换字体。 */
+    Node labelAt(java.awt.Point drop) {
+        Node hit = pickAt(drop);
+        return hit != null && scene.actors.get(hit) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label ? hit : null;
+    }
+
+    /** 屏幕落点下的图片节点；供资源库把纹理拖到已有图片上换纹理。 */
+    Node imageAt(java.awt.Point drop) {
+        Node hit = pickAt(drop);
+        return hit != null && Artwork.replaceable(scene, hit) ? hit : null;
+    }
+
     void insert(AssetIndex.Art art, java.awt.Point drop, Consumer<Node> ready) {
         if (scene == null || device != null) return;
         PreviewScene current = scene;
@@ -494,6 +558,12 @@ final class Board extends ApplicationAdapter {
         fireView();
     }
 
+    // ---- 画布背景配色（深色编辑器主题：工作区冷调渐变 + 立体画板 + 自适应网格） ----
+    private static final float[] BACKDROP_TOP = {.090f, .112f, .154f};
+    private static final float[] BACKDROP_BOTTOM = {.038f, .047f, .067f};
+    private static final float[] PAGE_TOP = {.156f, .199f, .278f};
+    private static final float[] PAGE_BOTTOM = {.101f, .128f, .180f};
+
     @Override
     public void render() {
         while (!jobs.isEmpty()) {
@@ -504,70 +574,169 @@ final class Board extends ApplicationAdapter {
                 failure.accept(e.getMessage() == null ? e.toString() : e.getMessage());
             }
         }
-        ScreenUtils.clear(0f, 0f, 0f, 1);
+        ScreenUtils.clear(0.031f, 0.039f, 0.055f, 1);
         if (scene == null || Gdx.graphics.getWidth() <= 0 || Gdx.graphics.getHeight() <= 0) return;
         OrthographicCamera camera = (OrthographicCamera) stage.getCamera();
         camera.zoom = 1 / scale;
         camera.position.set(cx, cy, 0);
         camera.update();
         float w = scene.doc.width, h = scene.doc.height, px = 1 / scale;
-        shapes.setProjectionMatrix(camera.combined);
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(.142f, .165f, .205f, 1);
-        Rectangle frame = device == null ? null : device.bounds(w, h);
-        if (frame == null) {
-            shapes.rect(0, 0, w, h);
-        } else if (device.mode == DeviceFrame.Mode.Fit) {
-            shapes.setColor(0, 0, 0, 1);
-            shapes.rect(frame.x, frame.y, frame.width, frame.height);
-            shapes.setColor(.142f, .165f, .205f, 1);
-            shapes.rect(0, 0, w, h);
-        } else {
-            shapes.rect(frame.x, frame.y, frame.width, frame.height);
-        }
-        shapes.setColor(.21f, .243f, .295f, 1);
         float dx = Gdx.graphics.getWidth() * px / 2, dy = Gdx.graphics.getHeight() * px / 2;
-        float step = 24 * px;
-        int firstX = Math.max(0, (int) ((cx - dx) / step)), firstY = Math.max(0, (int) ((cy - dy) / step));
-        int lastX = (int) (Math.min(w, cx + dx) / step), lastY = (int) (Math.min(h, cy + dy) / step);
-        if (device == null) {
-            for (int x = firstX; x <= lastX; x++) {
-                for (int y = firstY; y <= lastY; y++) {
-                    shapes.rect(x * step, y * step, px, px);
-                }
-            }
-        }
-        shapes.end();
-        // Do not advance actions. The editor shows the design state, before game logic.
-        if (frame != null) {
-            Rectangle clip = device.mode == DeviceFrame.Mode.Fit ?
-                    new Rectangle(0, 0, w, h) : frame;
-            Rectangle screen = new Rectangle(
-                    (clip.x - cx) * scale + Gdx.graphics.getWidth() / 2f, (clip.y - cy) * scale + Gdx.graphics.getHeight() / 2f,
-                    clip.width * scale, clip.height * scale);
-            if (ScissorStack.pushScissors(screen)) {
-                try {
-                    stage.draw();
-                } finally {
-                    ScissorStack.popScissors();
-                }
-            }
-            shapes.begin(ShapeRenderer.ShapeType.Line);
-            shapes.setColor(.28f, .94f, .79f, 1);
-            shapes.rect(frame.x, frame.y, frame.width, frame.height);
+        shapes.setProjectionMatrix(camera.combined);
+        Rectangle frame = device == null ? null : device.bounds(w, h);
+        // 画板区域：编辑模式与 Fit 预览是整张文档；其余预览只显示设备框内的区域
+        Rectangle page = frame == null || device.mode == DeviceFrame.Mode.Fit
+                ? new Rectangle(0, 0, w, h) : frame;
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        try {
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawBackdrop(cx - dx, cy - dy, dx * 2, dy * 2);
+            drawPageBackground(page, px, frame == null);
             shapes.end();
-            // 预览模式同样绘制选中框，让点选节点有可见反馈（不绘制拖动/旋转手柄）
-            drawSelection(px, false);
+            if (frame == null) drawPageOutline(page, px);
+            // Do not advance actions. The editor shows the design state, before game logic.
+            if (frame != null) {
+                Rectangle screen = new Rectangle(
+                        (page.x - cx) * scale + Gdx.graphics.getWidth() / 2f, (page.y - cy) * scale + Gdx.graphics.getHeight() / 2f,
+                        page.width * scale, page.height * scale);
+                if (ScissorStack.pushScissors(screen)) {
+                    try {
+                        stage.draw();
+                    } finally {
+                        ScissorStack.popScissors();
+                    }
+                }
+                shapes.begin(ShapeRenderer.ShapeType.Line);
+                shapes.setColor(.28f, .94f, .79f, 1);
+                shapes.rect(frame.x, frame.y, frame.width, frame.height);
+                shapes.end();
+                // 预览模式同样绘制选中框，让点选节点有可见反馈（不绘制拖动/旋转手柄）
+                drawSelection(px, false);
+                drawGuides(px, dx, dy);
+                return;
+            }
+            stage.draw();
+            drawSelection(px, true);
             drawGuides(px, dx, dy);
-            return;
+        } finally {
+            Gdx.gl.glDisable(GL20.GL_BLEND);
         }
-        stage.draw();
+    }
+
+    private static float lerp(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
+
+    /** 自下而上（bottom → top）的线性渐变：用若干色带近似，避免额外 shader。 */
+    private void drawGradient(float x, float y, float width, float height, float[] bottom, float[] top, int bands) {
+        float bh = height / bands;
+        for (int i = 0; i < bands; i++) {
+            float t = (i + .5f) / bands;
+            float y0 = y + i * bh, y1 = i == bands - 1 ? y + height : y0 + bh;
+            shapes.setColor(lerp(bottom[0], top[0], t), lerp(bottom[1], top[1], t), lerp(bottom[2], top[2], t), 1f);
+            shapes.rect(x, y0, width, y1 - y0);
+        }
+    }
+
+    /** 顶部柔光：底部透明、顶部 alpha，二次衰减，叠加在渐变上更有空气感。 */
+    private void drawTopLight(float x, float y, float width, float height, float r, float g, float b, float alpha, int bands) {
+        float bh = height / bands;
+        for (int i = 0; i < bands; i++) {
+            float t = (i + .5f) / bands; // i 从下往上递增：底部 alpha≈0，顶部最强
+            float y0 = y + i * bh, y1 = i == bands - 1 ? y + height : y0 + bh;
+            shapes.setColor(r, g, b, alpha * t * t);
+            // 半透明色带不能互相重叠，否则重叠处 alpha 叠加会出现一条条亮线
+            shapes.rect(x, y0, width, y1 - y0);
+        }
+    }
+
+    /** 工作区背景：深色纵向渐变 + 顶部偏冷的柔光。 */
+    private void drawBackdrop(float x, float y, float width, float height) {
+        drawGradient(x, y, width, height, BACKDROP_BOTTOM, BACKDROP_TOP, 48);
+        drawTopLight(x, y + height * .35f, width, height * .65f, .42f, .66f, .96f, .05f, 24);
+    }
+
+    /** 画板：外发光与投影 → 渐变底色与顶部柔光 →（编辑模式）自适应网格。 */
+    private void drawPageBackground(Rectangle page, float px, boolean decorate) {
+        // 冷色外发光：越靠近画板越亮，分层叠加形成柔和光晕
+        shapes.setColor(.36f, .62f, .92f, .018f);
+        for (int i = 7; i >= 1; i--) {
+            float grow = i * 4.5f * px;
+            shapes.rect(page.x - grow, page.y - grow, page.width + grow * 2, page.height + grow * 2);
+        }
+        // 底部投影：略向下偏移、逐层收窄，让画板浮起来
+        shapes.setColor(.018f, .026f, .046f, .07f);
+        for (int i = 8; i >= 1; i--) {
+            float grow = i * 3.2f * px;
+            shapes.rect(page.x - grow, page.y - grow - i * 1.4f * px, page.width + grow * 2, page.height + grow * 2);
+        }
+        drawGradient(page.x, page.y, page.width, page.height, PAGE_BOTTOM, PAGE_TOP, 42);
+        drawTopLight(page.x, page.y + page.height * .52f, page.width, page.height * .48f, .56f, .76f, 1f, .045f, 20);
+        if (decorate) drawGrid(page, px);
+    }
+
+    /**
+     * 自适应网格：间距随缩放调整，保证屏幕上始终约 20px 起步；
+     * 细线、每 4 格的粗线与粗线交点的小亮点分三层绘制，保持克制不抢内容。
+     */
+    private void drawGrid(Rectangle page, float px) {
+        float step = 8f;
+        while (step * scale < 26f) step *= 2f;
+        float x0 = page.x, x1 = page.x + page.width, y0 = page.y, y1 = page.y + page.height;
+        int ix0 = (int) Math.ceil(x0 / step - 1e-3f), ix1 = (int) Math.floor(x1 / step + 1e-3f);
+        int iy0 = (int) Math.ceil(y0 / step - 1e-3f), iy1 = (int) Math.floor(y1 / step + 1e-3f);
+        float lw = px; // 1 个物理像素
+        for (int pass = 0; pass < 2; pass++) {
+            boolean major = pass == 1;
+            shapes.setColor(.62f, .74f, .92f, major ? .065f : .028f);
+            for (int i = ix0; i <= ix1; i++) {
+                if ((Math.floorMod(i, 4) == 0) != major) continue;
+                float x = i * step;
+                shapes.rect(x - lw * .5f, y0, lw, y1 - y0);
+            }
+            for (int j = iy0; j <= iy1; j++) {
+                if ((Math.floorMod(j, 4) == 0) != major) continue;
+                float y = j * step;
+                shapes.rect(x0, y - lw * .5f, x1 - x0, lw);
+            }
+        }
+        float dot = px * 1.8f;
+        shapes.setColor(.58f, .80f, 1f, .24f);
+        for (int i = ix0; i <= ix1; i++) {
+            if (Math.floorMod(i, 4) != 0) continue;
+            float x = i * step;
+            if (x <= x0 || x >= x1) continue;
+            for (int j = iy0; j <= iy1; j++) {
+                if (Math.floorMod(j, 4) != 0) continue;
+                float y = j * step;
+                if (y <= y0 || y >= y1) continue;
+                shapes.rect(x - dot * .5f, y - dot * .5f, dot, dot);
+            }
+        }
+    }
+
+    /** 画板描边与四角取景标注。 */
+    private void drawPageOutline(Rectangle page, float px) {
         shapes.begin(ShapeRenderer.ShapeType.Line);
-        shapes.setColor(.36f, .42f, .51f, 1);
-        shapes.rect(0, 0, w, h);
+        shapes.setColor(.40f, .52f, .68f, .9f);
+        shapes.rect(page.x, page.y, page.width, page.height);
+        float inset = px * 2f;
+        float len = Math.min(20f * px, Math.min(page.width, page.height) * .2f);
+        if (len > px) {
+            shapes.setColor(.45f, .72f, 1f, .6f);
+            float l = page.x + inset, r = page.x + page.width - inset;
+            float b = page.y + inset, t = page.y + page.height - inset;
+            shapes.line(l, b + len, l, b);
+            shapes.line(l, b, l + len, b);
+            shapes.line(r - len, b, r, b);
+            shapes.line(r, b, r, b + len);
+            shapes.line(l, t - len, l, t);
+            shapes.line(l, t, l + len, t);
+            shapes.line(r - len, t, r, t);
+            shapes.line(r, t, r, t - len);
+        }
         shapes.end();
-        drawSelection(px, true);
-        drawGuides(px, dx, dy);
     }
 
     /** 绘制选中节点（及多选）的边框；handles=true 时附带拖动/旋转手柄。 */
@@ -584,10 +753,11 @@ final class Board extends ApplicationAdapter {
         if (handles && gesture != null && a != null && a.hasParent()) {
             Group parent = a.getParent();
             shapes.setColor(1, .49f, .74f, 1);
-            if (!Float.isNaN(snap.x))
+            // 吸附到参考线时不画品红辅助线，直接由该参考线变为金色高亮表示命中
+            if (!Float.isNaN(snap.x) && snap.xGuide < 0)
                 shapes.line(parent.localToStageCoordinates(new Vector2(snap.x, -1000)),
                         parent.localToStageCoordinates(new Vector2(snap.x, parent.getHeight() + 1000)));
-            if (!Float.isNaN(snap.y))
+            if (!Float.isNaN(snap.y) && snap.yGuide < 0)
                 shapes.line(parent.localToStageCoordinates(new Vector2(-1000, snap.y)),
                         parent.localToStageCoordinates(new Vector2(parent.getWidth() + 1000, snap.y)));
         }
@@ -612,7 +782,7 @@ final class Board extends ApplicationAdapter {
         shapes.end();
     }
 
-    /** 在场景之上绘制参考线（青色虚线，拖动中的线用金色）。 */
+    /** 在场景之上绘制参考线（青色虚线，拖动中或节点吸附命中时用金色）。 */
     private void drawGuides(float px, float dx, float dy) {
         if (!guidesVisible || (vGuides.isEmpty() && hGuides.isEmpty())) return;
         shapes.begin(ShapeRenderer.ShapeType.Line);
@@ -620,10 +790,11 @@ final class Board extends ApplicationAdapter {
         float x0 = cx - dx, x1 = cx + dx, y0 = cy - dy, y1 = cy + dy;
         for (int pass = 0; pass < 2; pass++) {
             List<Float> values = pass == 0 ? vGuides : hGuides;
+            int snapped = pass == 0 ? snap.xGuide : snap.yGuide;
             for (int i = 0; i < values.size(); i++) {
                 float v = values.get(i);
-                boolean active = dragGuideAxis == pass && dragGuideIndex == i;
-                // 金色（拖动中）或青色（常态）
+                boolean active = (dragGuideAxis == pass && dragGuideIndex == i) || (gesture != null && snapped == i);
+                // 金色（拖动中 / 被吸附命中）或青色（常态）
                 shapes.setColor(active ? 1f : .28f, active ? .73f : .94f, active ? .27f : .79f, 1f);
                 if (pass == 0) {
                     for (float y = y0; y < y1; y += period)

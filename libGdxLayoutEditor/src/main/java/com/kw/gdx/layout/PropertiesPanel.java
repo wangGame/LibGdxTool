@@ -16,14 +16,22 @@ import static com.kw.gdx.layout.Style.panel;
 import static com.kw.gdx.layout.Style.row;
 
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.utils.JsonValue;
 import com.kw.gdx.layout.LayoutDocument.Node;
 
 import java.awt.BorderLayout;
+import java.awt.Dialog;
 import java.awt.Dimension;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.event.MouseWheelEvent;
 import java.math.BigDecimal;
-import java.util.Locale;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
@@ -31,11 +39,14 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import javax.swing.TransferHandler;
 import javax.swing.border.EmptyBorder;
 
 final class PropertiesPanel extends JPanel {
@@ -64,6 +75,18 @@ final class PropertiesPanel extends JPanel {
     private final JPanel words = line("文字", text);
     private final JComboBox<String> font = combo();
     private final JPanel fontLine = line("字体", font);
+    private final JComboBox<String> texture = combo();
+    private final JPanel textureLine = line("纹理", texture);
+    private final List<AssetIndex.Art> textureItems = new ArrayList<>();
+    private List<AssetIndex.Art> textureCacheSource;
+    private Path textureCacheBase;
+    private List<String> textureCacheLabels;
+    private int textureCacheVersion;
+    private String textureSignature;
+    private final ColorSwatch swatch = new ColorSwatch(28, 22, this::openColorPicker);
+    private ColorPicker colorPicker;
+    private JDialog colorDialog;
+    private Node colorNode;
     private final JPanel lines = new JPanel(new GridLayout(0, 1, 0, 5));
     private final JTextField[] numeric = {x, y, w, h, sx, sy, angle, ax, ay};
     private final JButton[] steps = new JButton[3];
@@ -72,12 +95,22 @@ final class PropertiesPanel extends JPanel {
     java.util.function.Supplier<java.util.List<String>> fontSources = java.util.Collections::emptyList;
     /** 选中字体后的回调，参数为该字体相对 base 的路径；由外部注入以走撤销/GL 线程。 */
     java.util.function.Consumer<String> fontChange = path -> { };
+    /** 从资源库拖入 .fnt 到字体行的回调，参数为被拖资源；由外部注入以走撤销/GL 线程。 */
+    java.util.function.Consumer<AssetIndex.Art> fontDrop = art -> { };
+    /** 项目内可替换纹理列表；由外部注入（AssetIndex），避免面板依赖资源扫描。 */
+    java.util.function.Supplier<List<AssetIndex.Art>> textureSources = java.util.Collections::emptyList;
+    /** 纹理下拉选择后的回调，参数为被选资源；由外部注入以走撤销/GL 线程。 */
+    java.util.function.Consumer<AssetIndex.Art> textureChange = art -> { };
+    /** 从资源库拖入纹理到纹理行的回调。 */
+    java.util.function.Consumer<AssetIndex.Art> textureDrop = art -> { };
     private BigDecimal step;
     private JTextField wheelTarget;
     private double remainder;
     private Node node;
     private boolean updating, pending;
     private boolean driveY;
+    private boolean dropActive;
+    private boolean textureDropActive;
     private String fontSignature;
 
     PropertiesPanel(Board board, Consumer<String> warn) {
@@ -133,8 +166,17 @@ final class PropertiesPanel extends JPanel {
         }
         angle.setToolTipText("逆时针角度");
         lines.add(line("旋转 °", angle, presets));
-        tint.setToolTipText("RRGGBB 或 RRGGBBAA");
-        lines.add(line("颜色", tint));
+        tint.setToolTipText("rgba(r,g,b,a)、#RRGGBB、#RRGGBBAA，或点击左侧色块选择颜色");
+        JPanel colorRow = panel(PANEL, 7);
+        JLabel colorName = label("颜色", SMALL, DIM);
+        colorName.setPreferredSize(new Dimension(46, 22));
+        colorRow.add(colorName, BorderLayout.WEST);
+        JPanel colorFields = new JPanel(new BorderLayout(6, 0));
+        colorFields.setOpaque(false);
+        colorFields.add(swatch, BorderLayout.WEST);
+        colorFields.add(tint);
+        colorRow.add(colorFields);
+        lines.add(colorRow);
         JPanel actions = panel(PANEL, 2);
         actions.add(row(visible, touch));
         actions.add(commit, BorderLayout.EAST);
@@ -186,7 +228,161 @@ final class PropertiesPanel extends JPanel {
             String selected = (String) font.getSelectedItem();
             if (selected != null && !selected.isEmpty()) fontChange.accept(selected);
         });
+        installFontDrop();
+        // 纹理选择器：只显示简短名称，完整路径放在悬停提示；选中项通过并行列表映射回资源对象
+        texture.setRenderer((JList<? extends String> list, String value, int index, boolean selected, boolean focus) -> {
+            JLabel cell = Style.comboCell(value == null ? "" : value, SMALL, selected, texture.isEnabled());
+            if (index >= 0 && index < textureItems.size()) {
+                AssetIndex.Art art = textureItems.get(index);
+                if (art != null)
+                    cell.setToolTipText(AssetIndex.textureTooltip(art, board.scene == null ? null : board.scene.base));
+            }
+            return cell;
+        });
+        texture.addActionListener(e -> {
+            if (updating || node == null || board.blocked) return;
+            int index = texture.getSelectedIndex();
+            if (index < 0 || index >= textureItems.size()) return;
+            AssetIndex.Art art = textureItems.get(index);
+            if (art != null) textureChange.accept(art);
+        });
+        installTextureDrop();
         setVisible(false);
+    }
+
+    /** 字体行接受从资源库拖上来的 .fnt：悬停高亮，松手交给外部切换。 */
+    private void installFontDrop() {
+        // 固定占位边框，高亮时只换颜色，避免拖入瞬间行高跳动
+        highlight(false, true);
+        fontLine.setTransferHandler(fontDropHandler());
+        font.setTransferHandler(fontDropHandler());
+        attachExit(fontLine, () -> highlight(false, false));
+        attachExit(font, () -> highlight(false, false));
+    }
+
+    /** 纹理行接受从资源库拖上来的图片 / 合图子图：悬停高亮，松手交给外部切换。 */
+    private void installTextureDrop() {
+        highlightTexture(false, true);
+        textureLine.setTransferHandler(textureDropHandler());
+        texture.setTransferHandler(textureDropHandler());
+        attachExit(textureLine, () -> highlightTexture(false, false));
+        attachExit(texture, () -> highlightTexture(false, false));
+    }
+
+    private TransferHandler textureDropHandler() {
+        return new TransferHandler() {
+            @Override
+            public boolean canImport(TransferSupport support) {
+                boolean ok = support.isDrop() && textureLine.getParent() != null
+                        && texture.isEnabled() && textureAsset(support) != null;
+                highlightTexture(ok, false);
+                return ok;
+            }
+
+            @Override
+            public boolean importData(TransferSupport support) {
+                highlightTexture(false, false);
+                AssetIndex.Art art = textureAsset(support);
+                if (art == null || textureLine.getParent() == null || !texture.isEnabled()) return false;
+                textureDrop.accept(art);
+                return true;
+            }
+        };
+    }
+
+    /** 只接受资源库内部传递的纹理对象（单图或合图子图）。 */
+    static AssetIndex.Art textureFrom(java.awt.datatransfer.Transferable transferable) {
+        if (transferable == null || !transferable.isDataFlavorSupported(Library.ART_FLAVOR)) return null;
+        try {
+            Object value = transferable.getTransferData(Library.ART_FLAVOR);
+            return value instanceof AssetIndex.Art && ((AssetIndex.Art) value).texture()
+                    ? (AssetIndex.Art) value : null;
+        } catch (RuntimeException | java.awt.datatransfer.UnsupportedFlavorException
+                | java.io.IOException e) {
+            return null;
+        }
+    }
+
+    private AssetIndex.Art textureAsset(TransferHandler.TransferSupport support) {
+        return support == null ? null : textureFrom(support.getTransferable());
+    }
+
+    private void highlightTexture(boolean on, boolean force) {
+        if (!force && textureDropActive == on) return;
+        textureDropActive = on;
+        textureLine.setBackground(on ? Style.ACTIVE : PANEL);
+        textureLine.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(on ? MINT : PANEL, 1, true),
+                new EmptyBorder(1, 1, 1, 1)));
+        textureLine.repaint();
+    }
+
+    private TransferHandler fontDropHandler() {
+        return new TransferHandler() {
+            @Override
+            public boolean canImport(TransferSupport support) {
+                boolean ok = support.isDrop() && fontLine.getParent() != null
+                        && font.isEnabled() && fontAsset(support) != null;
+                highlight(ok, false);
+                return ok;
+            }
+
+            @Override
+            public boolean importData(TransferSupport support) {
+                highlight(false, false);
+                AssetIndex.Art art = fontAsset(support);
+                if (art == null || fontLine.getParent() == null || !font.isEnabled()) return false;
+                fontDrop.accept(art);
+                return true;
+            }
+        };
+    }
+
+    /** 只接受资源库内部传递的字体对象，忽略外部文本/文件拖放。 */
+    static AssetIndex.Art fontFrom(java.awt.datatransfer.Transferable transferable) {
+        if (transferable == null || !transferable.isDataFlavorSupported(Library.ART_FLAVOR)) return null;
+        try {
+            Object value = transferable.getTransferData(Library.ART_FLAVOR);
+            return value instanceof AssetIndex.Art && ((AssetIndex.Art) value).font()
+                    ? (AssetIndex.Art) value : null;
+        } catch (RuntimeException | java.awt.datatransfer.UnsupportedFlavorException
+                | java.io.IOException e) {
+            return null;
+        }
+    }
+
+    private AssetIndex.Art fontAsset(TransferHandler.TransferSupport support) {
+        return support == null ? null : fontFrom(support.getTransferable());
+    }
+
+    private void highlight(boolean on, boolean force) {
+        if (!force && dropActive == on) return;
+        dropActive = on;
+        fontLine.setBackground(on ? Style.ACTIVE : PANEL);
+        fontLine.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(on ? MINT : PANEL, 1, true),
+                new EmptyBorder(1, 1, 1, 1)));
+        fontLine.repaint();
+    }
+
+    /** Swing 的 TransferHandler 没有 dragExit 钩子，补一个监听器清除高亮。 */
+    private void attachExit(JComponent target, Runnable clear) {
+        java.awt.dnd.DropTarget drop = target.getDropTarget();
+        if (drop == null) return;
+        try {
+            drop.addDropTargetListener(new java.awt.dnd.DropTargetAdapter() {
+                @Override
+                public void dragExit(java.awt.dnd.DropTargetEvent e) {
+                    clear.run();
+                }
+
+                // DropTargetAdapter 故意不实现 drop，交由 TransferHandler 处理
+                @Override
+                public void drop(java.awt.dnd.DropTargetDropEvent e) {
+                    clear.run();
+                }
+            });
+        } catch (java.util.TooManyListenersException ignored) { /* 已有监听器，无需重复清理 */ }
     }
 
     private static JCheckBox check(String text) {
@@ -292,7 +488,7 @@ final class PropertiesPanel extends JPanel {
             if (select != null && !select.equals(font.getSelectedItem())) font.setSelectedItem(select);
             font.setEnabled(editableFont(labelNode));
             font.setToolTipText(" " + (current == null || current.isEmpty() ? "位图字体 .fnt" : current)
-                    + "    ·    选择可即时切换");
+                    + "    ·    下拉选择，或把资源库的 .fnt 拖到这里即时切换");
         } finally {
             updating = wasUpdating;
         }
@@ -300,6 +496,142 @@ final class PropertiesPanel extends JPanel {
 
     private boolean editableFont(Node labelNode) {
         return labelNode.parent != null && !board.blocked;
+    }
+
+    /** 同步图片节点的纹理下拉框：列出项目纹理，当前纹理始终可见并选中。全程屏蔽事件避免误触发切换。 */
+    private void refreshTextures(Node imageNode) {
+        boolean wasUpdating = updating;
+        updating = true;
+        try {
+            JsonValue f = imageNode.data.get("FileData");
+            String currentPath = f == null ? "" : f.getString("Path", "");
+            String currentPlist = f == null ? "" : f.getString("Plist", "");
+            if (currentPath == null) currentPath = "";
+            if (currentPlist == null) currentPlist = "";
+            Path base = board.scene == null ? null : board.scene.base;
+            List<AssetIndex.Art> sources = textureSources.get();
+            if (sources == null) sources = java.util.Collections.emptyList();
+            prepareTextureCache(sources, base);
+            int match = -1;
+            for (int i = 0; i < sources.size(); i++)
+                if (AssetIndex.matchesTexture(sources.get(i), currentPath, currentPlist, base)) {
+                    match = i;
+                    break;
+                }
+            // 列表或当前纹理变化才重建，避免拖动时刷新打断下拉框
+            String signature = textureCacheVersion + "\u0000" + currentPath + "\u0000" + currentPlist + "\u0000" + match;
+            if (!signature.equals(textureSignature)) {
+                textureSignature = signature;
+                texture.removeAllItems();
+                textureItems.clear();
+                if (match < 0) {
+                    String placeholder = currentPath.isEmpty() ? "未设置"
+                            : AssetIndex.normalizePath(currentPlist).isEmpty()
+                            ? baseName(currentPath)
+                            : currentPath.replaceFirst("(?i)\\.png$", "") + "  ·  " + baseName(currentPlist);
+                    texture.addItem(placeholder);
+                    textureItems.add(null);
+                    for (int i = 0; i < sources.size(); i++) {
+                        texture.addItem(textureCacheLabels.get(i));
+                        textureItems.add(sources.get(i));
+                    }
+                } else {
+                    for (int i = 0; i < sources.size(); i++) {
+                        texture.addItem(textureCacheLabels.get(i));
+                        textureItems.add(sources.get(i));
+                    }
+                }
+            }
+            int selected = match < 0 ? 0 : match;
+            if (texture.getItemCount() > selected && texture.getSelectedIndex() != selected)
+                texture.setSelectedIndex(selected);
+            texture.setEnabled(editableTexture(imageNode));
+            String current = currentPath.isEmpty() ? "图片纹理"
+                    : AssetIndex.normalizePath(currentPlist).isEmpty() ? currentPath
+                    : AssetIndex.normalizePath(currentPlist) + "  /  " + currentPath;
+            texture.setToolTipText(" " + current + "    ·    下拉选择，或把资源库的图片 / 合图子图拖到这里即时切换");
+        } finally {
+            updating = wasUpdating;
+        }
+    }
+
+    /** 按资源列表与 base 缓存显示名；列表实例或 base 变化时才重新计算。 */
+    private void prepareTextureCache(List<AssetIndex.Art> sources, Path base) {
+        if (textureCacheLabels != null && sources == textureCacheSource
+                && java.util.Objects.equals(base, textureCacheBase)) return;
+        textureCacheSource = sources;
+        textureCacheBase = base;
+        textureCacheVersion++;
+        List<String> labels = new ArrayList<>(sources.size());
+        for (AssetIndex.Art art : sources) labels.add(AssetIndex.textureName(art, base));
+        textureCacheLabels = labels;
+    }
+
+    private static String baseName(String path) {
+        String p = AssetIndex.normalizePath(path);
+        return p.substring(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+    }
+
+    private boolean editableTexture(Node imageNode) {
+        return imageNode.parent != null && !board.blocked;
+    }
+
+    /** 打开/收起非模态调色器；颜色确定后写入 tint 并走 apply() 的 History 撤销链路。 */
+    private void openColorPicker() {
+        if (node == null || board.blocked || !tint.isEditable()) return;
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        if (owner == null) return;
+        if (colorDialog != null && colorDialog.isVisible()) {
+            hideColorPicker();
+            return;
+        }
+        String current = ColorPicker.parseRgba(tint.getText());
+        if (current == null) current = node == null || board.scene == null
+                ? "FFFFFFFF" : new Pose(node, board.scene.actors.get(node)).rgba;
+        if (colorDialog == null) {
+            colorDialog = new JDialog(owner, "颜色", Dialog.ModalityType.MODELESS);
+            colorDialog.setUndecorated(true);
+            colorDialog.setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
+            colorPicker = new ColorPicker(current, this::applyPickedColor);
+            colorPicker.setClose(this::hideColorPicker);
+            colorDialog.setContentPane(colorPicker);
+            colorDialog.pack();
+            colorDialog.getRootPane().registerKeyboardAction(e -> hideColorPicker(),
+                    KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        }
+        colorPicker.setColor(current);
+        positionColorDialog();
+        colorNode = node;
+        colorDialog.setVisible(true);
+        swatch.setActive(true);
+    }
+
+    private void hideColorPicker() {
+        if (colorDialog != null && colorDialog.isVisible()) colorDialog.setVisible(false);
+        colorNode = null;
+        swatch.setActive(false);
+    }
+
+    private void positionColorDialog() {
+        Dimension size = colorDialog.getSize();
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        try {
+            Point at = swatch.getLocationOnScreen();
+            int x = Math.max(screen.x, Math.min(at.x, screen.x + screen.width - size.width));
+            int y = at.y + swatch.getHeight() + 4;
+            if (y + size.height > screen.y + screen.height) y = Math.max(screen.y, at.y - size.height - 4);
+            colorDialog.setLocation(x, y);
+        } catch (java.awt.IllegalComponentStateException ex) {
+            colorDialog.setLocationRelativeTo(swatch);
+        }
+    }
+
+    /** 调色器确定颜色 → 写入 tint 输入框 → apply()（History 撤销 + GL 预览刷新）。 */
+    private void applyPickedColor(String rgba) {
+        if (node == null || board.blocked || !tint.isEditable() || rgba == null) return;
+        tint.setText("#" + rgba);
+        pending = true;
+        apply();
     }
 
     void refresh() {
@@ -319,6 +651,14 @@ final class PropertiesPanel extends JPanel {
             lines.revalidate();
         }
         if (p.font) refreshFonts(node);
+        // 仅图片节点显示纹理选择行，并同步当前纹理与项目内可用纹理列表
+        boolean textureNode = Artwork.replaceable(board.scene, node);
+        if (textureNode != (textureLine.getParent() != null)) {
+            if (textureNode) lines.add(textureLine, 1);
+            else lines.remove(textureLine);
+            lines.revalidate();
+        }
+        if (textureNode) refreshTextures(node);
         boolean editable = node.parent != null && !board.blocked;
         updating = true;
         setVisible(true);
@@ -346,6 +686,11 @@ final class PropertiesPanel extends JPanel {
         touch.setSelected(p.touch);
         visible.setEnabled(editable);
         touch.setEnabled(editable);
+        String packed = ColorPicker.parseRgba("#" + p.rgba);
+        swatch.setArgb(packed == null ? 0xFFFFFFFF : ColorPicker.argb(packed));
+        swatch.setEnabled(editable);
+        tint.setToolTipText("#" + p.rgba + (editable ? "    ·    可直接输入 rgba(r,g,b,a) / hex，或点击左侧色块选择" : ""));
+        if (!editable || node != colorNode) hideColorPicker();
         commit.setEnabled(editable);
         commit.setForeground(DIM);
         if ("PanelObjectData".equals(node.type) && node.children.isEmpty() && !node.data.getBoolean("ClipAble", false)
@@ -363,7 +708,7 @@ final class PropertiesPanel extends JPanel {
                 source.setText("缺字 " + missing);
                 source.setToolTipText("缺字 " + missing + "   " + node.resource());
             }
-            text.setToolTipText("在「字体」中选择位图字体，或从资源库拖入 .fnt 新建文字");
+            text.setToolTipText("在「字体」中选择，或把资源库 .fnt 拖到「字体」/ 画布上的文字即时更换；拖到空白处新建文字");
         }
         updating = false;
     }
@@ -405,10 +750,10 @@ final class PropertiesPanel extends JPanel {
             if (p.rotation != old.rotation) p.transform = true;
             float u = edited(ax, old.ax), v = edited(ay, old.ay);
             if (u != p.ax || v != p.ay) p.pivot(u, v);
-            p.rgba = tint.getText().trim().replaceFirst("^#", "").toUpperCase(Locale.ROOT);
-            if (p.rgba.length() == 6) p.rgba += "FF";
-            if (!p.rgba.matches("[0-9A-F]{8}"))
-                return invalid("请输入 RRGGBB 或 RRGGBBAA 十六进制颜色");
+            String parsedColor = ColorPicker.parseRgba(tint.getText());
+            if (parsedColor == null)
+                return invalid("颜色格式无效：请输入 rgba(r,g,b,a)、#RRGGBB 或 #RRGGBBAA");
+            p.rgba = parsedColor;
             if (!p.rgba.equals(old.rgba) && p.rgba.endsWith("00"))
                 return invalid("当前加载器会忽略 Alpha 0，请取消「可见」或使用 01 至 FF");
             if (!p.valid() || (p.sx == 0 && old.sx != 0) || (p.sy == 0 && old.sy != 0))

@@ -36,7 +36,6 @@ import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.dnd.DnDConstants;
@@ -253,7 +252,7 @@ final class Library extends JPanel {
         JSplitPane split = LayoutStudio.split(true, dirs, results, .35);
         split.setDividerLocation(122);
         add(split);
-        JPanel foot = row(button("打开 / 放入", this::activate), label("双击 / 拖到画布或字体栏", SMALL, DIM));
+        JPanel foot = row(button("打开 / 放入", this::activate), label("双击 / 拖到画布或属性栏", SMALL, DIM));
         foot.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
                 new EmptyBorder(7, 6, 10, 0)));

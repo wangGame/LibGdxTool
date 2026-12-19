@@ -114,6 +114,18 @@ final class PreviewScene implements Disposable {
         return region(base.resolve(atlas.isEmpty() ? path : atlas), atlas.isEmpty() ? null : path.replace(".png", ""));
     }
 
+    /** 按资源库条目加载纹理：独立图片直接加载，合图子图加载合图并查找区域。 */
+    TextureRegion textureRegion(AssetIndex.Art art) {
+        if (art == null) throw new IllegalArgumentException("请选择纹理资源");
+        if (art.region == null) {
+            String lower = art.file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            if (!(lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")))
+                throw new IllegalArgumentException("请选择图片或合图子图");
+            return region(art.file, null);
+        }
+        return region(art.file, art.region);
+    }
+
     Node insert(Node selected, AssetIndex.Art art, Float x, Float y) {
         Node parent = selected;
         while (parent != null && (!(actors.get(parent) instanceof Group) || !"Group".equals(parent.kind())))

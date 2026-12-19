@@ -84,6 +84,93 @@ final class Artwork {
         }, redo);
     }
 
+    /** 该节点是否是可换纹理的图片节点（Image 且带 FileData）。 */
+    static boolean replaceable(PreviewScene scene, Node node) {
+        return scene != null && node != null && scene.actors.get(node) instanceof Image
+                && node.data.get("FileData") != null;
+    }
+
+    /**
+     * 替换图片纹理：保留节点位置、尺寸与缩放，仅更新 FileData 中的纹理引用并重建 Drawable；
+     * 九宫格节点按原边距重建，边距超出新纹理尺寸时给出明确提示。走 History 可撤销 / 重做。
+     *
+     * @param scene   当前预览场景
+     * @param history 撤销栈
+     * @param node    目标图片节点
+     * @param art     资源库条目（单图或合图子图）
+     */
+    static void replaceTexture(PreviewScene scene, History history, Node node, AssetIndex.Art art) {
+        if (scene == null || node == null) throw new IllegalArgumentException("请先选择一张图片");
+        if (art == null || !art.texture()) throw new IllegalArgumentException("请选择图片或合图子图");
+        if (!(scene.actors.get(node) instanceof Image)) throw new IllegalArgumentException("请先选择一张图片");
+        JsonValue file = node.data.get("FileData");
+        if (file == null) throw new IllegalArgumentException("图片没有资源路径");
+        Image image = (Image) scene.actors.get(node);
+
+        boolean atlas = art.region != null;
+        String path = atlas ? art.region + ".png" : AssetIndex.relative(scene.base, art.file);
+        String plist = atlas ? AssetIndex.relative(scene.base, art.file) : "";
+        String type = atlas ? "PlistSubImage" : "Normal";
+        String prevPath = file.getString("Path", "");
+        String prevPlist = file.getString("Plist", "");
+        String prevType = file.getString("Type", "");
+        final String oldPath = prevPath == null ? "" : prevPath;
+        final String oldPlist = prevPlist == null ? "" : prevPlist;
+        final String oldType = prevType == null ? "" : prevType;
+        final boolean hadPath = file.has("Path"), hadPlist = file.has("Plist"), hadType = file.has("Type");
+        if (path.equals(oldPath) && plist.equals(oldPlist)) return;
+
+        // 先加载新纹理并构建 Drawable，失败时不改动节点与 JSON
+        Drawable before = image.getDrawable();
+        Drawable after = drawable(node, scene.textureRegion(art));
+        Runnable redo = () -> {
+            put(file, "Path", path, true);
+            put(file, "Plist", plist, true);
+            put(file, "Type", type, true);
+            image.setDrawable(after);
+        };
+        Runnable undo = () -> {
+            put(file, "Path", oldPath, hadPath);
+            put(file, "Plist", oldPlist, hadPlist);
+            put(file, "Type", oldType, hadType);
+            image.setDrawable(before);
+        };
+        redo.run();
+        history.record(node, false, undo, redo);
+    }
+
+    /** 按节点九宫格设置把纹理区域包装为 Drawable（与加载器 / 九宫格对话框规则一致）。 */
+    private static Drawable drawable(Node node, TextureRegion region) {
+        if (node.data.getBoolean("Scale9Enable", false)) {
+            int[] margins = nineMargins(node, region.getRegionWidth(), region.getRegionHeight());
+            return new NinePatchDrawable(new NinePatch(region, margins[0], margins[1], margins[2], margins[3]));
+        }
+        return region instanceof TextureAtlas.AtlasRegion
+                ? new SpriteDrawable(new TextureAtlas.AtlasSprite((TextureAtlas.AtlasRegion) region))
+                : new TextureRegionDrawable(region);
+    }
+
+    /** 计算节点九宫格边距 [左, 右, 上, 下]，边距超出新纹理尺寸时抛出可读提示。 */
+    static int[] nineMargins(Node node, int w, int h) {
+        int left = node.data.getInt("Scale9OriginX", 0);
+        int top = node.data.getInt("Scale9OriginY", 0);
+        int right = w - left - node.data.getInt("Scale9Width", w);
+        int bottom = h - top - node.data.getInt("Scale9Height", h);
+        if (left < 0 || top < 0 || right < 0 || bottom < 0 || left + right >= w || top + bottom >= h)
+            throw new IllegalArgumentException("九宫格边距超出新纹理 " + w + " × " + h + "，请先用「九宫格」调整边距");
+        return new int[]{left, right, top, bottom};
+    }
+
+    private static void put(JsonValue obj, String key, String value, boolean present) {
+        if (!present) {
+            obj.remove(key);
+            return;
+        }
+        JsonValue old = obj.get(key);
+        if (old == null) obj.addChild(key, new JsonValue(value));
+        else old.set(value);
+    }
+
     /**
      * 九宫格
      *

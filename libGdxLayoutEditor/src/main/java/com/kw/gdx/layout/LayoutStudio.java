@@ -30,6 +30,7 @@ import java.awt.BorderLayout;
 import java.awt.Canvas;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.EventQueue;
 import java.awt.Graphics;
@@ -62,6 +63,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -147,6 +149,14 @@ public final class LayoutStudio extends JFrame {
             return current.fonts(board.scene.base);
         };
         properties.fontChange = this::changeFont;
+        properties.fontDrop = this::dropFont;
+        // 纹理选择器：项目内单图 + 合图子图，切换同样复用 History 与 GL 线程
+        properties.textureSources = () -> {
+            AssetIndex current = index;
+            return current == null ? java.util.Collections.emptyList() : current.textures();
+        };
+        properties.textureChange = this::changeTexture;
+        properties.textureDrop = this::dropTexture;
         properties.restore.addActionListener(e -> restoreSize());
         board.live = properties::refresh;
         board.validate = properties::apply;
@@ -240,7 +250,7 @@ public final class LayoutStudio extends JFrame {
 
         JCheckBox snap = Style.check("吸附", true);
         snap.addActionListener(e -> board.snapping = snap.isSelected());
-        snap.setToolTipText("移动时吸附父容器和同级节点的边缘或中心，Ctrl 临时关闭");
+        snap.setToolTipText("移动时吸附父容器、同级节点和参考线的边缘或中心，Ctrl 临时关闭；拖动参考线也会吸附到画布与节点边缘/中心");
         JButton prefab = button("预制体");
         JPopupMenu components = new JPopupMenu();
         components.setLightWeightPopupEnabled(false);
@@ -249,9 +259,13 @@ public final class LayoutStudio extends JFrame {
         prefab.addActionListener(e -> components.show(prefab, 0, prefab.getHeight()));
         JCheckBox guides = Style.check("参考线", board.guidesVisible());
         guides.addActionListener(e -> board.setGuidesVisible(guides.isSelected()));
-        guides.setToolTipText("显示 / 隐藏参考线。从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除");
-        JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), button("九宫格", this::ninePatch), prefab,
-                button("分辨率", this::resolution), divider(), guides,
+        guides.setToolTipText("显示 / 隐藏参考线。从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除；拖动参考线会吸附到画布和节点边缘/中心，移动节点也会吸附到参考线");
+        JButton animate = button("动画…", this::animation);
+        animate.setToolTipText("为选中节点配置动画（平移 / 缩放 / 旋转 / 透明度），保存到节点 JSON 并生成 Java Action 代码");
+        JButton wrap = button("包裹", this::wrapGroup);
+        wrap.setToolTipText("让选中的分组重新包裹全部子节点：分组位置与尺寸收紧到子节点范围，子节点保持原位");
+        JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), wrap, button("九宫格", this::ninePatch),
+                animate, prefab, button("分辨率", this::resolution), divider(), guides,
                 button("清除参考线", board::clearGuides), divider(), check);
         actions.setBorder(new EmptyBorder(0, 6, 7, 0));
         commands.add(actions);
@@ -1213,6 +1227,34 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    /** 包裹：让选中的分组重新收紧到全部子节点的范围，子节点在画布上的位置保持不变。 */
+    private void wrapGroup() {
+        if (loading || file == null || !properties.apply()) return;
+        board.finish(true);
+        Node lead = board.selected;
+        if (lead == null || board.scene == null) {
+            warning("请先选中要包裹的分组（Group 节点）");
+            return;
+        }
+        Set<Node> selection = new LinkedHashSet<>(board.multi);
+        selection.add(lead);
+        try {
+            List<Node> changed = Arrange.wrap(board.scene, board.history, selection, lead);
+            if (changed.isEmpty()) {
+                message("分组已紧贴子节点，无需调整    " + lead);
+                return;
+            }
+            properties.refresh();
+            updateHistory();
+            Node first = changed.get(0);
+            message(changed.size() == 1
+                    ? "已重新包裹    " + first + "    ·    子节点 " + first.children.size() + " 个，位置保持不变"
+                    : "已重新包裹    " + changed.size() + " 个分组    ·    子节点位置保持不变");
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+        }
+    }
+
     private void focusNode() {
         if (ready()) board.focusSelection();
     }
@@ -1244,21 +1286,80 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
-    private void place(AssetIndex.Art art, Point drop) {
+    /** 动画设置：编辑当前节点的动画方案，保存写入节点 JSON 并导出 Java Action 代码。 */
+    private void animation() {
         if (loading || file == null || !properties.apply()) return;
         board.finish(true);
-        if (art != null && art.font() && drop == null &&
-                board.scene.actors.get(board.selected) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label) {
-            PreviewScene current = board.scene;
-            Node label = board.selected;
-            board.enqueue(() -> {
-                if (board.scene != current || board.blocked) return;
-                Artwork.replaceFont(current, board.history, label, art.file);
-                board.committed.run();
-                message("已切换字体    " + art.title());
-            });
+        Node node = board.selected;
+        if (node == null || node.parent == null) {
+            warning("请先选中画布中的节点");
             return;
         }
+        if (board.multi.size() > 1) {
+            warning("请选择单个节点设置动画，多选可先分组");
+            return;
+        }
+        com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene == null ? null : board.scene.actors.get(node);
+        if (actor == null) {
+            warning("当前节点尚未生成预览，无法设置动画");
+            return;
+        }
+        LayoutAnim.Initial initial = new LayoutAnim.Initial(new Pose(node, actor));
+        List<LayoutAnim.Clip> clips = LayoutAnim.read(node.data);
+        AnimationEditor editor = new AnimationEditor(node.name, initial, clips);
+        JDialog dialog = new JDialog(this, "动画 · " + node, Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setUndecorated(true);
+        editor.close = dialog::dispose;
+        editor.apply = result -> {
+            if (saveAnimations(node, result)) dialog.dispose();
+        };
+        dialog.setContentPane(editor);
+        dialog.pack();
+        dialog.setLocationRelativeTo(this);
+        dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.setVisible(true);
+        // 模态弹窗关闭后把焦点还给 GL 画布，避免画布收不到鼠标/键盘事件
+        EventQueue.invokeLater(() -> gl.getCanvas().requestFocus());
+    }
+
+    /** 把动画方案写入节点 JSON 的 LayoutAnimations 字段并接入撤销 / 重做。 */
+    private boolean saveAnimations(Node node, List<LayoutAnim.Clip> clips) {
+        String error = LayoutAnim.validate(clips);
+        if (error != null) {
+            warning("动画    " + error);
+            return false;
+        }
+        boolean changed = LayoutAnim.apply(node, board.history, clips);
+        if (changed) {
+            updateHistory();
+            message("已保存动画    " + node + "    ·    " + clips.size() + " 个方案");
+        } else {
+            message("动画没有变化");
+        }
+        return true;
+    }
+
+    private void place(AssetIndex.Art art, Point drop) {
+        if (loading || file == null) return;
+        // 从资源库拖 .fnt 到画布上已有的文字，或双击 .fnt 且选中文字：直接更换字体
+        if (art != null && art.font()) {
+            Node target = drop != null ? board.labelAt(drop) : selectedLabel();
+            if (target != null) {
+                switchFont(target, art.file, art.title());
+                return;
+            }
+        }
+        // 从资源库拖纹理到画布上已有的图片，或双击图片且选中图片：直接更换纹理
+        if (art != null && art.texture()) {
+            Node target = drop != null ? board.imageAt(drop) : selectedImage();
+            if (target != null) {
+                switchTexture(target, art);
+                return;
+            }
+        }
+        if (!properties.apply()) return;
+        board.finish(true);
         if (board.device != null) {
             warning("请在分辨率中返回编辑再添加节点");
             return;
@@ -1270,13 +1371,49 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
-    /** 从属性面板的下拉框切换 Label 位图字体，复用双击资源库使用的撤销/预览链路。 */
+    private Node selectedLabel() {
+        return board.scene != null && board.scene.actors.get(board.selected)
+                instanceof com.badlogic.gdx.scenes.scene2d.ui.Label ? board.selected : null;
+    }
+
+    private Node selectedImage() {
+        return Artwork.replaceable(board.scene, board.selected) ? board.selected : null;
+    }
+
+    /** 属性面板下拉框切换字体：把相对 base 的路径还原为绝对路径。 */
     private void changeFont(String relative) {
+        if (board.scene == null) return;
+        switchFont(board.selected, board.scene.base.resolve(relative), relative);
+    }
+
+    /** 属性面板字体行接受从资源库拖上来的 .fnt。 */
+    private void dropFont(AssetIndex.Art art) {
+        if (art == null || !art.font() || board.scene == null) return;
+        String relative = board.scene.base.relativize(art.file).toString().replace('\\', '/');
+        switchFont(board.selected, art.file, relative);
+    }
+
+    /** 属性面板纹理下拉框选择纹理：把资源对象交给统一切换链路。 */
+    private void changeTexture(AssetIndex.Art art) {
+        if (art == null || !art.texture() || board.scene == null) return;
+        switchTexture(board.selected, art);
+    }
+
+    /** 属性面板纹理行接受从资源库拖上来的图片 / 合图子图。 */
+    private void dropTexture(AssetIndex.Art art) {
+        if (art == null || !art.texture() || board.scene == null) return;
+        switchTexture(board.selected, art);
+    }
+
+    /**
+     * 下拉选择、双击、拖放三条入口共用的字体切换：先提交未落盘的属性编辑，
+     * 再在 GL 线程复用 Artwork.replaceFont 的 History 撤销链路，并即时刷新预览。
+     */
+    private void switchFont(Node label, Path absolute, String display) {
         if (loading || file == null || !properties.apply()) return;
-        Node label = board.selected;
-        if (label == null || board.scene == null ||
-                !(board.scene.actors.get(label) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label)) return;
-        Path absolute = board.scene.base.resolve(relative);
+        if (label == null || absolute == null || board.scene == null
+                || !(board.scene.actors.get(label) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label)) return;
+        if (label != board.selected && paths.containsKey(label)) select(label);
         PreviewScene current = board.scene;
         board.finish(true);
         board.enqueue(() -> {
@@ -1284,9 +1421,33 @@ public final class LayoutStudio extends JFrame {
             try {
                 Artwork.replaceFont(current, board.history, label, absolute);
                 board.committed.run();
-                message("已切换字体    " + relative);
+                message("已切换字体    " + display);
             } catch (RuntimeException ex) {
                 warning("切换字体    " + ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 下拉选择、双击、拖放三条入口共用的纹理切换：先提交未落盘的属性编辑，
+     * 再在 GL 线程复用 Artwork.replaceTexture 的 History 撤销链路，并即时刷新预览。
+     */
+    private void switchTexture(Node image, AssetIndex.Art art) {
+        if (loading || file == null || !properties.apply()) return;
+        if (image == null || art == null || !art.texture() || board.scene == null
+                || !Artwork.replaceable(board.scene, image)) return;
+        if (image != board.selected && paths.containsKey(image)) select(image);
+        PreviewScene current = board.scene;
+        board.finish(true);
+        board.enqueue(() -> {
+            if (board.scene != current || board.blocked) return;
+            try {
+                Artwork.replaceTexture(current, board.history, image, art);
+                board.committed.run();
+                message("已切换纹理    " + art.title()
+                        + (art.region == null ? "" : "    ·    " + art.file.getFileName()));
+            } catch (RuntimeException ex) {
+                warning("切换纹理    " + ex.getMessage());
             }
         });
     }

@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -150,6 +151,105 @@ final class Arrange {
     }
 
     /**
+     * 让选中的分组重新包裹其全部子节点：收紧分组的位置与尺寸到子节点所占范围，子节点在画布上的位置保持不变。
+     * <p>
+     * 仅处理 Group 类型的选中节点（根节点、非分组节点忽略）；嵌套分组从最深层开始包裹，
+     * 全部调整合并为一次撤销步骤；已经紧贴子节点的分组不会产生历史记录。
+     *
+     * @return 实际发生调整的分组（按包裹顺序）
+     */
+    static List<Node> wrap(PreviewScene scene, History h, Collection<Node> selection, Node lead) {
+        LinkedHashSet<Node> targets = new LinkedHashSet<>();
+        for (Node n : selection) {
+            if (n == null || n.parent == null || !"Group".equals(n.kind())) continue;
+            if (!scene.actors.containsKey(n)) continue;
+            targets.add(n);
+        }
+        if (targets.isEmpty()) throw new IllegalArgumentException("请先选中要包裹的分组（Group 节点）");
+        for (Node n : targets) {
+            if (n.children.isEmpty()) throw new IllegalArgumentException("分组 " + n + " 没有子节点，无法包裹");
+        }
+        List<Node> ordered = new ArrayList<>(targets);
+        ordered.sort((a, b) -> depth(b) - depth(a));
+        List<Node> changed = new ArrayList<>();
+        Node undoSelection = targets.contains(lead) ? lead : ordered.get(0);
+        h.together(undoSelection, false, () -> {
+            for (Node n : ordered) if (wrapOne(scene, h, n)) changed.add(n);
+        });
+        return changed;
+    }
+
+    private static int depth(Node n) {
+        int depth = 0;
+        for (Node p = n.parent; p != null; p = p.parent) depth++;
+        return depth;
+    }
+
+    private static float round(float value) {
+        float rounded = Pose.hundredths(value).floatValue();
+        return rounded == 0f ? 0f : rounded;
+    }
+
+    private static boolean wrapOne(PreviewScene scene, History h, Node group) {
+        Actor actor = scene.actors.get(group);
+        if (!(actor instanceof Group)) return false;
+        Box local = new Box();
+        boolean any = false;
+        for (Node child : group.children) {
+            Actor a = scene.actors.get(child);
+            if (a == null) continue;
+            Pose pose = new Pose(child, a);
+            for (int i = 0; i < 4; i++) {
+                Vector2 q = pose.point(i % 2, i / 2);
+                local.include(q.x, q.y);
+            }
+            any = true;
+        }
+        if (!any) throw new IllegalArgumentException("分组 " + group + " 没有可包裹的子节点");
+        // 按编辑器保存精度（两位小数）规整边界，避免浮点噪声让「包裹」反复产生细碎改动。
+        float l = round(local.l), b = round(local.b), r = round(local.r), t = round(local.t);
+        if (!(Float.isFinite(l) && Float.isFinite(b) && Float.isFinite(r) && Float.isFinite(t)))
+            throw new IllegalArgumentException("分组 " + group + " 的子节点范围无效，无法包裹");
+        float w = Math.max(0f, r - l), hgt = Math.max(0f, t - b);
+
+        Pose before = new Pose(group, actor);
+        Pose after = new Pose(before);
+        after.w = w;
+        after.h = hgt;
+        // 分组的旋转、缩放、锚点比例保持不变。记 G 为分组的局部→父级映射，pivot 为锚点偏移：
+        // 新分组要满足 G'(q) = G(q + (l, b))，这样子节点整体平移后仍停在原来的画布位置，
+        // 由此解出 T' = T + (pivot - pivot') + R*S*((l, b) + pivot' - pivot)。
+        float pivotX0 = before.ax * before.w, pivotY0 = before.ay * before.h;
+        float pivotX = before.ax * w, pivotY = before.ay * hgt;
+        float sx = before.scaleX(), sy = before.scaleY();
+        Vector2 shift = new Vector2((l + pivotX - pivotX0) * sx, (b + pivotY - pivotY0) * sy);
+        if (before.transform && before.rotation != 0) shift.rotateDeg(before.rotation);
+        after.x = round(before.x + (pivotX0 - pivotX) + shift.x);
+        after.y = round(before.y + (pivotY0 - pivotY) + shift.y);
+        if (!after.valid()) throw new IllegalArgumentException("分组 " + group + " 包裹后的范围超出可保存范围");
+
+        boolean changed = false;
+        if (!after.changes(group.data, before).isEmpty()) {
+            h.edit(group, actor, before, after);
+            changed = true;
+        }
+        if (l != 0f || b != 0f) {
+            for (Node child : group.children) {
+                Actor a = scene.actors.get(child);
+                if (a == null) continue;
+                Pose old = new Pose(child, a);
+                Pose next = new Pose(old);
+                next.x = round(old.x - l);
+                next.y = round(old.y - b);
+                if (next.changes(child.data, old).isEmpty()) continue;
+                h.edit(child, a, old, next);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /**
      * 计算控件的边界矩形
      */
     static final class Box {
@@ -214,12 +314,36 @@ final class Arrange {
      */
     static final class Snap {
         float x = Float.NaN, y = Float.NaN;
+        /** 命中参考线时记录其在 vGuides / hGuides 里的索引；-1 表示吸附到的是节点或容器。 */
+        int xGuide = -1, yGuide = -1;
 
         void clear() {
             x = y = Float.NaN;
+            xGuide = yGuide = -1;
+        }
+
+        /** 把标量吸附到阈值内最近的候选值；没有更近的候选则保持原值。 */
+        static float snapValue(float value, List<Float> candidates, float threshold) {
+            float best = threshold, result = value;
+            for (float c : candidates) {
+                float d = Math.abs(c - value);
+                if (d < best) {
+                    best = d;
+                    result = c;
+                }
+            }
+            return result;
         }
 
         void move(PreviewScene scene, Node n, Pose pose, float pixels) {
+            move(scene, n, pose, pixels, Collections.<Float>emptyList(), Collections.<Float>emptyList());
+        }
+
+        /**
+         * @param vertical   垂直参考线的世界 x 坐标
+         * @param horizontal 水平参考线的世界 y 坐标
+         */
+        void move(PreviewScene scene, Node n, Pose pose, float pixels, List<Float> vertical, List<Float> horizontal) {
             clear();
             //得到拖动节点的父类
             Actor parent = scene.actors.get(n.parent);
@@ -227,8 +351,10 @@ final class Arrange {
             // 把吸附距离从 Stage 坐标换算成父容器局部坐标。
             // 这样即使画布进行了缩放，鼠标吸附距离仍然可以保持相对稳定的屏幕距离。
             Vector2 o = parent.localToStageCoordinates(new Vector2());
-            float kx = parent.localToStageCoordinates(new Vector2(1, 0)).dst(o);
-            float ky = parent.localToStageCoordinates(new Vector2(0, 1)).dst(o);
+            Vector2 ex = parent.localToStageCoordinates(new Vector2(1, 0)).sub(o);
+            Vector2 ey = parent.localToStageCoordinates(new Vector2(0, 1)).sub(o);
+            float kx = ex.len();
+            float ky = ey.len();
             float dx = pixels / Math.max(.001f, kx), dy = pixels / Math.max(.001f, ky);
             Box self = new Box(pose);
             for (int index = -1; index < n.parent.children.size(); index++) {
@@ -249,12 +375,41 @@ final class Arrange {
                         if (Math.abs(a) < Math.abs(dx)) {
                             dx = a;
                             x = other.at(j);
+                            xGuide = -1;
                         }
                         if (Math.abs(b) < Math.abs(dy)) {
                             dy = b;
                             y = other.at(j + 3);
+                            yGuide = -1;
                         }
                     }
+            }
+            // 参考线是舞台/世界坐标；只有父容器与舞台同向（未发生旋转）时，世界里的竖线/横线
+            // 才等价于父容器局部里的 x=常数 / y=常数，此时把参考线换算到父容器局部再吸附。
+            if (Math.abs(ex.y) <= Math.abs(ex.x) * 1e-4f && Math.abs(ey.x) <= Math.abs(ey.y) * 1e-4f
+                    && Math.abs(ex.x) > 1e-6f && Math.abs(ey.y) > 1e-6f) {
+                for (int g = 0; g < vertical.size(); g++) {
+                    float local = (vertical.get(g) - o.x) / ex.x;
+                    for (int i = 0; i < 3; i++) {
+                        float a = local - self.at(i);
+                        if (Math.abs(a) < Math.abs(dx)) {
+                            dx = a;
+                            x = local;
+                            xGuide = g;
+                        }
+                    }
+                }
+                for (int g = 0; g < horizontal.size(); g++) {
+                    float local = (horizontal.get(g) - o.y) / ey.y;
+                    for (int i = 3; i < 6; i++) {
+                        float a = local - self.at(i);
+                        if (Math.abs(a) < Math.abs(dy)) {
+                            dy = a;
+                            y = local;
+                            yGuide = g;
+                        }
+                    }
+                }
             }
             if (!Float.isNaN(x)) pose.x += dx;
             if (!Float.isNaN(y)) pose.y += dy;
