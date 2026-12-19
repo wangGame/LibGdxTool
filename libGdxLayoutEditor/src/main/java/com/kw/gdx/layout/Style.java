@@ -17,6 +17,7 @@ import javax.swing.AbstractButton;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -29,6 +30,7 @@ import javax.swing.border.AbstractBorder;
 import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicTextFieldUI;
 
@@ -208,10 +210,23 @@ final class Style {
     }
 
     /**
-     * 输入框：默认描边，聚焦时主色描边与更亮的底色
+     * 输入框：圆角背景在 paintComponent 阶段绘制（早于文字），边框只负责描边。
+     * 注意不能在 paintBorder 里填充背景——那会覆盖掉已绘制的文字。
      */
     static JTextField field() {
-        JTextField f = new JTextField();
+        JTextField f = new JTextField() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                boolean focus = isEnabled() && hasFocus();
+                g2.setColor(isEnabled() ? (focus ? SURFACE : FIELD) : PANEL);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+                g2.dispose();
+                // opaque=false 时 UI 只绘制文字，不会用矩形背景覆盖圆角
+                super.paintComponent(g);
+            }
+        };
         f.setUI(new BasicTextFieldUI());
         f.setFont(BODY);
         f.setForeground(TEXT);
@@ -228,6 +243,85 @@ final class Style {
         JTextField f = field();
         f.setBorder(fieldBorder(2, 7, 2, 7));
         return f;
+    }
+
+    /**
+     * 深色主题下拉框：圆角描边、聚焦高亮、自定义箭头、选项悬停反馈。
+     * 视觉语言与 field()/button() 一致，用于属性面板中离散值的选择。
+     */
+    static JComboBox<String> combo() {
+        JComboBox<String> box = new JComboBox<String>() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                boolean focus = isEnabled() && hasFocus();
+                g2.setColor(isEnabled() ? (focus ? SURFACE : FIELD) : PANEL);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        box.setUI(new BasicComboBoxUI() {
+            @Override
+            protected JButton createArrowButton() {
+                JButton b = new JButton() {
+                    @Override
+                    protected void paintComponent(Graphics g) {
+                        Graphics2D g2 = (Graphics2D) g.create();
+                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                        boolean focus = getParent() != null && getParent().hasFocus();
+                        g2.setColor(focus ? MINT : DIM);
+                        int cx = getWidth() / 2, cy = getHeight() / 2;
+                        g2.fillPolygon(new int[]{cx - 4, cx + 4, cx}, new int[]{cy - 2, cy - 2, cy + 3}, 3);
+                        g2.dispose();
+                    }
+                };
+                b.setBorder(null);
+                b.setContentAreaFilled(false);
+                b.setFocusPainted(false);
+                b.setOpaque(false);
+                b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                return b;
+            }
+
+            @Override
+            public void paintCurrentValueBackground(Graphics g, java.awt.Rectangle bounds, boolean hasFocus) {
+                // 背景由 paintComponent 的圆角填充负责，避免方形底色覆盖圆角
+            }
+        });
+        box.setOpaque(false);
+        // BasicComboBoxUI 的单元格渲染会以背景色清屏，必须设为深色，否则文字画在白底上看不见
+        box.setBackground(FIELD);
+        box.setFont(BODY);
+        box.setForeground(TEXT);
+        box.setBorder(fieldBorder(2, 7, 2, 4));
+        box.setRenderer((JList<? extends String> list, String value, int index, boolean selected, boolean focus) ->
+                comboCell(value, BODY, selected, box.isEnabled()));
+        return box;
+    }
+
+    /**
+     * 下拉框单元格：自绘底色并忽略 LAF 的背景覆盖，避免禁用态出现白色条带。
+     */
+    static JLabel comboCell(String text, Font font, boolean selected, boolean enabled) {
+        Color bg = selected ? ACTIVE : (enabled ? SURFACE : PANEL);
+        Color fg = selected ? MINT : (enabled ? TEXT : DISABLED);
+        JLabel l = new JLabel(text == null ? "" : text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                g.setColor(bg);
+                g.fillRect(0, 0, getWidth(), getHeight());
+                super.paintComponent(g);
+            }
+
+            @Override
+            public void setBackground(Color c) { /* 忽略 BasicComboBoxUI 的 LAF 背景覆盖 */ }
+        };
+        l.setFont(font);
+        l.setForeground(fg);
+        l.setBorder(new EmptyBorder(3, 7, 3, 7));
+        return l;
     }
 
     /**
@@ -260,8 +354,6 @@ final class Style {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             boolean focus = c.isEnabled() && c.hasFocus();
-            g2.setColor(c.isEnabled() ? (focus ? SURFACE : FIELD) : PANEL);
-            g2.fillRoundRect(x, y, width - 1, height - 1, 8, 8);
             g2.setColor(focus ? MINT : LINE);
             g2.setStroke(new BasicStroke(focus ? 1.4f : 1f));
             g2.drawRoundRect(x, y, width - 1, height - 1, 8, 8);
@@ -360,6 +452,78 @@ final class Style {
         l.setOpaque(false);
         l.setBorder(new EmptyBorder(1, 4, 1, 4));
         return l;
+    }
+
+    /**
+     * 树节点矢量图标。用绘制代替平台图标字体，保证任意主题/缩放下都清晰。
+     *
+     * @param kind   folder / layout / image / atlas / font / all
+     * @param color 图标主色，选中时调用方传入 MINT
+     */
+    static Icon treeIcon(String kind, Color color) {
+        return new Icon() {
+            public int getIconWidth() {
+                return 16;
+            }
+
+            public int getIconHeight() {
+                return 16;
+            }
+
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.translate(x, y);
+                g2.setStroke(new BasicStroke(1.15f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 48));
+                switch (kind) {
+                    case "folder":
+                        g2.fillRoundRect(1, 4, 14, 10, 3, 3);
+                        g2.setColor(color);
+                        g2.drawRoundRect(1, 4, 14, 10, 3, 3);
+                        g2.fillRoundRect(2, 2, 6, 4, 2, 2);
+                        break;
+                    case "layout":
+                        g2.fillRoundRect(2, 1, 12, 14, 3, 3);
+                        g2.setColor(color);
+                        g2.drawRoundRect(2, 1, 12, 14, 3, 3);
+                        g2.drawLine(5, 6, 11, 6);
+                        g2.drawLine(5, 9, 11, 9);
+                        g2.drawLine(5, 12, 9, 12);
+                        break;
+                    case "image":
+                        g2.fillRoundRect(1, 2, 14, 12, 3, 3);
+                        g2.setColor(color);
+                        g2.drawRoundRect(1, 2, 14, 12, 3, 3);
+                        g2.drawOval(9, 4, 3, 3);
+                        g2.drawPolyline(new int[]{3, 6, 9, 12}, new int[]{12, 8, 11, 12}, 4);
+                        break;
+                    case "atlas":
+                        g2.fillRoundRect(4, 1, 11, 11, 2, 2);
+                        g2.setColor(color);
+                        g2.drawRoundRect(4, 1, 11, 11, 2, 2);
+                        g2.drawRoundRect(1, 4, 11, 11, 2, 2);
+                        break;
+                    case "font":
+                        g2.fillRoundRect(1, 2, 14, 12, 3, 3);
+                        g2.setColor(color);
+                        g2.drawRoundRect(1, 2, 14, 12, 3, 3);
+                        g2.setFont(SMALL.deriveFont(Font.BOLD, 10f));
+                        g2.drawString("A", 5, 12);
+                        break;
+                    default:
+                        g2.fillRoundRect(1, 1, 14, 14, 4, 4);
+                        g2.setColor(color);
+                        g2.drawRoundRect(1, 1, 14, 14, 4, 4);
+                        g2.fillOval(4, 4, 3, 3);
+                        g2.fillOval(9, 4, 3, 3);
+                        g2.fillOval(4, 9, 3, 3);
+                        g2.fillOval(9, 9, 3, 3);
+                        break;
+                }
+                g2.dispose();
+            }
+        };
     }
 
     /**

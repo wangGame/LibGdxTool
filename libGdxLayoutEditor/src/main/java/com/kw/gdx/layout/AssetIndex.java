@@ -66,6 +66,22 @@ final class AssetIndex {
         Collections.sort(files);
     }
 
+    /**
+     * 项目内全部可用位图字体，返回相对 base 的路径（'/' 分隔），已排除解析失败的字体。
+     * 文档里的字体路径同样相对 base，故按 base 计算才能让"当前字体"与列表项精确匹配。
+     */
+    List<String> fonts(Path base) {
+        List<String> result = new ArrayList<>();
+        for (Path rel : files) {
+            if (!rel.toString().toLowerCase(Locale.ROOT).endsWith(".fnt")) continue;
+            if (invalidFonts.containsKey(rel)) continue;
+            String path = (base == null ? rel : base.relativize(root.resolve(rel))).toString().replace('\\', '/');
+            if (!result.contains(path)) result.add(path);
+        }
+        Collections.sort(result);
+        return result;
+    }
+
     static List<Art> regions(Path file) {
         List<Art> result = new ArrayList<>();
         FileHandle handle = new FileHandle(file.toFile());

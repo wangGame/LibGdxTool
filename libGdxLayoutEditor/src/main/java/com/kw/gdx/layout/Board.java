@@ -19,6 +19,8 @@ import com.kw.gdx.layout.LayoutDocument.Node;
 import java.awt.Canvas;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -54,6 +56,15 @@ final class Board extends ApplicationAdapter {
     private Gesture gesture;
     private Pose preview;
     private int pressX, pressY;
+
+    // 标尺与参考线：坐标均为布局的世界坐标，v=垂直线(x 固定)，h=水平线(y 固定)
+    private final List<Float> vGuides = new ArrayList<>();
+    private final List<Float> hGuides = new ArrayList<>();
+    private final List<Runnable> viewListeners = new ArrayList<>();
+    private boolean guidesVisible = true;
+    private int dragGuideAxis = -1, dragGuideIndex = -1; // 0=v, 1=h
+    private int mouseX = -1, mouseY = -1; // GL 像素坐标，供标尺指针标记使用
+
     private final InputAdapter input = new InputAdapter() {
         int lastX, lastY;
 
@@ -61,9 +72,21 @@ final class Board extends ApplicationAdapter {
         public boolean touchDown(int x, int y, int pointer, int button) {
             lastX = x;
             lastY = y;
+            mouseX = x;
+            mouseY = y;
+            fireView();
             if (!blocked && scene != null && button == Input.Buttons.LEFT) {
                 pressX = x;
                 pressY = y;
+                // 参考线拖动优先于节点选择：Alt + 左键靠近参考线
+                if (Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)) {
+                    int[] hit = guideAt(x, y);
+                    if (hit != null) {
+                        dragGuideAxis = hit[0];
+                        dragGuideIndex = hit[1];
+                        return true;
+                    }
+                }
                 begin(world(x, y));
             }
             return true;
@@ -81,6 +104,15 @@ final class Board extends ApplicationAdapter {
 
         @Override
         public boolean touchUp(int x, int y, int pointer, int button) {
+            if (dragGuideAxis >= 0) {
+                // 拖出画布范围即删除
+                if (x < 0 || y < 0 || x > Gdx.graphics.getWidth() || y > Gdx.graphics.getHeight()) {
+                    removeGuide(dragGuideAxis, dragGuideIndex);
+                }
+                dragGuideAxis = dragGuideIndex = -1;
+                fireView();
+                return true;
+            }
             if (gesture != null && button == Input.Buttons.LEFT) {
                 drag(x, y);
                 finish(true);
@@ -90,8 +122,17 @@ final class Board extends ApplicationAdapter {
 
         @Override
         public boolean touchDragged(int x, int y, int pointer) {
+            mouseX = x;
+            mouseY = y;
+            if (dragGuideAxis >= 0) {
+                Vector2 p = world(x, y);
+                setGuide(dragGuideAxis, dragGuideIndex, dragGuideAxis == 0 ? p.x : p.y);
+                fireView();
+                return true;
+            }
             if (gesture != null) {
                 drag(x, y);
+                fireView();
                 return true;
             }
             if (scene == null || !(Gdx.input.isButtonPressed(Input.Buttons.MIDDLE) ||
@@ -103,7 +144,16 @@ final class Board extends ApplicationAdapter {
             cy += (y - lastY) / scale;
             lastX = x;
             lastY = y;
+            fireView();
             return true;
+        }
+
+        @Override
+        public boolean mouseMoved(int x, int y) {
+            mouseX = x;
+            mouseY = y;
+            fireView();
+            return false;
         }
 
         @Override
@@ -172,7 +222,8 @@ final class Board extends ApplicationAdapter {
     private void begin(Vector2 point) {
         finish(true);
         if (!validate.getAsBoolean()) return;
-        if (device != null) return;
+        // 分辨率预览(device != null)只影响渲染（设备框/裁剪），不再禁用交互：
+        // 预览下同样可以点选与拖动，关掉弹窗后编辑体验一致，避免"只能点不能拖"。
         Actor a = scene.actors.get(selected);
         int handle = Gesture.MOVE;
         boolean pinned = false;
@@ -225,6 +276,127 @@ final class Board extends ApplicationAdapter {
         canvas = target;
     }
 
+    // ---- 标尺 / 参考线 API（标尺在 Swing EDT 上调用，读写均在 EDT，无需同步） ----
+
+    void addViewListener(Runnable listener) {
+        viewListeners.add(listener);
+    }
+
+    private void fireView() {
+        for (Runnable listener : viewListeners) listener.run();
+    }
+
+    float scaleValue() {
+        return scale;
+    }
+
+    /** 画布的 Swing 显示尺寸（逻辑像素），标尺按此长度绘制。 */
+    int displayWidth() {
+        return canvas == null ? 0 : canvas.getWidth();
+    }
+
+    int displayHeight() {
+        return canvas == null ? 0 : canvas.getHeight();
+    }
+
+    /** GL 物理像素尺寸（native surface）。标尺据此把 GL 域 scale 换算成自身的 Swing 逻辑像素。 */
+    int glWidth() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getWidth();
+    }
+
+    int glHeight() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getHeight();
+    }
+
+    float centerX() {
+        return cx;
+    }
+
+    float centerY() {
+        return cy;
+    }
+
+    int pointerX() {
+        return mouseX;
+    }
+
+    int pointerY() {
+        return mouseY;
+    }
+
+    boolean guidesVisible() {
+        return guidesVisible;
+    }
+
+    void setGuidesVisible(boolean visible) {
+        guidesVisible = visible;
+        fireView();
+    }
+
+    List<Float> guides(int axis) {
+        return axis == 0 ? vGuides : hGuides;
+    }
+
+    void addGuide(int axis, float value) {
+        guides(axis).add(value);
+        fireView();
+    }
+
+    void clearGuides() {
+        vGuides.clear();
+        hGuides.clear();
+        dragGuideAxis = dragGuideIndex = -1;
+        fireView();
+    }
+
+    void setGuideForRuler(int axis, int index, float value) {
+        setGuide(axis, index, value);
+        fireView();
+    }
+
+    void removeGuideForRuler(int axis, int index) {
+        removeGuide(axis, index);
+        fireView();
+    }
+
+    private void setGuide(int axis, int index, float value) {
+        if (index >= 0 && index < guides(axis).size()) guides(axis).set(index, value);
+    }
+
+    private void removeGuide(int axis, int index) {
+        if (index >= 0 && index < guides(axis).size()) guides(axis).remove(index);
+    }
+
+    /** 找出屏幕坐标处命中的参考线 [axis, index]，阈值 8 像素。 */
+    private int[] guideAt(int sx, int sy) {
+        float px = 8f / scale;
+        Vector2 p = world(sx, sy);
+        int axis = -1, index = -1;
+        float best = px;
+        for (int i = 0; i < vGuides.size(); i++) {
+            float d = Math.abs(vGuides.get(i) - p.x);
+            if (d < best) {
+                best = d;
+                axis = 0;
+                index = i;
+            }
+        }
+        for (int i = 0; i < hGuides.size(); i++) {
+            float d = Math.abs(hGuides.get(i) - p.y);
+            if (d < best) {
+                best = d;
+                axis = 1;
+                index = i;
+            }
+        }
+        return axis < 0 ? null : new int[]{axis, index};
+    }
+
+    /** 把 GL 像素坐标转换为世界坐标，供标尺使用。 */
+    Vector2 toWorld(int sx, int sy) {
+        return world(sx, sy);
+    }
+
     private Node pick(Actor actor, Vector2 point) {
         if (!actor.isVisible()) return null;
         if (actor instanceof Group) {
@@ -268,6 +440,7 @@ final class Board extends ApplicationAdapter {
         fitted = false;
         scale = Math.max(.01f, Math.min(8, value));
         zoomText.accept(Math.round(scale * 100) + "%");
+        fireView();
     }
 
     void open(LayoutDocument doc, Path base, Runnable ready) {
@@ -318,6 +491,7 @@ final class Board extends ApplicationAdapter {
     public void resize(int width, int height) {
         stage.getViewport().update(width, height);
         if (fitted) fit();
+        fireView();
     }
 
     @Override
@@ -382,12 +556,23 @@ final class Board extends ApplicationAdapter {
             shapes.setColor(.28f, .94f, .79f, 1);
             shapes.rect(frame.x, frame.y, frame.width, frame.height);
             shapes.end();
+            // 预览模式同样绘制选中框，让点选节点有可见反馈（不绘制拖动/旋转手柄）
+            drawSelection(px, false);
+            drawGuides(px, dx, dy);
             return;
         }
         stage.draw();
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(.36f, .42f, .51f, 1);
         shapes.rect(0, 0, w, h);
+        shapes.end();
+        drawSelection(px, true);
+        drawGuides(px, dx, dy);
+    }
+
+    /** 绘制选中节点（及多选）的边框；handles=true 时附带拖动/旋转手柄。 */
+    private void drawSelection(float px, boolean handles) {
+        shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(.48f, .7f, 1, 1);
         for (Node n : multi) {
             Actor extra = scene.actors.get(n);
@@ -396,7 +581,7 @@ final class Board extends ApplicationAdapter {
             for (int i = 0; i < 8; i += 2) shapes.line(corners[i], corners[(i + 2) % 8]);
         }
         Actor a = scene.actors.get(selected);
-        if (gesture != null && a != null && a.hasParent()) {
+        if (handles && gesture != null && a != null && a.hasParent()) {
             Group parent = a.getParent();
             shapes.setColor(1, .49f, .74f, 1);
             if (!Float.isNaN(snap.x))
@@ -407,20 +592,47 @@ final class Board extends ApplicationAdapter {
                         parent.localToStageCoordinates(new Vector2(parent.getWidth() + 1000, snap.y)));
         }
         if (a != null && a != scene.root) {
-            Vector2[] handles = Gesture.handles(a, px);
+            Vector2[] corners = Gesture.handles(a, px);
             shapes.setColor(.28f, .94f, .79f, 1);
-            for (int i = 0; i < 8; i += 2) shapes.line(handles[i], handles[(i + 2) % 8]);
-            shapes.line(handles[5], handles[Gesture.ROTATE]);
-            shapes.end();
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
-            for (int i = 0; i < 8; i++)
-                shapes.rect(handles[i].x - 4 * px, handles[i].y - 4 * px, 8 * px, 8 * px);
-            Vector2 r = handles[Gesture.ROTATE], origin = handles[Gesture.ANCHOR];
-            shapes.circle(r.x, r.y, 7 * px, 20);
-            shapes.setColor(.08f, .12f, .16f, 1);
-            shapes.circle(r.x, r.y, 4 * px, 16);
-            shapes.setColor(1, .73f, .27f, 1);
-            shapes.circle(origin.x, origin.y, 6 * px, 16);
+            for (int i = 0; i < 8; i += 2) shapes.line(corners[i], corners[(i + 2) % 8]);
+            if (handles) {
+                shapes.line(corners[5], corners[Gesture.ROTATE]);
+                shapes.end();
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                for (int i = 0; i < 8; i++)
+                    shapes.rect(corners[i].x - 4 * px, corners[i].y - 4 * px, 8 * px, 8 * px);
+                Vector2 r = corners[Gesture.ROTATE], origin = corners[Gesture.ANCHOR];
+                shapes.circle(r.x, r.y, 7 * px, 20);
+                shapes.setColor(.08f, .12f, .16f, 1);
+                shapes.circle(r.x, r.y, 4 * px, 16);
+                shapes.setColor(1, .73f, .27f, 1);
+                shapes.circle(origin.x, origin.y, 6 * px, 16);
+            }
+        }
+        shapes.end();
+    }
+
+    /** 在场景之上绘制参考线（青色虚线，拖动中的线用金色）。 */
+    private void drawGuides(float px, float dx, float dy) {
+        if (!guidesVisible || (vGuides.isEmpty() && hGuides.isEmpty())) return;
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        float dash = 9f * px, gap = 6f * px, period = dash + gap;
+        float x0 = cx - dx, x1 = cx + dx, y0 = cy - dy, y1 = cy + dy;
+        for (int pass = 0; pass < 2; pass++) {
+            List<Float> values = pass == 0 ? vGuides : hGuides;
+            for (int i = 0; i < values.size(); i++) {
+                float v = values.get(i);
+                boolean active = dragGuideAxis == pass && dragGuideIndex == i;
+                // 金色（拖动中）或青色（常态）
+                shapes.setColor(active ? 1f : .28f, active ? .73f : .94f, active ? .27f : .79f, 1f);
+                if (pass == 0) {
+                    for (float y = y0; y < y1; y += period)
+                        shapes.line(v, y, v, Math.min(y + dash, y1));
+                } else {
+                    for (float x = x0; x < x1; x += period)
+                        shapes.line(x, v, Math.min(x + dash, x1), v);
+                }
+            }
         }
         shapes.end();
     }

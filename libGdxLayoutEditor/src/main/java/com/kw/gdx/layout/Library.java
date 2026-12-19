@@ -6,10 +6,14 @@ import static com.kw.gdx.layout.Style.BLUE;
 import static com.kw.gdx.layout.Style.BODY;
 import static com.kw.gdx.layout.Style.BOLD;
 import static com.kw.gdx.layout.Style.DIM;
+import static com.kw.gdx.layout.Style.FIELD;
 import static com.kw.gdx.layout.Style.GOLD;
+import static com.kw.gdx.layout.Style.LINE;
 import static com.kw.gdx.layout.Style.MINT;
+import static com.kw.gdx.layout.Style.MINT_DARK;
 import static com.kw.gdx.layout.Style.PANEL;
 import static com.kw.gdx.layout.Style.SMALL;
+import static com.kw.gdx.layout.Style.SURFACE;
 import static com.kw.gdx.layout.Style.TEXT;
 import static com.kw.gdx.layout.Style.button;
 import static com.kw.gdx.layout.Style.field;
@@ -21,13 +25,20 @@ import static com.kw.gdx.layout.Style.scroll;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Canvas;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Point;
+import java.awt.RenderingHints;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.dnd.DnDConstants;
 import java.awt.dnd.DropTarget;
 import java.awt.dnd.DropTargetAdapter;
@@ -49,6 +60,7 @@ import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -69,6 +81,12 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
 final class Library extends JPanel {
+    /**
+     * 编辑器内部拖放使用的本地对象 flavor。只在同一个 JVM 内传递资源引用，
+     * 不要求 Art 可序列化，也不会把绝对路径暴露给外部程序。
+     */
+    static final DataFlavor ART_FLAVOR = new DataFlavor(AssetIndex.Art.class, "Layout asset");
+
     private final JTextField query = field();
     private final JLabel count = label("", SMALL, DIM);
     private final JList<Object> list = new JList<>();
@@ -93,6 +111,7 @@ final class Library extends JPanel {
     private Path pagePath;
     private AssetIndex.Art drag;
     private volatile int generation;
+    private int hoverRow = -1;
     private final ResourceTree navigation = new ResourceTree(this::browse);
 
     Library(Canvas canvas, BiConsumer<AssetIndex.Art, Point> place, Consumer<String> status) {
@@ -123,15 +142,13 @@ final class Library extends JPanel {
             }
         });
         Style.list(list);
-        list.setFixedCellHeight(54);
+        list.setFixedCellHeight(58);
         list.setFixedCellWidth(142);
+        list.setSelectionBackground(PANEL);
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer((l, value, i, selected, focus) -> {
-            JPanel item = panel(selected ? ACTIVE : PANEL, 10);
-            item.setBorder(new EmptyBorder(3, 5, 3, 5));
-            JLabel icon = label("", SMALL, BLUE);
-            icon.setHorizontalAlignment(SwingConstants.CENTER);
-            icon.setPreferredSize(new Dimension(46, 46));
+            JPanel item = card(selected, i == hoverRow);
+            JLabel icon = tile();
             String name, path;
             if (value instanceof Path) {
                 Path p = (Path) value;
@@ -141,9 +158,13 @@ final class Library extends JPanel {
                     icon.setText("缺失");
                     icon.setForeground(GOLD);
                     path = index.invalidFonts.get(p);
-                } else if (name.toLowerCase(Locale.ROOT).endsWith(".fnt")) icon.setText("FNT");
-                else if (pack(p))
+                } else if (name.toLowerCase(Locale.ROOT).endsWith(".fnt")) {
+                    icon.setText("FNT");
+                    icon.setForeground(MINT);
+                } else if (pack(p)) {
                     icon.setText(name.toLowerCase(Locale.ROOT).endsWith(".plist") ? "PLIST" : "ATLAS");
+                    icon.setForeground(GOLD);
+                }
             } else {
                 AssetIndex.Art a = (AssetIndex.Art) value;
                 String title = a.title();
@@ -152,10 +173,11 @@ final class Library extends JPanel {
             }
             if (icon.getText().isEmpty()) icon.setIcon(thumbnail(value));
             item.add(icon, BorderLayout.WEST);
-            JPanel labels = new JPanel(new GridLayout(2, 1));
+            JPanel labels = new JPanel(new GridLayout(2, 1, 0, 3));
             labels.setOpaque(false);
-            labels.add(label(name, BODY, selected ? MINT : TEXT));
+            labels.add(label(name, BODY.deriveFont(Font.BOLD), selected ? MINT : TEXT));
             labels.add(label(path, SMALL, DIM));
+            labels.setBorder(new EmptyBorder(2, 0, 2, 0));
             item.add(labels);
             item.setToolTipText(" " + (value instanceof Path ? value : ((AssetIndex.Art) value).title()));
             return item;
@@ -165,13 +187,31 @@ final class Library extends JPanel {
             public void mouseClicked(MouseEvent e) {
                 if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) activate();
             }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                if (hoverRow != -1) {
+                    hoverRow = -1;
+                    list.repaint();
+                }
+            }
+        });
+        list.addMouseMotionListener(new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int row = list.locationToIndex(e.getPoint());
+                if (row != hoverRow) {
+                    hoverRow = row;
+                    list.repaint();
+                }
+            }
         });
         list.setDragEnabled(true);
         list.setTransferHandler(new TransferHandler() {
             @Override
             protected Transferable createTransferable(JComponent c) {
                 drag = selectedArt();
-                return drag == null ? null : new StringSelection(drag.title());
+                return drag == null ? null : new ArtTransfer(drag);
             }
 
             @Override
@@ -187,12 +227,20 @@ final class Library extends JPanel {
         new DropTarget(canvas, DnDConstants.ACTION_COPY, new DropTargetAdapter() {
             @Override
             public void drop(DropTargetDropEvent e) {
-                if (drag == null) {
+                AssetIndex.Art art = null;
+                if (e.isDataFlavorSupported(ART_FLAVOR)) {
+                    try {
+                        art = (AssetIndex.Art) e.getTransferable().getTransferData(ART_FLAVOR);
+                    } catch (RuntimeException | java.awt.datatransfer.UnsupportedFlavorException
+                            | java.io.IOException ignored) { /* 回退到源端记录的 drag */ }
+                }
+                if (art == null) art = drag;
+                if (art == null) {
                     e.rejectDrop();
                     return;
                 }
                 e.acceptDrop(DnDConstants.ACTION_COPY);
-                place.accept(drag, e.getLocation());
+                place.accept(art, e.getLocation());
                 e.dropComplete(true);
             }
         });
@@ -205,9 +253,57 @@ final class Library extends JPanel {
         JSplitPane split = LayoutStudio.split(true, dirs, results, .35);
         split.setDividerLocation(122);
         add(split);
-        JPanel foot = row(button("打开 / 放入", this::activate), label("双击或拖入画布", SMALL, DIM));
-        foot.setBorder(new EmptyBorder(0, 6, 10, 0));
+        JPanel foot = row(button("打开 / 放入", this::activate), label("双击 / 拖到画布或字体栏", SMALL, DIM));
+        foot.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
+                new EmptyBorder(7, 6, 10, 0)));
         add(foot, BorderLayout.SOUTH);
+    }
+
+    /** 圆角列表卡片：选中为主色描边，悬停浅色抬升。 */
+    private static JPanel card(boolean selected, boolean hover) {
+        JPanel item = new JPanel(new BorderLayout(8, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int in = 2;
+                int w = getWidth() - in * 2 - 1, h = getHeight() - in * 2 - 1;
+                g2.setColor(selected ? ACTIVE : hover ? FIELD : SURFACE);
+                g2.fillRoundRect(in, in, w, h, 10, 10);
+                g2.setColor(selected ? MINT : hover ? MINT_DARK : LINE);
+                g2.setStroke(new BasicStroke(selected || hover ? 1.3f : 1f));
+                g2.drawRoundRect(in, in, w, h, 10, 10);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        item.setOpaque(false);
+        item.setBorder(new EmptyBorder(3, 6, 3, 6));
+        return item;
+    }
+
+    /** 缩略图托盘：圆角底板让透明图片也有清晰边界。 */
+    private static JLabel tile() {
+        JLabel icon = new JLabel("", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(FIELD);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+                g2.setColor(LINE);
+                g2.setStroke(new BasicStroke(1f));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        icon.setHorizontalAlignment(SwingConstants.CENTER);
+        icon.setPreferredSize(new Dimension(44, 44));
+        icon.setFont(SMALL.deriveFont(Font.BOLD));
+        icon.setForeground(BLUE);
+        return icon;
     }
 
     private static ImageIcon icon(Pixmap image, AssetIndex.Art a) {
@@ -355,5 +451,34 @@ final class Library extends JPanel {
             });
         });
         return null;
+    }
+
+    /**
+     * 拖放载荷：既以本地对象 flavor 传递完整资源（供编辑器内的字体行/画布识别），
+     * 又保留 stringFlavor，避免拖到普通文本目标时出现"不支持的格式"。
+     */
+    static final class ArtTransfer implements Transferable {
+        private final AssetIndex.Art art;
+
+        ArtTransfer(AssetIndex.Art art) {
+            this.art = art;
+        }
+
+        @Override
+        public DataFlavor[] getTransferDataFlavors() {
+            return new DataFlavor[]{ART_FLAVOR, DataFlavor.stringFlavor};
+        }
+
+        @Override
+        public boolean isDataFlavorSupported(DataFlavor flavor) {
+            return ART_FLAVOR.equals(flavor) || DataFlavor.stringFlavor.equals(flavor);
+        }
+
+        @Override
+        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+            if (ART_FLAVOR.equals(flavor)) return art;
+            if (DataFlavor.stringFlavor.equals(flavor)) return art.title();
+            throw new UnsupportedFlavorException(flavor);
+        }
     }
 }

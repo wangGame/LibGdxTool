@@ -5,6 +5,7 @@ import static com.kw.gdx.layout.Style.DIM;
 import static com.kw.gdx.layout.Style.GOLD;
 import static com.kw.gdx.layout.Style.LINE;
 import static com.kw.gdx.layout.Style.MINT;
+import static com.kw.gdx.layout.Style.combo;
 import static com.kw.gdx.layout.Style.PANEL;
 import static com.kw.gdx.layout.Style.SMALL;
 import static com.kw.gdx.layout.Style.TEXT;
@@ -28,8 +29,10 @@ import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
@@ -59,16 +62,23 @@ final class PropertiesPanel extends JPanel {
     private final JButton[] pivots = new JButton[9];
     private final JTextField[] inputs = {name, x, y, w, h, sx, sy, angle, ax, ay, tint, text};
     private final JPanel words = line("文字", text);
+    private final JComboBox<String> font = combo();
+    private final JPanel fontLine = line("字体", font);
     private final JPanel lines = new JPanel(new GridLayout(0, 1, 0, 5));
     private final JTextField[] numeric = {x, y, w, h, sx, sy, angle, ax, ay};
     private final JButton[] steps = new JButton[3];
     java.util.function.Predicate<String> confirmRename = name -> true;
+    /** 项目内可用字体的相对路径列表；由外部注入（AssetIndex），避免面板依赖资源扫描。 */
+    java.util.function.Supplier<java.util.List<String>> fontSources = java.util.Collections::emptyList;
+    /** 选中字体后的回调，参数为该字体相对 base 的路径；由外部注入以走撤销/GL 线程。 */
+    java.util.function.Consumer<String> fontChange = path -> { };
     private BigDecimal step;
     private JTextField wheelTarget;
     private double remainder;
     private Node node;
     private boolean updating, pending;
     private boolean driveY;
+    private String fontSignature;
 
     PropertiesPanel(Board board, Consumer<String> warn) {
         super(new BorderLayout(0, 7));
@@ -162,6 +172,20 @@ final class PropertiesPanel extends JPanel {
             pending = true;
             apply();
         });
+        // 仅显示字体文件名，完整相对路径仍作为选项值传给回调
+        font.setRenderer((JList<? extends String> list, String value, int index, boolean selected, boolean focus) -> {
+            String name = value == null ? "" : value;
+            int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+            if (slash >= 0) name = name.substring(slash + 1);
+            JLabel cell = Style.comboCell(name, SMALL, selected, font.isEnabled());
+            cell.setToolTipText(value);
+            return cell;
+        });
+        font.addActionListener(e -> {
+            if (updating || node == null || board.blocked) return;
+            String selected = (String) font.getSelectedItem();
+            if (selected != null && !selected.isEmpty()) fontChange.accept(selected);
+        });
         setVisible(false);
     }
 
@@ -243,6 +267,41 @@ final class PropertiesPanel extends JPanel {
         }
     }
 
+    /**
+     * 同步 Label 的字体下拉框：当前字体始终可见，并列出项目内全部可用 .fnt。
+     * 全程屏蔽事件，避免程序化设置触发切换回调。
+     */
+    private void refreshFonts(Node labelNode) {
+        boolean wasUpdating = updating;
+        updating = true;
+        try {
+            com.badlogic.gdx.utils.JsonValue ref = labelNode.data.get("LabelBMFontFile_CNB");
+            String current = ref == null ? "" : ref.getString("Path", "");
+            java.util.List<String> sources = fontSources.get();
+            java.util.LinkedHashSet<String> items = new java.util.LinkedHashSet<>();
+            if (current != null && !current.isEmpty()) items.add(current);
+            if (sources != null) for (String s : sources) if (s != null && !s.isEmpty()) items.add(s.replace('\\', '/'));
+            // 检测列表或当前字体变化才重建，避免拖动时刷新打断下拉框
+            String signature = current + "\u0000" + String.join("\u0000", items);
+            if (!signature.equals(fontSignature)) {
+                fontSignature = signature;
+                font.removeAllItems();
+                for (String item : items) font.addItem(item);
+            }
+            String select = current != null && items.contains(current) ? current : null;
+            if (select != null && !select.equals(font.getSelectedItem())) font.setSelectedItem(select);
+            font.setEnabled(editableFont(labelNode));
+            font.setToolTipText(" " + (current == null || current.isEmpty() ? "位图字体 .fnt" : current)
+                    + "    ·    选择可即时切换");
+        } finally {
+            updating = wasUpdating;
+        }
+    }
+
+    private boolean editableFont(Node labelNode) {
+        return labelNode.parent != null && !board.blocked;
+    }
+
     void refresh() {
         if (node != board.selected) remainder = 0;
         node = board.selected;
@@ -253,6 +312,13 @@ final class PropertiesPanel extends JPanel {
             else lines.remove(words);
             lines.revalidate();
         }
+        // 仅 Label 显示字体选择行，并同步当前字体与项目内可用字体列表
+        if (p.font != (fontLine.getParent() != null)) {
+            if (p.font) lines.add(fontLine, 2);
+            else lines.remove(fontLine);
+            lines.revalidate();
+        }
+        if (p.font) refreshFonts(node);
         boolean editable = node.parent != null && !board.blocked;
         updating = true;
         setVisible(true);
@@ -297,9 +363,25 @@ final class PropertiesPanel extends JPanel {
                 source.setText("缺字 " + missing);
                 source.setToolTipText("缺字 " + missing + "   " + node.resource());
             }
-            text.setToolTipText("双击右侧 .fnt 切换字体，拖入画布新建文字");
+            text.setToolTipText("在「字体」中选择位图字体，或从资源库拖入 .fnt 新建文字");
         }
         updating = false;
+    }
+
+    /**
+     * 从场景树的 F2 / 右键菜单重命名当前节点。复用 apply() 的重名校验、
+     * confirmRename 引用检查与 History 撤销链路，避免两处逻辑分叉。
+     */
+    boolean rename(String value) {
+        if (node == null || node.parent == null || board.blocked || value == null) return false;
+        if (board.selected != node) return false;
+        updating = true;
+        name.setText(value.trim());
+        updating = false;
+        pending = true;
+        boolean ok = apply();
+        if (!ok) refresh(); // 校验失败时把输入框还原为当前真实名称
+        return ok;
     }
 
     boolean apply() {

@@ -140,6 +140,13 @@ public final class LayoutStudio extends JFrame {
             tree.scrollPathToVisible(path);
         };
         properties.confirmRename = this::confirmRename;
+        // 字体选择器：字体列表与切换动作由项目状态实时提供（base 随布局变化）
+        properties.fontSources = () -> {
+            AssetIndex current = index;
+            if (current == null || board.scene == null) return java.util.Collections.emptyList();
+            return current.fonts(board.scene.base);
+        };
+        properties.fontChange = this::changeFont;
         properties.restore.addActionListener(e -> restoreSize());
         board.live = properties::refresh;
         board.validate = properties::apply;
@@ -240,14 +247,46 @@ public final class LayoutStudio extends JFrame {
         components.add("保存选中节点…").addActionListener(e -> prefab(true));
         components.add("插入独立副本…").addActionListener(e -> prefab(false));
         prefab.addActionListener(e -> components.show(prefab, 0, prefab.getHeight()));
-        JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), button("九宫格", this::ninePatch), prefab, button("分辨率", this::resolution), check);
+        JCheckBox guides = Style.check("参考线", board.guidesVisible());
+        guides.addActionListener(e -> board.setGuidesVisible(guides.isSelected()));
+        guides.setToolTipText("显示 / 隐藏参考线。从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除");
+        JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), button("九宫格", this::ninePatch), prefab,
+                button("分辨率", this::resolution), divider(), guides,
+                button("清除参考线", board::clearGuides), divider(), check);
         actions.setBorder(new EmptyBorder(0, 6, 7, 0));
         commands.add(actions);
         middle.add(commands, BorderLayout.NORTH);
+        // 画布周围包一圈标尺：上=水平，左=垂直，左上角为交叉区。
         // LWJGL sizes the native surface to the entire parent, including on HiDPI screens.
+        Ruler hRuler = new Ruler(board, true);
+        Ruler vRuler = new Ruler(board, false);
+        JPanel corner = new JPanel() {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                super.paintComponent(g);
+                g.setColor(PANEL);
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.setColor(LINE);
+                g.drawLine(0, 0, getWidth() - 1, getHeight() - 1);
+                g.drawLine(getWidth() - 1, 0, 0, getHeight() - 1);
+            }
+        };
+        corner.setPreferredSize(new Dimension(Ruler.SIZE, Ruler.SIZE));
+        JPanel rulerHeader = new JPanel(new BorderLayout(0, 0));
+        rulerHeader.setBackground(PANEL);
+        rulerHeader.add(corner, BorderLayout.WEST);
+        rulerHeader.add(hRuler, BorderLayout.CENTER);
+        JPanel rulerBody = new JPanel(new BorderLayout(0, 0));
+        rulerBody.setBackground(BACK);
+        rulerBody.add(vRuler, BorderLayout.WEST);
         JPanel surface = panel(BACK, 0);
         surface.add(canvas);
-        middle.add(surface);
+        rulerBody.add(surface, BorderLayout.CENTER);
+        JPanel canvasWithRulers = new JPanel(new BorderLayout(0, 0));
+        canvasWithRulers.setBackground(BACK);
+        canvasWithRulers.add(rulerHeader, BorderLayout.NORTH);
+        canvasWithRulers.add(rulerBody, BorderLayout.CENTER);
+        middle.add(canvasWithRulers);
         middle.setMinimumSize(new Dimension(actions.getPreferredSize().width, 260));
         browser.setMinimumSize(new Dimension(205, 260));
         properties.setPreferredSize(new Dimension(308, 346));
@@ -353,10 +392,18 @@ public final class LayoutStudio extends JFrame {
         folder.setToolTipText("在选中的目录下新建文件夹");
         scene.setToolTipText("在选中的目录下新建场景 JSON");
         JButton move = button("移动", this::chooseLayoutFolder);
-        for (JButton b : new JButton[]{folder, scene, move})
+        JButton rename = button("重命名", this::renameLayout);
+        for (JButton b : new JButton[]{folder, scene, move, rename})
             b.setBorder(new EmptyBorder(6, 6, 6, 6));
-        title.add(row(folder, scene, move), BorderLayout.EAST);
+        rename.setToolTipText("重命名选中的布局 JSON 或目录，F2 也可以");
+        title.add(row(folder, scene, move, rename), BorderLayout.EAST);
         layouts.enableMove(this::moveLayout);
+        layouts.tree.registerKeyboardAction(e -> renameLayout(), KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
+        JPopupMenu fileMenu = new JPopupMenu();
+        fileMenu.setLightWeightPopupEnabled(false);
+        JMenuItem fileRename = fileMenu.add("重命名  F2");
+        fileRename.addActionListener(e -> renameLayout());
+        layouts.tree.setComponentPopupMenu(fileMenu);
         header.add(title, BorderLayout.NORTH);
         header.add(label("搜索", SMALL, DIM), BorderLayout.WEST);
         header.add(filter);
@@ -490,6 +537,14 @@ public final class LayoutStudio extends JFrame {
         hierarchy.add(layerTools, BorderLayout.SOUTH);
         tree.registerKeyboardAction(e -> reorder(Move.UP, -1), KeyStroke.getKeyStroke("alt UP"), JComponent.WHEN_FOCUSED);
         tree.registerKeyboardAction(e -> reorder(Move.DOWN, -1), KeyStroke.getKeyStroke("alt DOWN"), JComponent.WHEN_FOCUSED);
+        tree.registerKeyboardAction(e -> renameNode(), KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
+        JPopupMenu nodeMenu = new JPopupMenu();
+        nodeMenu.setLightWeightPopupEnabled(false);
+        JMenuItem renameItem = nodeMenu.add("重命名  F2");
+        renameItem.addActionListener(e -> renameNode());
+        JMenuItem deleteItem = nodeMenu.add("删除");
+        deleteItem.addActionListener(e -> deleteSelection());
+        tree.setComponentPopupMenu(nodeMenu);
         hierarchy.setMinimumSize(new Dimension(185, 130));
         left.add(split(false, files, hierarchy, 0));
         return left;
@@ -500,6 +555,27 @@ public final class LayoutStudio extends JFrame {
         if (focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus != tree))
             return;
         deleteSelection();
+    }
+
+    /** 场景树节点改名：复用属性面板的校验与 History 撤销链路。 */
+    private void renameNode() {
+        if (loading || file == null || board.device != null || board.selected == null) return;
+        Node node = board.selected;
+        if (node.parent == null) {
+            warning("画布根节点不能改名");
+            return;
+        }
+        if (!ready()) return;
+        String oldName = node.name;
+        String input = (String) JOptionPane.showInputDialog(this, "节点名称", "重命名节点",
+                JOptionPane.PLAIN_MESSAGE, null, null, oldName);
+        if (input == null) return;
+        if (properties.rename(input)) {
+            DefaultMutableTreeNode current = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
+            if (current != null) ((DefaultTreeModel) tree.getModel()).nodeChanged(current);
+            updateHistory();
+            message("已重命名节点    " + oldName + " → " + node.name + "    ·    Ctrl+Z 恢复");
+        }
     }
 
     private void deleteSelection() {
@@ -621,6 +697,86 @@ public final class LayoutStudio extends JFrame {
             warning("移动失败    " + ex.getMessage());
             return false;
         }
+    }
+
+    /** 重命名布局 JSON 或目录，并同步磁盘、索引与当前文档引用。 */
+    private void renameLayout() {
+        if (loading || index == null) return;
+        Path source = layouts.selected();
+        if (source == null) {
+            warning("请先选择要重命名的布局或目录");
+            return;
+        }
+        boolean dir = Files.isDirectory(source);
+        Path parent = source.getParent();
+        if (parent == null || !parent.startsWith(index.layoutRoot)) {
+            warning("只能在布局目录内重命名    " + index.layoutRoot);
+            return;
+        }
+        String oldName = source.getFileName().toString();
+        String initial = dir ? oldName : oldName.substring(0, Math.max(0, oldName.length() - 5));
+        String input = (String) JOptionPane.showInputDialog(this, "新名称", "重命名",
+                JOptionPane.PLAIN_MESSAGE, null, null, initial);
+        if (input == null) return;
+        Path target;
+        try {
+            target = LayoutBrowser.destination(parent, input, !dir);
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+            return;
+        }
+        if (target.equals(source)) return;
+        boolean active = file != null && source.equals(file.path);
+        if (active && !ready()) return;
+        boolean dirty = active && board.history.dirty();
+        try {
+            if (active) {
+                // 当前打开的布局：走 LayoutFile.move 保留未保存修改并更新 path 引用
+                file.move(target, dirty);
+                if (dirty) board.history.markSaved();
+            } else if (dir) {
+                Files.move(source, target);
+            } else {
+                Files.move(source, target);
+            }
+        } catch (Exception ex) {
+            warning("重命名失败    " + ex.getMessage());
+            return;
+        }
+        // 更新索引：layouts 存相对路径，layoutFolders 存绝对路径
+        Path oldRel = index.root.relativize(source), newRel = index.root.relativize(target);
+        if (dir) {
+            // 目录改名：更新目录本身及其下所有 layout / 文件夹引用
+            java.util.List<Path> folders = new java.util.ArrayList<>();
+            for (Path folder : index.layoutFolders) {
+                if (folder.equals(source)) folders.add(target);
+                else if (folder.startsWith(source)) folders.add(target.resolve(source.relativize(folder)));
+                else folders.add(folder);
+            }
+            index.layoutFolders.clear();
+            index.layoutFolders.addAll(folders);
+            java.util.List<Path> layoutsList = new java.util.ArrayList<>();
+            for (Path rel : index.layouts) {
+                Path abs = index.root.resolve(rel);
+                layoutsList.add(abs.startsWith(source) ? newRel.resolve(source.relativize(abs)) : rel);
+            }
+            index.layouts.clear();
+            index.layouts.addAll(layoutsList);
+            Collections.sort(index.layouts);
+            if (file != null && file.path != null && file.path.startsWith(source))
+                file.path = target.resolve(source.relativize(file.path));
+        } else {
+            int at = index.layouts.indexOf(oldRel);
+            if (at >= 0) index.layouts.set(at, newRel);
+            Collections.sort(index.layouts);
+        }
+        filter.setText("");
+        refreshFiles();
+        layouts.select(target);
+        layouts.reveal(target);
+        updateHistory();
+        message("已重命名    " + oldName + " → " + target.getFileName()
+                + (dir ? "    ·    目录下引用已同步" : ""));
     }
 
     private void createLayoutItem(boolean scene) {
@@ -1011,20 +1167,30 @@ public final class LayoutStudio extends JFrame {
         Object[] options = {"预览", "返回编辑", "取消"};
         int result = JOptionPane.showOptionDialog(this, new Object[]{sizes, row(width, new JLabel("×"), height), mode,
                 "预览按设计中心对齐，保留原始布局尺寸。"}, "分辨率预览", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
-        if (result != 0 && result != 1) return;
+        // 模态弹窗关闭后把焦点还给 GL 画布，避免画布收不到鼠标/键盘事件
+        EventQueue.invokeLater(() -> gl.getCanvas().requestFocus());
+        // 取消 / 关闭(✕、Esc) / 返回编辑：一律退回编辑模式。
+        // 之前取消/关闭直接 return 导致停留在预览模式，画布禁止拖动，表现为"点不了节点"。
+        if (result != 0) {
+            if (board.device != null) {
+                board.device = null;
+                board.fit();
+                updateHistory();
+            }
+            message("已返回编辑模式    ·    现在可以正常选中和拖动节点");
+            return;
+        }
         try {
             width.commitEdit();
             height.commitEdit();
         } catch (java.text.ParseException ex) {
-            if (result == 0) {
-                warning("请输入 1 至 16384 之间的整数");
-                return;
-            }
+            warning("请输入 1 至 16384 之间的整数");
+            return;
         }
-        board.device = result == 1 ? null : new DeviceFrame((Integer) width.getValue(), (Integer) height.getValue(), DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
+        board.device = new DeviceFrame((Integer) width.getValue(), (Integer) height.getValue(), DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
         board.fit();
         updateHistory();
-        message(board.device == null ? "已返回编辑模式" : "分辨率预览    " + board.device + "    ·    画布拖动已关闭，再点分辨率可返回编辑");
+        message("分辨率预览    " + board.device + "    ·    可正常点选和拖动节点；关闭弹窗或再点分辨率选「返回编辑」即可退出预览");
     }
 
     private void arrange(int mode) {
@@ -1101,6 +1267,27 @@ public final class LayoutStudio extends JFrame {
             updateHistory();
             rebuild(node);
             message("已添加 " + node + " 到 " + node.parent);
+        });
+    }
+
+    /** 从属性面板的下拉框切换 Label 位图字体，复用双击资源库使用的撤销/预览链路。 */
+    private void changeFont(String relative) {
+        if (loading || file == null || !properties.apply()) return;
+        Node label = board.selected;
+        if (label == null || board.scene == null ||
+                !(board.scene.actors.get(label) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label)) return;
+        Path absolute = board.scene.base.resolve(relative);
+        PreviewScene current = board.scene;
+        board.finish(true);
+        board.enqueue(() -> {
+            if (board.scene != current || board.blocked) return;
+            try {
+                Artwork.replaceFont(current, board.history, label, absolute);
+                board.committed.run();
+                message("已切换字体    " + relative);
+            } catch (RuntimeException ex) {
+                warning("切换字体    " + ex.getMessage());
+            }
         });
     }
 

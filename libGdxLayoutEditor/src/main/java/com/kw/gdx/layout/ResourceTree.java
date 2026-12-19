@@ -6,6 +6,7 @@ import static com.kw.gdx.layout.Style.MINT;
 import static com.kw.gdx.layout.Style.SMALL;
 import static com.kw.gdx.layout.Style.TEXT;
 import static com.kw.gdx.layout.Style.label;
+import static com.kw.gdx.layout.Style.treeIcon;
 
 import java.awt.Color;
 import java.nio.file.Path;
@@ -19,6 +20,7 @@ import java.util.function.Consumer;
 
 import javax.swing.JLabel;
 import javax.swing.JTree;
+import javax.swing.border.EmptyBorder;
 import javax.swing.ToolTipManager;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
@@ -43,17 +45,22 @@ final class ResourceTree {
         tree.setCellRenderer((t, value, selected, expanded, leaf, row, focus) -> {
             Object key = ((DefaultMutableTreeNode) value).getUserObject();
             String name;
+            String kind = "folder";
             Color color = TEXT;
             if (key instanceof Category) {
+                kind = "all";
                 switch ((Category) key) {
                     case IMAGES:
                         name = "单图";
+                        kind = "image";
                         break;
                     case PACKS:
                         name = "合图";
+                        kind = "atlas";
                         break;
                     case FONTS:
                         name = "字体";
+                        kind = "font";
                         break;
                     default:
                         name = "全部资源";
@@ -62,11 +69,22 @@ final class ResourceTree {
             } else if (key instanceof Path) {
                 Path p = (Path) key;
                 name = p.getFileName().toString();
-                if (pack(p)) color = GOLD;
+                if (pack(p)) {
+                    color = GOLD;
+                    kind = "atlas";
+                } else if (name.toLowerCase(Locale.ROOT).endsWith(".fnt")) {
+                    color = MINT;
+                    kind = "font";
+                } else {
+                    color = BLUE;
+                    kind = "folder";
+                }
             } else {
                 name = "";
             }
-            JLabel cell = label(" " + name + "  ", SMALL, selected ? MINT : color);
+            JLabel cell = label(name, SMALL, selected ? MINT : color);
+            cell.setIcon(treeIcon(kind, selected ? MINT : color));
+            cell.setBorder(new EmptyBorder(0, 2, 0, 6));
             cell.setToolTipText(key instanceof Path ? key.toString() : name);
             return cell;
         });

@@ -6,7 +6,9 @@ import static com.kw.gdx.layout.Style.BOLD;
 import static com.kw.gdx.layout.Style.MINT;
 import static com.kw.gdx.layout.Style.TEXT;
 import static com.kw.gdx.layout.Style.label;
+import static com.kw.gdx.layout.Style.treeIcon;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -24,6 +26,7 @@ import javax.swing.JLabel;
 import javax.swing.JTree;
 import javax.swing.ToolTipManager;
 import javax.swing.TransferHandler;
+import javax.swing.border.EmptyBorder;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
@@ -50,8 +53,11 @@ final class LayoutBrowser {
             DefaultMutableTreeNode n = (DefaultMutableTreeNode) value;
             Path path = (Path) n.getUserObject();
             boolean dir = n.getAllowsChildren();
-            JLabel cell = label(" " + (path.getFileName() == null ? path : path.getFileName()) + "  ", dir ? BOLD : BODY,
-                    selected ? MINT : dir ? BLUE : TEXT);
+            Color ink = selected ? MINT : dir ? BLUE : TEXT;
+            JLabel cell = label(path.getFileName() == null ? path.toString() : path.getFileName().toString(),
+                    dir ? BOLD : BODY, ink);
+            cell.setIcon(treeIcon(dir ? "folder" : "layout", ink));
+            cell.setBorder(new EmptyBorder(0, 2, 0, 6));
             cell.setToolTipText(path.toString());
             return cell;
         });
@@ -92,6 +98,16 @@ final class LayoutBrowser {
     Path selectedFile() {
         DefaultMutableTreeNode n = entries.get(selection);
         return n != null && !n.getAllowsChildren() ? selection : null;
+    }
+
+    /** 当前选中的路径，可能是文件或目录。 */
+    Path selected() {
+        return entries.containsKey(selection) ? selection : null;
+    }
+
+    /** 重定向内部选中项，供重命名后重新定位。 */
+    void select(Path path) {
+        selection = path;
     }
 
     void enableMove(java.util.function.BiPredicate<Path, Path> move) {
