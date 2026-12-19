@@ -9,7 +9,7 @@ import static com.kw.gdx.layout.Style.PANEL;
 import static com.kw.gdx.layout.Style.SMALL;
 import static com.kw.gdx.layout.Style.TEXT;
 import static com.kw.gdx.layout.Style.button;
-import static com.kw.gdx.layout.Style.field;
+import static com.kw.gdx.layout.Style.compactField;
 import static com.kw.gdx.layout.Style.label;
 import static com.kw.gdx.layout.Style.panel;
 import static com.kw.gdx.layout.Style.row;
@@ -36,27 +36,27 @@ import javax.swing.KeyStroke;
 import javax.swing.border.EmptyBorder;
 
 final class PropertiesPanel extends JPanel {
-    final JButton restore = button("原始尺寸", () -> {
-
-    });
     private final Board board;
     private final Consumer<String> warn;
+
+    final JButton restore = button("原始尺寸");
+    final JButton commit = button("应用", this::apply);
     private final JLabel kind = label("", BOLD, MINT), source = label("", SMALL, DIM);
     private final JTextField
-            text = field(),
-            name = field(),
-            x = field(),
-            y = field(),
-            w = field(),
-            h = field(),
-            sx = field(),
-            sy = field(),
-            angle = field(),
-            ax = field(),
-            ay = field(),
-            tint = field();
+            text = compactField(),
+            name = compactField(),
+            x = compactField(),
+            y = compactField(),
+            w = compactField(),
+            h = compactField(),
+            sx = compactField(),
+            sy = compactField(),
+            angle = compactField(),
+            ax = compactField(),
+            ay = compactField(),
+            tint = compactField();
     private final JCheckBox visible = check("可见"), touch = check("触摸");
-    private final JButton[] pivots = new JButton[9];    private final JButton commit = button("应用", this::apply);
+    private final JButton[] pivots = new JButton[9];
     private final JTextField[] inputs = {name, x, y, w, h, sx, sy, angle, ax, ay, tint, text};
     private final JPanel words = line("文字", text);
     private final JPanel lines = new JPanel(new GridLayout(0, 1, 0, 5));
@@ -69,6 +69,7 @@ final class PropertiesPanel extends JPanel {
     private Node node;
     private boolean updating, pending;
     private boolean driveY;
+
     PropertiesPanel(Board board, Consumer<String> warn) {
         super(new BorderLayout(0, 7));
         this.board = board;
@@ -130,7 +131,6 @@ final class PropertiesPanel extends JPanel {
         lines.add(actions);
         add(lines);
         for (JTextField field : inputs) {
-            field.setBorder(new EmptyBorder(2, 7, 2, 7));
             field.addActionListener(e -> apply());
             field.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
                 public void insertUpdate(javax.swing.event.DocumentEvent e) {
@@ -166,9 +166,7 @@ final class PropertiesPanel extends JPanel {
     }
 
     private static JCheckBox check(String text) {
-        JCheckBox b = new JCheckBox(text);
-        b.setForeground(TEXT);
-        b.setOpaque(false);
+        JCheckBox b = com.kw.gdx.layout.Style.check(text, false);
         b.setFont(SMALL);
         return b;
     }

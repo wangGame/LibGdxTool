@@ -277,6 +277,10 @@ final class Library extends JPanel {
         }
     }
 
+    /**
+     * 点击文件后的浏览操作，若是合图则读取子图列表
+     * @param target
+     */
     private void browse(Object target) {
         int ticket = ++request;
         scope = target;

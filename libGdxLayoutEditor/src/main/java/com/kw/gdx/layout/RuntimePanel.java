@@ -52,13 +52,16 @@ final class RuntimePanel extends JDialog {
     private final JLabel right = label("游戏    在 Inspector 场景树下方开启联动并复制连接码", BODY, MINT);
     private final JLabel status = label("粘贴连接码后点击对比。建议先在 Inspector 暂停动画。", SMALL, GOLD);
     private final JPanel grid = new JPanel(new GridLayout(0, 3, 6, 3));
-    private final JCheckBox auto = new JCheckBox("实时");
+    private final JCheckBox auto = Style.check("实时", false);
     private final Timer timer;
     private final EnumSet<Field> checked = EnumSet.noneOf(Field.class);
+    private final JButton pull = button("游戏 → 布局", () -> sync(false));
+    private final JButton push = button("布局 → 游戏", () -> sync(true));
     private Edit pending;
     private RuntimeDiff diff;
-    private String session;    private final JButton pull = button("游戏 → 布局", () -> sync(false));
+    private String session;
     private boolean busy;
+
     RuntimePanel(JFrame owner, Board board, BooleanSupplier ready, Consumer<Node> select) {
         super(owner, "Inspector   /   运行时对比", false);
         this.board = board;
@@ -110,7 +113,7 @@ final class RuntimePanel extends JDialog {
         setSize(630, 620);
         setMinimumSize(new Dimension(580, 540));
         setLocationRelativeTo(owner);
-    }    private final JButton push = button("布局 → 游戏", () -> sync(true));
+    }
 
     private void clearComparison() {
         pending = null;
@@ -229,11 +232,9 @@ final class RuntimePanel extends JDialog {
         for (Field f : pair.fields) {
             boolean changed = pair.differs(f);
             if (changed) count++;
-            JCheckBox item = new JCheckBox(f.title);
+            JCheckBox item = Style.check(f.title, false);
             item.setEnabled(changed && pair.node.parent != null && live.selected > 0 && !busy);
-            item.setOpaque(false);
             item.setForeground(changed ? GOLD : DIM);
-            item.setFont(BODY);
             item.addActionListener(e -> {
                 auto.setSelected(false);
                 if (item.isSelected()) checked.add(f);
@@ -289,10 +290,5 @@ final class RuntimePanel extends JDialog {
     }
 
     private enum Mode {READ, POLL, FIND_GAME, FIND_LAYOUT, PUSH}
-
-
-
-
-
 
 }

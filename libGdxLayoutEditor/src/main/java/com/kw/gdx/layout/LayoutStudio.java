@@ -2,6 +2,7 @@ package com.kw.gdx.layout;
 
 import static com.kw.gdx.layout.Style.ACTIVE;
 import static com.kw.gdx.layout.Style.BACK;
+import static com.kw.gdx.layout.Style.BLUE;
 import static com.kw.gdx.layout.Style.BODY;
 import static com.kw.gdx.layout.Style.BOLD;
 import static com.kw.gdx.layout.Style.DIM;
@@ -12,9 +13,11 @@ import static com.kw.gdx.layout.Style.PANEL;
 import static com.kw.gdx.layout.Style.SMALL;
 import static com.kw.gdx.layout.Style.TEXT;
 import static com.kw.gdx.layout.Style.button;
+import static com.kw.gdx.layout.Style.divider;
 import static com.kw.gdx.layout.Style.field;
 import static com.kw.gdx.layout.Style.label;
 import static com.kw.gdx.layout.Style.panel;
+import static com.kw.gdx.layout.Style.primary;
 import static com.kw.gdx.layout.Style.row;
 import static com.kw.gdx.layout.Style.scroll;
 
@@ -25,6 +28,7 @@ import com.kw.gdx.layout.LayoutDocument.Node;
 
 import java.awt.BorderLayout;
 import java.awt.Canvas;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.EventQueue;
@@ -95,10 +99,19 @@ public final class LayoutStudio extends JFrame {
     private final Map<Node, TreePath> paths = new IdentityHashMap<>();
     private final LwjglCanvas gl;
     private final Library library;
-    private RuntimePanel runtime;    private final JButton check = button("检查", this::audit);
+    private final Board board = new Board(this::select, this::error, zoom::setText);
+    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
+    private final JTree tree = new SceneTree(this::focusNode);
+    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
+    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
+    private final JButton save = button("保存", () -> save(false));
+    private final JButton check = button("检查", this::audit);
+    private final JButton problems = button("资源提示", this::warnings);
+    private RuntimePanel runtime;
     private AssetIndex index;
-    private boolean loading;    private final JButton problems = button("资源提示", this::warnings);
+    private boolean loading;
     private LayoutFile file;
+
     private LayoutStudio() {
         super("Scene2D Layout Studio");
 
@@ -163,11 +176,12 @@ public final class LayoutStudio extends JFrame {
         JPanel bar = panel(PANEL, 14);
         bar.setBorder(new EmptyBorder(10, 12, 10, 12));
         //editor name
-        JLabel brand = label("Layout Studio", BOLD, MINT);
+        JLabel brand = label("◆  Layout Studio", BOLD, MINT);
         brand.setBorder(new EmptyBorder(0, 4, 0, 10));
         bar.add(
                 row(
-                        brand, button("打开项目", () -> choose(true)),
+                        brand, divider(),
+                        primary("打开项目", () -> choose(true)),
                         button("打开 JSON", () -> choose(false)),
                         button("空白画布", () -> open(null))
                 ),
@@ -183,9 +197,11 @@ public final class LayoutStudio extends JFrame {
                             runtime.setVisible(true);
                             runtime.toFront();
                         }),
+                        divider(),
                         button("+  Group", () -> place(null, null)),
                         undo,
                         redo,
+                        divider(),
                         save,
                         button("另存为", () -> save(true)),
                         button("导出合图", this::exportAtlas)),
@@ -204,8 +220,7 @@ public final class LayoutStudio extends JFrame {
         JPanel commands = panel(PANEL, 0);
         commands.add(tools, BorderLayout.NORTH);
 
-        JButton align = button("对齐…", () -> {
-        });
+        JButton align = button("对齐…");
         JPopupMenu menu = new JPopupMenu();
         menu.setLightWeightPopupEnabled(false);
         for (int i = 0; i < Arrange.commands.length; i++) {
@@ -216,14 +231,10 @@ public final class LayoutStudio extends JFrame {
         }
         align.addActionListener(e -> menu.show(align, 0, align.getHeight()));
 
-        JCheckBox snap = new JCheckBox("吸附", true);
-        snap.setForeground(MINT);
-        snap.setOpaque(false);
-        snap.setFont(BODY);
+        JCheckBox snap = Style.check("吸附", true);
         snap.addActionListener(e -> board.snapping = snap.isSelected());
         snap.setToolTipText("移动时吸附父容器和同级节点的边缘或中心，Ctrl 临时关闭");
-        JButton prefab = button("预制体", () -> {
-        });
+        JButton prefab = button("预制体");
         JPopupMenu components = new JPopupMenu();
         components.setLightWeightPopupEnabled(false);
         components.add("保存选中节点…").addActionListener(e -> prefab(true));
@@ -381,16 +392,25 @@ public final class LayoutStudio extends JFrame {
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         tree.setCellRenderer((t, item, s, expanded, leaf, row, focus) -> {
             Node node = (Node) ((DefaultMutableTreeNode) item).getUserObject();
-            String mark = "Group".equals(node.kind()) ? "G" : "BitmapFont".equals(node.kind()) ? "T" : "I";
-            JLabel cell = label("  " + mark + "   " + node + "   ", BODY, s ? MINT :
+            boolean group = "Group".equals(node.kind());
+            boolean font = "BitmapFont".equals(node.kind());
+            Color typeColor = group ? MINT : font ? GOLD : BLUE;
+            String mark = group ? "组" : font ? "字" : "图";
+            JLabel icon = Style.badge(mark, typeColor);
+            JLabel name = label(node.toString(), BODY, s ? MINT :
                     node.data.getBoolean("VisibleForFrame", true) ? TEXT : DIM);
+            JPanel cell = new JPanel(new BorderLayout(8, 0));
+            cell.setOpaque(false);
+            cell.add(icon, BorderLayout.WEST);
+            cell.add(name, BorderLayout.CENTER);
+            cell.setBorder(new EmptyBorder(0, 4, 0, 6));
             JTree.DropLocation drop = t.getDropLocation();
             boolean target = drop != null && drop.getChildIndex() < 0 && drop.getPath() != null &&
                     drop.getPath().getLastPathComponent() == item;
-            cell.setOpaque(target);
             if (target) {
+                cell.setOpaque(true);
                 cell.setBackground(MINT);
-                cell.setForeground(BACK);
+                name.setForeground(BACK);
             }
             return cell;
         });
@@ -658,7 +678,7 @@ public final class LayoutStudio extends JFrame {
                         "创建失败", JOptionPane.WARNING_MESSAGE);
             }
         }
-    }    private final Board board = new Board(this::select, this::error, zoom::setText);
+    }
 
     private void choose(boolean directory) {
         if (loading) return;
@@ -781,7 +801,7 @@ public final class LayoutStudio extends JFrame {
         int choice = JOptionPane.showOptionDialog(this, "当前布局有未保存的修改。", "布局编辑", JOptionPane.DEFAULT_OPTION,
                 JOptionPane.WARNING_MESSAGE, null, options, options[0]);
         return choice == 1 || (choice == 0 && save(false));
-    }    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
+    }
 
     private void project(Path path, Path file) {
         if (loading || !discard()) return;
@@ -906,7 +926,7 @@ public final class LayoutStudio extends JFrame {
                 }
             }
         }.execute();
-    }    private final JTree tree = new SceneTree(this::focusNode);
+    }
 
     private void prefab(boolean saveComponent) {
         if (!ready()) return;
@@ -1142,24 +1162,5 @@ public final class LayoutStudio extends JFrame {
         log.setFont(BODY);
         JOptionPane.showMessageDialog(this, new JScrollPane(log), "资源提示", JOptionPane.WARNING_MESSAGE);
     }
-
-
-
-
-
-    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
-
-
-
-
-
-
-
-
-    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
-
-
-    private final JButton save = button("保存", () -> save(false));
-
 
 }
