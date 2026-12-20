@@ -15,6 +15,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
+/**
+ 节点排布工具：基于当前选中节点在 PreviewScene 中的边界做左/中/右对齐、底/中/顶对齐和水平/垂直等间距，并负责把选中的节点包进新的 Group。纯计算与 JSON 
+ 写入，不依赖 Swing 控件。
+ */
 final class Arrange {
     static final String[] commands = {"左对齐", "水平居中", "右对齐", "底对齐", "垂直居中", "顶对齐", "水平等间距", "垂直等间距"};
     //	当前预览场景

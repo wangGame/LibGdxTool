@@ -92,6 +92,9 @@ import javax.swing.event.PopupMenuListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
 
+/**
+ 资源面板：左侧项目资源树与右侧图片 / 合图列表，支持目录增删改名、文件预览、拖到画布或合图、纹理定位、九宫格压缩导出，以及合图 manifest 的读写。
+ */
 final class Library extends JPanel {
     /**
      * 编辑器内部拖放使用的本地对象 flavor。只在同一个 JVM 内传递资源引用，

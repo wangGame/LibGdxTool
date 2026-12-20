@@ -23,6 +23,9 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 
+/**
+ 布局检查结果的展示面板：把 LayoutAudit 生成的问题按布局 / 资源分类放进 JTabbedPane，支持查看明细并跳转到对应布局或资源。
+ */
 final class AuditReport {
     final LayoutAudit.Sources sources;
     final LayoutAudit audit;

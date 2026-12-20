@@ -42,6 +42,9 @@ import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 
+/**
+ Inspector 调试面板：连接运行中的游戏进程，交换场景树快照与属性修改请求，支持基线对比、属性回写和暂停 / 单帧调试。
+ */
 final class RuntimePanel extends JDialog {
     private final Board board;
     private final BooleanSupplier ready;

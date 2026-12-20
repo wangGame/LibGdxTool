@@ -97,6 +97,10 @@ import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 
+/**
+ 编辑器顶层主窗口：组合项目首页、布局树、场景树、属性面板、资源面板和唯一的 LWJGL 画布；负责项目打开 / 刷新、布局编辑与保存、拖放插入、撤销重做、导入导出、九宫格、动画和代
+ 码生成等完整流程。
+ */
 public final class LayoutStudio extends JFrame {
     private final JLabel project = label("选择项目或 assets 目录", BODY, DIM);
     private final JLabel title = label("未命名", BOLD, TEXT);

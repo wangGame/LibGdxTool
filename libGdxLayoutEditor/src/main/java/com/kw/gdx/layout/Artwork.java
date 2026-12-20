@@ -29,6 +29,10 @@ import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 
+/**
+ 节点外观工厂：把 LayoutDocument.Node 的 JSON 字段转换成可渲染的 Actor（图片、文字、九宫格、颜色等），并提供九宫格边距修改弹窗；改尺寸 / 缩放 /
+  锚点时保持锚点位置不动。
+ */
 final class Artwork {
     /**
      * 灰度原来的大小,顺道将位置更新一下

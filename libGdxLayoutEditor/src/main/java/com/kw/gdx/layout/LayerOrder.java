@@ -15,6 +15,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ 场景树层级调整：把选中节点在兄弟节点中上移 / 下移 / 置于最前 / 置于最后，同步更新 LayoutDocument 的 children 顺序，操作走 History 可撤销
+ 。
+ */
 final class LayerOrder {
     // 排序
     static List<Node> displayed(PreviewScene scene, Node parent) {

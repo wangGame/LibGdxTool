@@ -12,6 +12,9 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
 
+/**
+ 预制体工具：把当前选中的节点连同子树保存为可复用的 JSON，或读取预制体插入一份独立副本到当前布局。
+ */
 final class Prefab {
     static void walk(Node node, Consumer<Node> visit) {
         visit.accept(node);

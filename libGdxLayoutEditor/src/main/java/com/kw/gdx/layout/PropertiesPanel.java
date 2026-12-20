@@ -49,6 +49,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.TransferHandler;
 import javax.swing.border.EmptyBorder;
 
+/**
+ 属性面板：把当前节点的 JSON 字段映射为可编辑控件（位置 / 尺寸 / 锚点 / 旋转 / 颜色 / 纹理 / 字体 / 九宫格 / 代码生成标记），应用时通过 History
+  记录撤销，并支持滚轮微调与资源拖放。
+ */
 final class PropertiesPanel extends JPanel {
     private final Board board;
     private final Consumer<String> warn;
