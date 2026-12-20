@@ -13,6 +13,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,6 +26,8 @@ final class AssetIndex {
     final Path layoutRoot;
     final Set<Path> layoutFolders = new TreeSet<>();
     final Map<Path, String> invalidFonts = new HashMap<>();
+    /** 可编辑合图生成的 plist / png，不作为普通资源展示，也不能当单图再导入。 */
+    final Set<Path> generated = new HashSet<>();
     //布局
     final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
     private List<Art> textures;
@@ -57,14 +60,56 @@ final class AssetIndex {
 //                images/player.png
                 Path rel = root.relativize(file);
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+                boolean manifest = AtlasManifest.isManifest(file);
                 if (name.endsWith(".fnt")) checkFont(file, rel);
-                if (name.endsWith(".json") && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
-                if (name.endsWith(".fnt") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".atlas") || name.endsWith(".plist"))
+                if (name.endsWith(".json") && !manifest && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
+                if (manifest || name.endsWith(".fnt") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".atlas") || name.endsWith(".plist"))
                     files.add(rel);
             });
         }
+        // 新建合图文件的输出（.plist / .png）由 manifest 管理，不再重复显示成单图 / 普通合图
+        for (Path rel : new ArrayList<>(files)) {
+            if (!AtlasManifest.isManifest(rel)) continue;
+            for (Path out : AtlasManifest.outputs(root.resolve(rel))) {
+                try {
+                    Path outRel = root.relativize(out.toAbsolutePath().normalize());
+                    if (!outRel.startsWith("..")) generated.add(outRel);
+                } catch (IllegalArgumentException ignored) { /* 输出在项目外时不参与过滤 */ }
+            }
+        }
+        if (!generated.isEmpty()) files.removeIf(generated::contains);
         Collections.sort(layouts);
         Collections.sort(files);
+    }
+
+    /** 新建 / 修改 .atlas.json 后刷新索引：登记 manifest 本身并清掉纹理缓存。 */
+    void registerAtlas(Path manifest) {
+        Path file = manifest.toAbsolutePath().normalize();
+        if (!file.startsWith(root)) return;
+        Path rel = root.relativize(file);
+        if (!files.contains(rel)) {
+            files.add(rel);
+            Collections.sort(files);
+        }
+        textures = null;
+    }
+
+    /** 登记从系统资源管理器导入 / 项目内新增的单图，并清掉纹理选择器缓存。 */
+    void registerImage(Path image) {
+        Path file = image.toAbsolutePath().normalize();
+        if (!file.startsWith(root) || !Files.isRegularFile(file)) return;
+        Path rel = root.relativize(file);
+        if (generated.contains(rel)) return;
+        if (!files.contains(rel)) {
+            files.add(rel);
+            Collections.sort(files);
+        }
+        textures = null;
+    }
+
+    /** 合图内容重新打包后清掉纹理缓存，让纹理选择器读到新的子图。 */
+    void invalidateTextures() {
+        textures = null;
     }
 
     /**
@@ -95,7 +140,7 @@ final class AssetIndex {
             Path abs = root.resolve(rel);
             if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
                 result.add(new Art(abs, abs, null, 0, 0, 0, 0, false));
-            } else if (lower.endsWith(".atlas") || lower.endsWith(".plist")) {
+            } else if (lower.endsWith(".atlas") || lower.endsWith(".plist") || AtlasManifest.isManifest(rel)) {
                 try {
                     for (Art art : regions(abs))
                         if (art.region != null && art.page != null) result.add(art);
@@ -157,6 +202,10 @@ final class AssetIndex {
     }
 
     static List<Art> regions(Path file) {
+        if (AtlasManifest.isManifest(file)) {
+            Path plist = AtlasManifest.atlasPath(file);
+            return Files.isRegularFile(plist) ? regions(plist) : new ArrayList<>();
+        }
         List<Art> result = new ArrayList<>();
         FileHandle handle = new FileHandle(file.toFile());
         //获取拓展名

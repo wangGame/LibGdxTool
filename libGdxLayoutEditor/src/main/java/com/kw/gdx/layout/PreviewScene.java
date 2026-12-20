@@ -168,6 +168,16 @@ final class PreviewScene implements Disposable {
         return font;
     }
 
+    /**
+     * 合图重新打包后丢弃该路径的旧缓存，让后续请求读到新的 plist / 贴图；
+     * 旧对象移入 extras 等场景销毁时再释放，保证仍引用旧合图的节点显示不受影响。
+     */
+    void invalidateAtlas(Path file) {
+        if (file == null) return;
+        Disposable old = assets.remove(file.toAbsolutePath().normalize());
+        if (old != null) extras.add(old);
+    }
+
     TextureRegion imageRegion(Node node) {
         com.badlogic.gdx.utils.JsonValue f = node.data.get("FileData");
         if (f == null) throw new IllegalArgumentException("图片没有资源路径");

@@ -63,6 +63,10 @@ public class MissingFontTest {
             config.height = 480;
             config.forceExit = false;
             config.title = "Missing font test";
+            // 同 JVM 内可能已有其它 LwjglApplication 运行过并留下静态 Gdx.gl，先清空避免第二次建上下文前误调 glViewport
+            Gdx.gl = null;
+            Gdx.gl20 = null;
+            Gdx.gl30 = null;
             new LwjglApplication(new ApplicationAdapter() {
                 @Override
                 public void create() {

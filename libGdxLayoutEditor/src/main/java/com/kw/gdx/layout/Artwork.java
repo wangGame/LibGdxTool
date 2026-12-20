@@ -113,6 +113,18 @@ final class Artwork {
      * @param art     资源库条目（单图或合图子图）
      */
     static void replaceTexture(PreviewScene scene, History history, Node node, AssetIndex.Art art) {
+        applyTexture(scene, history, node, art);
+    }
+
+    /**
+     * 仅替换节点纹理，不写入撤销栈：用于合图文件内容变化后修正引用（例如合图子图被移除后切回原单图）。
+     * 调用方需要自行标记布局已修改。
+     */
+    static void replaceTexture(PreviewScene scene, Node node, AssetIndex.Art art) {
+        applyTexture(scene, null, node, art);
+    }
+
+    private static void applyTexture(PreviewScene scene, History history, Node node, AssetIndex.Art art) {
         if (scene == null || node == null) throw new IllegalArgumentException("请先选择一张图片");
         if (art == null || !art.texture()) throw new IllegalArgumentException("请选择图片或合图子图");
         if (!(scene.actors.get(node) instanceof Image)) throw new IllegalArgumentException("请先选择一张图片");
@@ -149,7 +161,7 @@ final class Artwork {
             image.setDrawable(before);
         };
         redo.run();
-        history.record(node, false, undo, redo);
+        if (history != null) history.record(node, false, undo, redo);
     }
 
     /** 按节点九宫格设置把纹理区域包装为 Drawable（与加载器 / 九宫格对话框规则一致）。 */

@@ -60,6 +60,8 @@ final class Board extends ApplicationAdapter {
     private Gesture gesture;
     private Pose preview;
     private int pressX, pressY;
+    /** 分组保持选中时按下的子节点：拖动则移动分组，未拖动直接松开才改为选中该子节点。 */
+    private Node clickSelect;
 
     // 标尺与参考线：坐标均为布局的世界坐标，v=垂直线(x 固定)，h=水平线(y 固定)
     private final List<Float> vGuides = new ArrayList<>();
@@ -121,8 +123,12 @@ final class Board extends ApplicationAdapter {
                 return true;
             }
             if (gesture != null && button == Input.Buttons.LEFT) {
+                Node drill = clickSelect;
+                clickSelect = null;
                 drag(x, y);
+                boolean moved = preview != null;
                 finish(true);
+                if (drill != null && !moved) selection.accept(drill);
             }
             return true;
         }
@@ -190,6 +196,7 @@ final class Board extends ApplicationAdapter {
     }
 
     void finish(boolean accept) {
+        clickSelect = null;
         if (gesture == null) return;
         Gesture g = gesture;
         gesture = null;
@@ -232,6 +239,7 @@ final class Board extends ApplicationAdapter {
 
     private void begin(Vector2 point) {
         finish(true);
+        clickSelect = null;
         if (!validate.getAsBoolean()) return;
         // 分辨率预览(device != null)只影响渲染（设备框/裁剪），不再禁用交互：
         // 预览下同样可以点选与拖动，关掉弹窗后编辑体验一致，避免"只能点不能拖"。
@@ -261,18 +269,37 @@ final class Board extends ApplicationAdapter {
                 toggle.accept(hit);
                 return;
             }
-            if (multi.size() > 1 && multi.contains(hit) && multi.stream().allMatch(n -> n.parent == hit.parent)) {
-                for (Node n : multi)
-                    if (n != selected) companions.put(n, new Pose(n, scene.actors.get(n)));
-            } else selection.accept(hit == null ? scene.doc.root : hit);
-            a = scene.actors.get(selected);
+            if (keepsSelectedGroup(hit)) {
+                // 分组已选中时，按在子节点上直接准备拖动整个分组；只有没拖动就松开（纯点击）才选中子节点
+                clickSelect = hit;
+                if (multi.size() > 1 && multi.contains(selected) &&
+                        multi.stream().allMatch(n -> n.parent == selected.parent))
+                    for (Node n : multi)
+                        if (n != selected) companions.put(n, new Pose(n, scene.actors.get(n)));
+            } else {
+                if (multi.size() > 1 && multi.contains(hit) && multi.stream().allMatch(n -> n.parent == hit.parent)) {
+                    for (Node n : multi)
+                        if (n != selected) companions.put(n, new Pose(n, scene.actors.get(n)));
+                } else selection.accept(hit == null ? scene.doc.root : hit);
+                a = scene.actors.get(selected);
+            }
         }
         if (a != null && a != scene.root)
             gesture = new Gesture(selected, a, point, handle, shift(), linkedScale);
     }
 
+    /** 当前选中的是可拖动的分组，且按点命中它的后代节点。 */
+    private boolean keepsSelectedGroup(Node hit) {
+        if (hit == null || selected == null || hit == selected || selected.parent == null) return false;
+        if (!"Group".equals(selected.kind()) || !(scene.actors.get(selected) instanceof Group)) return false;
+        for (Node n = hit; n != null; n = n.parent)
+            if (n == selected) return true;
+        return false;
+    }
+
     private void drag(int x, int y) {
         if (preview == null && Math.abs(x - pressX) < 4 && Math.abs(y - pressY) < 4) return;
+        clickSelect = null;
         preview = gesture.update(world(x, y), shift());
         snap.clear();
         if (snapping && companions.isEmpty() && gesture.handle == Gesture.MOVE && !ctrl() &&

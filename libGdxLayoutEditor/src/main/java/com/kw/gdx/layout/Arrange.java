@@ -3,6 +3,7 @@ package com.kw.gdx.layout;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.kw.gdx.layout.LayoutDocument.Node;
 
 import java.util.ArrayList;
@@ -152,31 +153,47 @@ final class Arrange {
 
     /**
      * 让选中的分组重新包裹其全部子节点：收紧分组的位置与尺寸到子节点所占范围，子节点在画布上的位置保持不变。
+     * 选中的文本节点（TTF 文本 / 位图字体文本）则收紧自身尺寸，使其贴合文字实际渲染大小，锚点位置保持不变。
      * <p>
-     * 仅处理 Group 类型的选中节点（根节点、非分组节点忽略）；嵌套分组从最深层开始包裹，
-     * 全部调整合并为一次撤销步骤；已经紧贴子节点的分组不会产生历史记录。
+     * 仅处理 Group 与文本类型的选中节点（根节点、图片等忽略）；嵌套分组从最深层开始包裹（若同时选中分组与其中的文本，
+     * 文本先贴合再参与外层分组包裹），全部调整合并为一次撤销步骤；已经紧贴的节点不会产生历史记录。
      *
-     * @return 实际发生调整的分组（按包裹顺序）
+     * @return 实际发生调整的节点（按包裹顺序）
      */
     static List<Node> wrap(PreviewScene scene, History h, Collection<Node> selection, Node lead) {
         LinkedHashSet<Node> targets = new LinkedHashSet<>();
         for (Node n : selection) {
-            if (n == null || n.parent == null || !"Group".equals(n.kind())) continue;
-            if (!scene.actors.containsKey(n)) continue;
-            targets.add(n);
+            if (n == null || n.parent == null) continue;
+            Actor actor = scene.actors.get(n);
+            if (actor == null) continue;
+            if ("Group".equals(n.kind()) || isText(n, actor)) targets.add(n);
         }
-        if (targets.isEmpty()) throw new IllegalArgumentException("请先选中要包裹的分组（Group 节点）");
+        if (targets.isEmpty()) throw new IllegalArgumentException("请先选中要包裹的分组或文本节点");
         for (Node n : targets) {
-            if (n.children.isEmpty()) throw new IllegalArgumentException("分组 " + n + " 没有子节点，无法包裹");
+            if ("Group".equals(n.kind()) && n.children.isEmpty()) throw new IllegalArgumentException("分组 " + n + " 没有子节点，无法包裹");
+            if (isText(n, scene.actors.get(n))) {
+                Label label = (Label) scene.actors.get(n);
+                if (label.getText().length() == 0) throw new IllegalArgumentException("文本 " + n + " 没有文字，无法包裹");
+            }
         }
         List<Node> ordered = new ArrayList<>(targets);
         ordered.sort((a, b) -> depth(b) - depth(a));
         List<Node> changed = new ArrayList<>();
         Node undoSelection = targets.contains(lead) ? lead : ordered.get(0);
         h.together(undoSelection, false, () -> {
-            for (Node n : ordered) if (wrapOne(scene, h, n)) changed.add(n);
+            for (Node n : ordered) {
+                boolean done = "Group".equals(n.kind()) ? wrapOne(scene, h, n) : wrapText(scene, h, n);
+                if (done) changed.add(n);
+            }
         });
         return changed;
+    }
+
+    /** 文本节点判定：TTF 文本 / 位图字体文本，且预览 actor 为 Label。 */
+    static boolean isText(Node node, Actor actor) {
+        if (node == null || !(actor instanceof Label)) return false;
+        String kind = node.kind();
+        return "Text".equals(kind) || "BitmapFont".equals(kind);
     }
 
     private static int depth(Node n) {
@@ -247,6 +264,33 @@ final class Arrange {
             }
         }
         return changed;
+    }
+
+    /** 文本节点包裹：把 Size 收紧到文字当前字体 / 字号缩放下的实际渲染宽高，锚点（Position）在画布上保持不动。 */
+    private static boolean wrapText(PreviewScene scene, History h, Node node) {
+        Actor actor = scene.actors.get(node);
+        if (!(actor instanceof Label)) return false;
+        Label label = (Label) actor;
+        if (label.getText().length() == 0) throw new IllegalArgumentException("文本 " + node + " 没有文字，无法包裹");
+        // 自动换行的标签按当前宽度折行，包裹只收紧高度；普通标签宽高都收紧到文字首选尺寸。
+        float rawW = label.getWrap() ? label.getWidth() : label.getPrefWidth();
+        float rawH = label.getPrefHeight();
+        if (!(Float.isFinite(rawW) && Float.isFinite(rawH)) || !(rawW > 0f) || !(rawH > 0f))
+            throw new IllegalArgumentException("文本 " + node + " 无法计算文字尺寸，不能包裹");
+        float w = round(rawW), hgt = round(rawH);
+        if (!(w > 0f) || !(hgt > 0f)) throw new IllegalArgumentException("文本 " + node + " 无法计算文字尺寸，不能包裹");
+
+        Pose before = new Pose(node, actor);
+        Pose after = new Pose(before);
+        after.w = w;
+        after.h = hgt;
+        // 保持锚点（Position）不动：新左下角 = 旧左下角 + 锚点比例 × 尺寸差
+        after.x = before.x + before.ax * (before.w - w);
+        after.y = before.y + before.ay * (before.h - hgt);
+        if (!after.valid()) throw new IllegalArgumentException("文本 " + node + " 包裹后的范围超出可保存范围");
+        if (after.changes(node.data, before).isEmpty()) return false;
+        h.edit(node, actor, before, after);
+        return true;
     }
 
     /**

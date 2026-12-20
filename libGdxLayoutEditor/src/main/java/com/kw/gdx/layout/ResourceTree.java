@@ -1,5 +1,6 @@
 package com.kw.gdx.layout;
 
+import static com.kw.gdx.layout.Style.ACTIVE;
 import static com.kw.gdx.layout.Style.BLUE;
 import static com.kw.gdx.layout.Style.GOLD;
 import static com.kw.gdx.layout.Style.MINT;
@@ -11,6 +12,7 @@ import static com.kw.gdx.layout.Style.treeIcon;
 import java.awt.Color;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,6 +35,7 @@ import javax.swing.tree.TreeSelectionModel;
 final class ResourceTree {
     final JTree tree = new SceneTree(true);
     private final Map<Path, DefaultMutableTreeNode> nodes = new HashMap<>();
+    private Path hoverAtlas;
 
     ResourceTree(Consumer<Object> select) {
         tree.setModel(null);
@@ -82,10 +85,17 @@ final class ResourceTree {
             } else {
                 name = "";
             }
-            JLabel cell = label(name, SMALL, selected ? MINT : color);
-            cell.setIcon(treeIcon(kind, selected ? MINT : color));
+            boolean dropHover = key instanceof Path && key.equals(hoverAtlas);
+            JLabel cell = label(name, SMALL, selected || dropHover ? MINT : color);
+            cell.setIcon(treeIcon(kind, selected || dropHover ? MINT : color));
             cell.setBorder(new EmptyBorder(0, 2, 0, 6));
-            cell.setToolTipText(key instanceof Path ? key.toString() : name);
+            if (dropHover) {
+                cell.setOpaque(true);
+                cell.setBackground(ACTIVE);
+            }
+            cell.setToolTipText(key instanceof Path
+                    ? key + (AtlasManifest.isManifest((Path) key) ? "    ·    把「单图」拖到这里合成合图" : "")
+                    : name);
             return cell;
         });
         ToolTipManager.sharedInstance().registerComponent(tree);
@@ -97,7 +107,7 @@ final class ResourceTree {
 
     static boolean pack(Path path) {
         String s = path.toString().toLowerCase(Locale.ROOT);
-        return s.endsWith(".atlas") || s.endsWith(".plist");
+        return s.endsWith(".atlas") || s.endsWith(".plist") || AtlasManifest.isManifest(path);
     }
 
     static boolean includes(Object key, Path file) {
@@ -110,6 +120,54 @@ final class ResourceTree {
     }
 
     void open(List<Path> files) {
+        rebuild(files);
+        tree.setSelectionRow(0);
+    }
+
+    /** 项目内新增资源后刷新树：保留当前选中的目录 / 分类与展开状态。 */
+    void reload(List<Path> files) {
+        Object selected = selectedKey();
+        Set<Object> expanded = new HashSet<>();
+        for (int i = 0; i < tree.getRowCount(); i++) {
+            if (!tree.isExpanded(i)) continue;
+            TreePath path = tree.getPathForRow(i);
+            Object node = path == null ? null : path.getLastPathComponent();
+            if (node instanceof DefaultMutableTreeNode) {
+                Object key = ((DefaultMutableTreeNode) node).getUserObject();
+                if (key instanceof Path || key instanceof Category) expanded.add(key);
+            }
+        }
+        DefaultMutableTreeNode model = rebuild(files);
+        for (Object key : expanded) {
+            DefaultMutableTreeNode node = key instanceof Path ? nodes.get((Path) key) : find(model, key);
+            if (node != null) tree.expandPath(new TreePath(node.getPath()));
+        }
+        DefaultMutableTreeNode target = find(model, selected);
+        if (target == null) {
+            tree.setSelectionRow(0);
+            return;
+        }
+        TreePath path = new TreePath(target.getPath());
+        for (TreePath parent = path.getParentPath(); parent != null; parent = parent.getParentPath())
+            tree.expandPath(parent);
+        tree.setSelectionPath(path);
+    }
+
+    private Object selectedKey() {
+        Object node = tree.getLastSelectedPathComponent();
+        return node instanceof DefaultMutableTreeNode ? ((DefaultMutableTreeNode) node).getUserObject() : null;
+    }
+
+    private DefaultMutableTreeNode find(DefaultMutableTreeNode node, Object key) {
+        if (key != null && key.equals(node.getUserObject())) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            DefaultMutableTreeNode found = find((DefaultMutableTreeNode) node.getChildAt(i), key);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private DefaultMutableTreeNode rebuild(List<Path> files) {
         nodes.clear();
         DefaultMutableTreeNode root = new DefaultMutableTreeNode("资源");
         DefaultMutableTreeNode atlases = new DefaultMutableTreeNode(Category.PACKS);
@@ -125,13 +183,20 @@ final class ResourceTree {
                 atlases.add(new DefaultMutableTreeNode(file, false));
             }
         tree.setModel(new DefaultTreeModel(root));
-        tree.setSelectionRow(0);
+        return root;
     }
 
     private void add(DefaultMutableTreeNode root, Path path, boolean folder) {
         DefaultMutableTreeNode node = new DefaultMutableTreeNode(path, folder);
         nodes.put(path, node);
         nodes.getOrDefault(path.getParent(), root).add(node);
+    }
+
+    /** 拖动单图经过可编辑合图文件时高亮目标行；传 null 清除。 */
+    void hoverAtlas(Path relative) {
+        if (java.util.Objects.equals(hoverAtlas, relative)) return;
+        hoverAtlas = relative;
+        tree.repaint();
     }
 
     void reveal(Path path) {

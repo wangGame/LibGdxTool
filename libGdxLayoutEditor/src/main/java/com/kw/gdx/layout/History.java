@@ -49,6 +49,16 @@ final class History {
         saved = revision;
     }
 
+    /**
+     * 登记一次不进入撤销栈的布局修改（例如合图子图被移除后节点引用自动切回单图）：
+     * 标记为未保存并丢弃重做栈；已有撤销记录保留，但对它们的撤销 / 重做不会撤回这次修改。
+     */
+    void touch() {
+        revision = ++sequence;
+        saved = -1;
+        future.clear();
+    }
+
     void record(Node node, boolean insertion, Runnable undo, Runnable redo) {
         record(insertion ? node.parent : node, node, undo, redo);
     }

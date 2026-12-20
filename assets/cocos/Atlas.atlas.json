@@ -1,0 +1,11 @@
+{
+"Version": 1,
+"Atlas": "Atlas.plist",
+"Page": "Atlas.png",
+"Images": [
+	{
+		"Source": "board/bg.png",
+		"Region": "cocos/board/bg"
+	}
+]
+}

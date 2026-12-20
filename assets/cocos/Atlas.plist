@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>frames</key>
+	<dict>
+		<key>cocos/board/bg.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{2,2},{1080,1918}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{1080,1918}</string>
+		</dict>
+	</dict>
+	<key>metadata</key>
+	<dict>
+		<key>format</key>
+		<integer>2</integer>
+		<key>textureFileName</key>
+		<string>Atlas.png</string>
+		<key>realTextureFileName</key>
+		<string>Atlas.png</string>
+		<key>size</key>
+		<string>{2048,2048}</string>
+	</dict>
+	<key>texture</key>
+	<dict>
+		<key>width</key>
+		<integer>2048</integer>
+		<key>height</key>
+		<integer>2048</integer>
+	</dict>
+</dict>
+</plist>

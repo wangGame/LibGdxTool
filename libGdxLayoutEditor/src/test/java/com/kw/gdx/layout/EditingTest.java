@@ -46,6 +46,33 @@ public class EditingTest {
         assertEquals(a.y,b.y,.002);
     }
 
+    @Test public void touchMarksDirtyAndClearsRedoWithoutAddingUndoStep() {
+        history.edit(node, actor, new Pose(node, actor), moved(10));
+        history.markSaved();
+        history.edit(node, actor, new Pose(node, actor), moved(20));
+        history.step(false);
+        assertTrue(history.canRedo());
+        assertFalse(history.dirty());
+
+        history.touch();
+        assertTrue("touch 应把布局标记为未保存", history.dirty());
+        assertFalse("touch 后不应保留重做栈", history.canRedo());
+        assertTrue("touch 不进入撤销栈，但已有撤销记录仍保留", history.canUndo());
+        history.markSaved();
+        assertFalse(history.dirty());
+
+        Node undone = history.step(false);
+        assertEquals(node, undone);
+        assertTrue("撤销到旧记录后相对 touch 状态应为未保存", history.dirty());
+        assertTrue(history.canRedo());
+    }
+
+    private Pose moved(float dx) {
+        Pose after = new Pose(node, actor);
+        after.x += dx;
+        return after;
+    }
+
     @Test public void nestedDragUsesParentSpaceAndDoesNotAccumulate() {
         Group parent=new Group();
         parent.setPosition(100,200);
