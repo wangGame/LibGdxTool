@@ -263,35 +263,46 @@ public final class LayoutStudio extends JFrame {
         bar.add(project);
         JButton refresh = button("刷新目录", this::refreshProject);
         refresh.setToolTipText("重新扫描项目目录（F5）：外部新增 / 删除的图片、布局、字体等会立即出现在资源与布局列表中；当前画布不会被重新加载");
-        // 低频操作收进二级菜单，顶部只留下撤销 / 重做 / 保存 / 刷新这些高频按钮。
-        JPopupMenu moreMenu = new JPopupMenu();
-        moreMenu.setLightWeightPopupEnabled(false);
-        menuItem(moreMenu, "Inspector", "打开 Scene2D 调试面板：查看场景树、实时属性、动作与监听器", () -> {
-            if (!ready()) return;
-            if (runtime == null) {
-                runtime = new RuntimePanel(this, board, this::ready, this::select);
-                ImeGuard.disable(runtime);
-            }
-            runtime.setVisible(true);
-            runtime.toFront();
-        });
-        moreMenu.addSeparator();
-        menuItem(moreMenu, "+  Group", "在画布新增一个空 Group 节点（与画布工具栏的「分组」不同）", () -> place(null, null));
-        moreMenu.addSeparator();
-        menuItem(moreMenu, "另存为", "把当前布局保存为一个新的 .layout.json", () -> save(true));
-        menuItem(moreMenu, "导出合图", "把项目资源打成 .atlas.json / .plist / .png", this::exportAtlas);
-        moreMenu.addSeparator();
-        menuItem(moreMenu, "导入 CSD", "把 Cocos Studio .csd 转成当前可编辑的布局 JSON", this::importCsd);
-        menuItem(moreMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
-        menuItem(moreMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（有蒙版 / 透明度请用 PS 脚本切图）", this::importPsd);
-        menuItem(moreMenu, "导入切图", "导入早期切图描述 JSON 并生成编辑器布局", this::importSlices);
-        moreMenu.addSeparator();
-        menuItem(moreMenu, "完成导出", "把所有布局 JSON 与实际用到的资源复制到输出目录：合图整张带走、位图字体连贴图一起带走；建议选择空目录，已存在的无关文件不会被删除", this::finishExport);
-        menuItem(moreMenu, "生成代码", "为当前布局生成 dominoes 风格 Java 代码：只对属性面板标记过的节点输出 findActor；「加点击监听」生成空点击回调，「加动画调用」生成 addAction（完整 Dialog 类 + initView 片段）", this::generateCode);
-        JButton more = button("更多 ▾");
-        more.setToolTipText("低频操作：Inspector、Group、另存为、导入 / 导出、完成导出、生成代码");
-        more.addActionListener(e -> moreMenu.show(more, 0, more.getHeight()));
-        bar.add(row(undo, redo, divider(), save, refresh, divider(), more), BorderLayout.EAST);
+        // 只把 PSD / CSD 这类格式互转收进二级菜单，其余操作仍直接放在顶部。
+        JPopupMenu formatMenu = new JPopupMenu();
+        formatMenu.setLightWeightPopupEnabled(false);
+        menuItem(formatMenu, "导入 CSD", "把 Cocos Studio .csd 转成当前可编辑的布局 JSON", this::importCsd);
+        menuItem(formatMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
+        formatMenu.addSeparator();
+        menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（有蒙版 / 透明度请用 PS 脚本切图）", this::importPsd);
+        JButton formatMore = button("导入导出 ▾");
+        formatMore.setToolTipText("格式互转：导入 / 导出 CSD、导入 PSD");
+        formatMore.addActionListener(e -> formatMenu.show(formatMore, 0, formatMore.getHeight()));
+        JButton finish = button("完成导出", this::finishExport);
+        finish.setToolTipText("把所有布局 JSON 与实际用到的资源复制到输出目录：合图整张带走、位图字体连贴图一起带走；建议选择空目录，已存在的无关文件不会被删除");
+        JButton genCode = button("生成代码", this::generateCode);
+        genCode.setToolTipText("为当前布局生成 dominoes 风格 Java 代码：只对属性面板标记过的节点输出 findActor；「加点击监听」生成空点击回调，「加动画调用」生成 addAction（完整 Dialog 类 + initView 片段）");
+        bar.add(
+                row(
+                        button("Inspector", () -> {
+                            if (!ready()) return;
+                            if (runtime == null) {
+                                runtime = new RuntimePanel(this, board, this::ready, this::select);
+                                ImeGuard.disable(runtime);
+                            }
+                            runtime.setVisible(true);
+                            runtime.toFront();
+                        }),
+                        divider(),
+                        button("+  Group", () -> place(null, null)),
+                        undo,
+                        redo,
+                        divider(),
+                        save,
+                        refresh,
+                        button("另存为", () -> save(true)),
+                        button("导出合图", this::exportAtlas),
+                        formatMore,
+                        button("导入切图", this::importSlices),
+                        finish,
+                        genCode),
+                BorderLayout.EAST
+        );
         main.add(bar, BorderLayout.NORTH);
 
         JPanel browser = left();
