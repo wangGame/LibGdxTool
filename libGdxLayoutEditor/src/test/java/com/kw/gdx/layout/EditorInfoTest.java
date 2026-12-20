@@ -1,11 +1,16 @@
 package com.kw.gdx.layout;
+import com.kw.gdx.layout.LayoutStudio;
+import com.kw.gdx.layout.canvas.Artwork;
+import com.kw.gdx.layout.core.LayoutDocument;
+import com.kw.gdx.layout.core.LayoutDocument.Node;
+
+
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.badlogic.gdx.utils.JsonValue;
-import com.kw.gdx.layout.LayoutDocument.Node;
 
 import javax.swing.JCheckBox;
 

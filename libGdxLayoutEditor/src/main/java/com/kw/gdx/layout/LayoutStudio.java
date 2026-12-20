@@ -1,31 +1,82 @@
 package com.kw.gdx.layout;
+import com.kw.gdx.layout.edit.LayerOrder.Move;
+import static com.kw.gdx.layout.ui.Style.ACTIVE;
+import static com.kw.gdx.layout.ui.Style.BACK;
+import static com.kw.gdx.layout.ui.Style.BLUE;
+import static com.kw.gdx.layout.ui.Style.BODY;
+import static com.kw.gdx.layout.ui.Style.BOLD;
+import static com.kw.gdx.layout.ui.Style.DIM;
+import static com.kw.gdx.layout.ui.Style.GOLD;
+import static com.kw.gdx.layout.ui.Style.LINE;
+import static com.kw.gdx.layout.ui.Style.MINT;
+import static com.kw.gdx.layout.ui.Style.PANEL;
+import static com.kw.gdx.layout.ui.Style.SMALL;
+import static com.kw.gdx.layout.ui.Style.TEXT;
+import static com.kw.gdx.layout.ui.Style.button;
+import static com.kw.gdx.layout.ui.Style.divider;
+import static com.kw.gdx.layout.ui.Style.field;
+import static com.kw.gdx.layout.ui.Style.label;
+import static com.kw.gdx.layout.ui.Style.panel;
+import static com.kw.gdx.layout.ui.Style.primary;
+import static com.kw.gdx.layout.ui.Style.row;
+import static com.kw.gdx.layout.ui.Style.scroll;
 
-import static com.kw.gdx.layout.Style.ACTIVE;
-import static com.kw.gdx.layout.Style.BACK;
-import static com.kw.gdx.layout.Style.BLUE;
-import static com.kw.gdx.layout.Style.BODY;
-import static com.kw.gdx.layout.Style.BOLD;
-import static com.kw.gdx.layout.Style.DIM;
-import static com.kw.gdx.layout.Style.GOLD;
-import static com.kw.gdx.layout.Style.LINE;
-import static com.kw.gdx.layout.Style.MINT;
-import static com.kw.gdx.layout.Style.PANEL;
-import static com.kw.gdx.layout.Style.SMALL;
-import static com.kw.gdx.layout.Style.TEXT;
-import static com.kw.gdx.layout.Style.button;
-import static com.kw.gdx.layout.Style.divider;
-import static com.kw.gdx.layout.Style.field;
-import static com.kw.gdx.layout.Style.label;
-import static com.kw.gdx.layout.Style.panel;
-import static com.kw.gdx.layout.Style.primary;
-import static com.kw.gdx.layout.Style.row;
-import static com.kw.gdx.layout.Style.scroll;
+import com.kw.gdx.layout.LayoutStudio;
+import com.kw.gdx.layout.animation.AnimationEditor;
+import com.kw.gdx.layout.animation.AnimationPreviewDialog;
+import com.kw.gdx.layout.asset.AssetFiles;
+import com.kw.gdx.layout.asset.AssetFolders;
+import com.kw.gdx.layout.asset.AssetIndex;
+import com.kw.gdx.layout.asset.AtlasExport;
+import com.kw.gdx.layout.asset.AtlasManifest;
+import com.kw.gdx.layout.asset.ImageImport;
+import com.kw.gdx.layout.asset.ResourceReferences;
+import com.kw.gdx.layout.canvas.Artwork;
+import com.kw.gdx.layout.canvas.Board;
+import com.kw.gdx.layout.canvas.DeviceFrame;
+import com.kw.gdx.layout.canvas.PreviewScene;
+import com.kw.gdx.layout.canvas.Ruler;
+import com.kw.gdx.layout.canvas.SceneTree;
+import com.kw.gdx.layout.codegen.CodeDialog;
+import com.kw.gdx.layout.codegen.LayoutCodeGen;
+import com.kw.gdx.layout.core.CodeGenMarks;
+import com.kw.gdx.layout.core.History;
+import com.kw.gdx.layout.core.LayoutAnim;
+import com.kw.gdx.layout.core.LayoutDocument;
+import com.kw.gdx.layout.core.LayoutDocument.Node;
+import com.kw.gdx.layout.core.LayoutFile;
+import com.kw.gdx.layout.core.Pose;
+import com.kw.gdx.layout.core.Prefab;
+import com.kw.gdx.layout.edit.Arrange;
+import com.kw.gdx.layout.edit.LayerOrder;
+import com.kw.gdx.layout.edit.Reparent;
+import com.kw.gdx.layout.io.CsdFormat;
+import com.kw.gdx.layout.io.FinalExport;
+import com.kw.gdx.layout.io.NinePatchShrinkDialog;
+import com.kw.gdx.layout.io.PsBatch;
+import com.kw.gdx.layout.io.PsdFormat;
+import com.kw.gdx.layout.io.SlicedImportFormat;
+import com.kw.gdx.layout.ui.AuditReport;
+import com.kw.gdx.layout.ui.Dialogs;
+import com.kw.gdx.layout.ui.GuideDialog;
+import com.kw.gdx.layout.ui.LayoutBrowser;
+import com.kw.gdx.layout.ui.Library;
+import com.kw.gdx.layout.ui.PropertiesPanel;
+import com.kw.gdx.layout.ui.RuntimePanel;
+import com.kw.gdx.layout.ui.Style;
+import com.kw.gdx.layout.ui.WelcomePanel;
+import com.kw.gdx.layout.util.AutoSave;
+import com.kw.gdx.layout.util.ImeGuard;
+import com.kw.gdx.layout.util.RecentProjects;
+import com.kw.gdx.layout.util.RecoveryDraft;
+import com.kw.gdx.layout.util.SystemFiles;
+
+
+
 
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.backends.lwjgl.LwjglCanvas;
-import com.kw.gdx.layout.LayerOrder.Move;
-import com.kw.gdx.layout.LayoutDocument.Node;
 
 import java.awt.BorderLayout;
 import java.awt.Canvas;
@@ -463,6 +514,8 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
+    // ════ 一、入口与通用工具 ════
+
     public static void main(String[] args) {
         // 打包后的 exe 从开始菜单启动时工作目录不是仓库根目录：
         // 允许用参数 / -Dlayoutstudio.project / LAYOUT_STUDIO_REPO 指定仓库，
@@ -511,7 +564,7 @@ public final class LayoutStudio extends JFrame {
     }
 
     // 从布局文件路径向上寻找 assets 目录作为资源相对路径基准；找不到时用布局文件所在目录。
-    static Path assetRoot(Path file) {
+    public static Path assetRoot(Path file) {
         for (Path p = file.getParent(); p != null && p.getFileName() != null; p = p.getParent())
             if (p.getFileName().toString().equalsIgnoreCase("assets")) return p;
         return file.getParent();
@@ -526,7 +579,7 @@ public final class LayoutStudio extends JFrame {
         return item;
     }
 
-    static JSplitPane split(boolean horizontal, JComponent first, JComponent second, double weight) {
+    public static JSplitPane split(boolean horizontal, JComponent first, JComponent second, double weight) {
         JSplitPane split = new JSplitPane(horizontal ? JSplitPane.HORIZONTAL_SPLIT : JSplitPane.VERTICAL_SPLIT, true, first, second);
         split.setUI(new javax.swing.plaf.basic.BasicSplitPaneUI() {
             @Override
@@ -834,6 +887,8 @@ public final class LayoutStudio extends JFrame {
     }
 
     /** 切换节点的锁定状态：锁定后不可在画布或场景树中选中，点击会穿透到子节点 / 下层节点。 */
+    // ════ 二、场景树编辑 ════
+
     private void toggleLock(Node node) {
         if (loading || board.scene == null || node == null || node.parent == null) return;
         boolean lock = !locked.contains(node);
@@ -942,12 +997,16 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    // ════ 三、项目与首页 ════
+
     private void refreshFiles() {
         if (index == null) return;
         layouts.refresh(index, filter.getText());
     }
 
     // 把新建或导入的布局登记到 AssetIndex 并打开到画布。
+    // ════ 四、布局树与文件管理 ════
+
     private void registerLayout(Path target) {
         if (index == null || !target.startsWith(index.root)) return;
         Path rel = index.root.relativize(target);
@@ -1354,7 +1413,7 @@ public final class LayoutStudio extends JFrame {
     }
 
     /** 校验「存放位置 + 项目名称」，返回将要创建的项目目录；名称非法时抛出带提示的异常。 */
-    static Path projectDestination(String location, String name) {
+    public static Path projectDestination(String location, String name) {
         String parentText = location == null ? "" : location.trim();
         if (parentText.isEmpty()) throw new IllegalArgumentException("请选择项目存放位置");
         Path parent;
@@ -1376,7 +1435,7 @@ public final class LayoutStudio extends JFrame {
     }
 
     /** 创建项目目录：不存在则新建；已是空目录直接沿用；同名文件或非空目录拒绝并给出提示。 */
-    static void prepareProjectFolder(Path target) {
+    public static void prepareProjectFolder(Path target) {
         try {
             if (Files.exists(target)) {
                 if (!Files.isDirectory(target)) throw new IllegalArgumentException("同名文件已存在    " + target);
@@ -1532,7 +1591,7 @@ public final class LayoutStudio extends JFrame {
      * 选中节点的摘要：多选时显示数量，根节点显示画布尺寸，普通节点显示类型、名称与位置尺寸。
      * box 为 [x, y, w, h]（场景坐标），为空时省略几何信息。
      */
-    static String selectionInfo(Node selected, Node root, int multi, float rootWidth, float rootHeight, float[] box) {
+    public static String selectionInfo(Node selected, Node root, int multi, float rootWidth, float rootHeight, float[] box) {
         if (multi > 1) return "多选 " + multi + " 项";
         if (selected == null) return "未选中";
         if (selected == root) return "根节点   " + Math.round(rootWidth) + " × " + Math.round(rootHeight);
@@ -1543,6 +1602,8 @@ public final class LayoutStudio extends JFrame {
                     .append(" @ ").append(Math.round(box[0])).append(", ").append(Math.round(box[1]));
         return text.toString();
     }
+
+    // ════ 五、属性面板与状态栏 ════
 
     private void zoomChanged(String text) {
         zoom.setText(text);
@@ -1652,6 +1713,8 @@ public final class LayoutStudio extends JFrame {
      * 在项目资源目录内新建文件夹（支持在所选目录下建子文件夹）。
      * 创建后刷新资源树并自动选中新文件夹；把图片拖到目录树节点或画布即可放入该目录。
      */
+    // ════ 六、资源与合图 ════
+
     private void newFolder(Path parent) {
         if (loading || index == null) return;
         Path dir = parent == null ? index.root : parent.toAbsolutePath().normalize();
@@ -1984,7 +2047,7 @@ public final class LayoutStudio extends JFrame {
      *
      * @return 实际切换的节点数
      */
-    static int rebindRemovedRegion(PreviewScene scene, Path plist, String region, Path sourceFile) {
+    public static int rebindRemovedRegion(PreviewScene scene, Path plist, String region, Path sourceFile) {
         if (scene == null || plist == null || region == null) return 0;
         scene.invalidateAtlas(plist);
         if (sourceFile == null || !Files.isRegularFile(sourceFile)) return 0;
@@ -2044,6 +2107,8 @@ public final class LayoutStudio extends JFrame {
      * 保留原 .csd 不动（仍需 Cocos Studio 打开时可直接用），转换完成后打开该项目。
      * 原地转换让 JSON 里的图片相对路径天然命中原资源，无需复制图片。
      */
+    // ════ 七、格式导入导出 ════
+
     private void importCsd() {
         if (loading) return;
         Path start = index == null ? Paths.get(".") : index.projectRoot();
@@ -2117,8 +2182,8 @@ public final class LayoutStudio extends JFrame {
 
     /** CSD 批量导入结果：成功转换的布局 + 因目标 JSON 更新而跳过的数量。 */
     private static final class CsdImportResult {
-        final List<Path> written = new ArrayList<>();
-        int skipped;
+        public final List<Path> written = new ArrayList<>();
+        public int skipped;
     }
 
     /**
@@ -2285,9 +2350,9 @@ public final class LayoutStudio extends JFrame {
 
     /** PSD 批量导入结果。 */
     private static final class PsdImportResult {
-        final List<Path> written = new ArrayList<>();
-        final List<String> failed = new ArrayList<>();
-        int skipped, images, nodes;
+        public final List<Path> written = new ArrayList<>();
+        public final List<String> failed = new ArrayList<>();
+        public int skipped, images, nodes;
     }
 
     /**
@@ -2344,9 +2409,9 @@ public final class LayoutStudio extends JFrame {
 
     /** Photoshop 切图批量导入结果。 */
     private static final class SlicedImportResult {
-        final List<Path> written = new ArrayList<>();
-        final List<String> failed = new ArrayList<>();
-        int skipped, nodes, missing;
+        public final List<Path> written = new ArrayList<>();
+        public final List<String> failed = new ArrayList<>();
+        public int skipped, nodes, missing;
     }
 
     /**
@@ -2387,6 +2452,8 @@ public final class LayoutStudio extends JFrame {
     }
 
     /** 属性面板「加动画调用 / 加点击监听」：切换当前节点的代码生成标记，写入撤销栈并刷新。 */
+    // ════ 八、动画与代码生成 ════
+
     private void toggleCodeGen(Node node, String kind) {
         if (board.blocked || node == null || node.parent == null) return;
         if (file != null && !properties.apply()) return;
@@ -2609,7 +2676,7 @@ public final class LayoutStudio extends JFrame {
                 closeAnimationPreview();
                 board.blocked = loading = true;
                 new SwingWorker<AssetIndex, Void>() {
-                    RecoveryDraft.Snapshot snapshot;
+                    public RecoveryDraft.Snapshot snapshot;
                     protected AssetIndex doInBackground() throws Exception {
                         snapshot = draft.read();
                         if (!Files.isDirectory(snapshot.root))

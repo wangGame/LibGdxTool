@@ -71,8 +71,23 @@ JAVA_HOME=<JDK21 目录> ./gradlew :libGdxLayoutEditor:zipJpackage
 
 ### 二次开发
 
-- 源码主要在 `libGdxLayoutEditor/src/main/java/com/kw/gdx/layout/`，测试在同模块 `src/test/`。
-- `./gradlew :libGdxLayoutEditor:test` 跑单元测试；`:libGdxLayoutEditor:checkLayouts` 用桌面 OpenGL 渲染检查布局。
+源码在 `libGdxLayoutEditor/src/main/java/com/kw/gdx/layout/`，**按功能分成 9 个包**，测试在 `src/test/java/com/kw/gdx/layout/` 下按同样的包组织，看一个类就能在同包目录找到它的测试。每个包的 `package-info.java` 有一句话职责说明，建议从这个文件开始读。
+
+| 包 | 职责 | 建议阅读顺序 |
+| --- | --- | --- |
+| `core` | 数据模型：布局文档 `LayoutDocument.Node`、坐标 `Pose`、撤销 `History`、预制体、动画数据 `LayoutAnim`、代码生成标记 | ① 从这里入门 |
+| `canvas` | 画布与渲染：唯一 LWJGL 画布 `Board`、离屏场景 `PreviewScene`、外观工厂 `Artwork`、标尺、场景树 | ② 看布局怎么显示 |
+| `asset` | 资源与合图：资源索引 `AssetIndex`、目录/文件增删改名、合图 `AtlasManifest`、图片导入 | ③ 看资源怎么管理 |
+| `edit` | 编辑操作：对齐 `Arrange`、层级 `LayerOrder`、重挂载 `Reparent`、静态检查 `LayoutAudit` | ④ 看节点怎么改 |
+| `ui` | Swing 面板与样式：属性面板 `PropertiesPanel`、资源面板 `Library`、布局树、弹窗 `Dialogs`、配色 `Style` | ⑤ 看界面怎么拼 |
+| `animation` | 动画配置面板 `AnimationEditor`、Spine/粒子离屏预览 `AnimationPreview(Dialog)` | ⑥ |
+| `io` | 格式转换：CSD / PSD / 后台 PS 切图 `PsBatch`、九宫格、完成导出 `FinalExport` | ⑦ |
+| `codegen` | 生成 dominoes 风格 Java：`LayoutCodeGen`、`CodeDialog` | ⑧ |
+| `util` | 输入法防护、系统文件管理器、最近项目、自动保存 / 草稿恢复 | ⑨ |
+
+根包 `com.kw.gdx.layout` 只保留入口 `LayoutStudio`（用 `// ════ 一、… ════` 按职责分成 8 个区：入口工具 / 场景树 / 项目首页 / 布局树 / 属性状态 / 资源合图 / 导入导出 / 动画代码）。`PreviewCheck` 也在根包，由 `checkLayouts` 任务调用。
+
+- `./gradlew :libGdxLayoutEditor:test` 跑单元测试（222 项）；`:libGdxLayoutEditor:checkLayouts` 用桌面 OpenGL 渲染检查布局。
 - 图标源文件由 `libGdxLayoutEditor/tools/GenerateIcon.java` 生成（JDK 21 直接 `java GenerateIcon.java <输出目录>`），产物在 `libGdxLayoutEditor/icons/` 与 `src/main/resources/com/kw/gdx/layout/`。
 
 ## 发布状态 (GitHub Packages)
