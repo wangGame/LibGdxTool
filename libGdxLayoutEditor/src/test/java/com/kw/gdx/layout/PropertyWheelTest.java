@@ -81,7 +81,8 @@ public class PropertyWheelTest {
             actor.setX(201.75363f);
             actor.setScaleY(1.23456f);
             panel.refresh();
-            assertEquals("201.75",x.getText());
+            // 位置栏显示锚点位置（左下角 + 锚点比例 × 尺寸），不再是左下角
+            assertEquals("321.75",x.getText());
             assertEquals("1.23",scaleY.getText());
             angle.setText("12");
             angle.postActionEvent();

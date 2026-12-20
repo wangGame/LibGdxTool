@@ -71,6 +71,8 @@ final class Board extends ApplicationAdapter {
     private int dragGuideAxis = -1, dragGuideIndex = -1; // 0=v, 1=h
     private List<Float> dragGuideTargets = Collections.emptyList(); // 拖动参考线时的吸附候选
     private int mouseX = -1, mouseY = -1; // GL 像素坐标，供标尺指针标记使用
+    /** 独立的动画预览（离屏 FBO 渲染，不打断当前布局编辑；弹窗关闭后释放）。 */
+    private AnimationPreview animationPreview;
 
     private final InputAdapter input = new InputAdapter() {
         int lastX, lastY;
@@ -193,6 +195,19 @@ final class Board extends ApplicationAdapter {
 
     void enqueue(Runnable action) {
         jobs.add(action);
+    }
+
+    /** 挂接动画预览：之后每帧在 GL 上下文中离屏渲染预览内容。 */
+    void attachPreview(AnimationPreview target) {
+        if (animationPreview != null && animationPreview != target) enqueue(animationPreview::dispose);
+        animationPreview = target;
+    }
+
+    /** 卸载并释放预览的 GL 资源（在下一个 GL 帧执行释放，保证资源在正确的上下文中销毁）。 */
+    void detachPreview(AnimationPreview target) {
+        if (target == null) return;
+        if (animationPreview == target) animationPreview = null;
+        enqueue(target::dispose);
     }
 
     void finish(boolean accept) {
@@ -385,6 +400,21 @@ final class Board extends ApplicationAdapter {
     void clearGuides() {
         vGuides.clear();
         hGuides.clear();
+        dragGuideAxis = dragGuideIndex = -1;
+        dragGuideTargets = Collections.emptyList();
+        fireView();
+    }
+
+    /**
+     * 用给定坐标整体替换某一方向的参考线（axis：0 = 垂直 X，1 = 水平 Y），
+     * 供「参考线位置」弹窗统一应用精确坐标；null / 非有限值会被忽略。
+     */
+    void setGuides(int axis, List<Float> values) {
+        List<Float> target = guides(axis);
+        target.clear();
+        if (values != null)
+            for (Float value : values)
+                if (value != null && Float.isFinite(value)) target.add(value);
         dragGuideAxis = dragGuideIndex = -1;
         dragGuideTargets = Collections.emptyList();
         fireView();
@@ -606,6 +636,19 @@ final class Board extends ApplicationAdapter {
             }
         }
         ScreenUtils.clear(0.031f, 0.039f, 0.055f, 1);
+        AnimationPreview activePreview = animationPreview;
+        if (activePreview != null) {
+            // 预览在独立 FrameBuffer 中渲染并回读给 Swing 弹窗；这里结束后恢复主画布的视口与混合状态
+            try {
+                activePreview.render(Gdx.graphics.getDeltaTime());
+            } catch (RuntimeException ex) {
+                ex.printStackTrace();
+            }
+            Gdx.gl.glViewport(0, 0, Math.max(1, Gdx.graphics.getWidth()), Math.max(1, Gdx.graphics.getHeight()));
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        }
         if (scene == null || Gdx.graphics.getWidth() <= 0 || Gdx.graphics.getHeight() <= 0) return;
         OrthographicCamera camera = (OrthographicCamera) stage.getCamera();
         camera.zoom = 1 / scale;
@@ -841,6 +884,10 @@ final class Board extends ApplicationAdapter {
 
     @Override
     public void dispose() {
+        if (animationPreview != null) {
+            animationPreview.dispose();
+            animationPreview = null;
+        }
         if (scene != null) scene.dispose();
         if (stage != null) stage.dispose();
         if (shapes != null) shapes.dispose();

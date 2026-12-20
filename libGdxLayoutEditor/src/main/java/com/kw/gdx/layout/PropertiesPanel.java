@@ -141,7 +141,9 @@ final class PropertiesPanel extends JPanel {
         for (JTextField input : numeric) input.addMouseWheelListener(this::adjust);
         lines.setOpaque(false);
         lines.add(line("名称", name));
-        lines.add(line("位置", x, y));
+        JPanel position = line("位置", x, y);
+        position.setToolTipText("锚点位置（与布局 JSON 的 Position 一致），不是节点左下角；改锚点时该位置保持不变");
+        lines.add(position);
         lines.add(line("大小", w, h));
         JPanel scale = line("缩放", sx, sy);
         JCheckBox link = check("联动");
@@ -702,21 +704,25 @@ final class PropertiesPanel extends JPanel {
         source.setText(root ? "布局画布尺寸（保存到当前 JSON 根节点 Size）"
                 : node.resource().isEmpty() ? node.type : node.resource());
         source.setToolTipText(" " + source.getText());
-        String[] values = {p.name, number(p.x), number(p.y), number(p.w), number(p.h), number(p.sx), number(p.sy),
-                number(p.rotation), number(p.ax), number(p.ay), "#" + p.rgba, p.text};
+        // 位置栏显示锚点位置（x + ax*w, y + ay*h），与布局 JSON 的 Position 一致，
+        // 而不是 scene2d 内部左下角坐标。锚点位置不受旋转影响，恒等于该值。
+        String[] values = {p.name, number(p.x + p.ax * p.w), number(p.y + p.ay * p.h), number(p.w), number(p.h),
+                number(p.sx), number(p.sy), number(p.rotation), number(p.ax), number(p.ay), "#" + p.rgba, p.text};
         for (int i = 0; i < inputs.length; i++) {
             boolean sizeField = inputs[i] == w || inputs[i] == h;
             boolean canEdit = editable || (rootEditable && sizeField);
             inputs[i].setEditable(canEdit);
-            // setEditable(true) re-enables the IME. Windows candidate positioning can
-            // block the EDT when focus moves from a numeric field to the LWJGL canvas.
-            if (inputs[i] != name && inputs[i] != text) inputs[i].enableInputMethods(false);
+            // setEditable(true) 会重新启用 IME。中文 Windows 上焦点在输入框与 LWJGL
+            // 画布间切换时，WInputMethod.disableNativeIME 的 native 调用会挂起整个 EDT。
+            // 程序入口已全局关闭 AWT 输入法；这里对所有字段统一禁用，避免漏网。
+            inputs[i].enableInputMethods(false);
             if (!inputs[i].getText().equals(values[i])) inputs[i].setText(values[i]);
             inputs[i].setToolTipText(values[i]);
         }
         for (JTextField input : numeric) {
             boolean sizeField = input == w || input == h;
             String tip = input.getText();
+            if (input == x || input == y) tip = "锚点位置（与布局 JSON 的 Position 一致），不是左下角坐标";
             if (rootEditable && sizeField) tip += "    ·    当前布局 JSON 的画布尺寸，滚轮 ↑ 增加 / ↓ 减少";
             else if (editable) tip += "    ·    滚轮 ↑ 增加 / ↓ 减少";
             input.setToolTipText(tip);
@@ -783,8 +789,11 @@ final class PropertiesPanel extends JPanel {
             p.name = name.getText().trim();
             if (!p.name.equals(old.name) && (p.name.isEmpty() || board.scene.root.findActor(p.name) != null))
                 return invalid("请输入未使用的节点名称");
-            p.x = edited(x, old.x);
-            p.y = edited(y, old.y);
+            // 位置栏显示锚点位置（x + ax*w, y + ay*h），与布局 JSON 的 Position 一致。
+            // 框被改动时按新的锚点位置反算 scene2d 左下角；未改动时保留原有几何行为。
+            float oldAnchorX = old.x + old.ax * old.w, oldAnchorY = old.y + old.ay * old.h;
+            boolean moveX = !x.getText().trim().equals(number(oldAnchorX));
+            boolean moveY = !y.getText().trim().equals(number(oldAnchorY));
             p.w = edited(w, old.w);
             p.h = edited(h, old.h);
             p.sx = edited(sx, old.sx);
@@ -793,7 +802,16 @@ final class PropertiesPanel extends JPanel {
             p.scaleFrom(old, board.linkedScale, driveY);
             if (p.rotation != old.rotation) p.transform = true;
             float u = edited(ax, old.ax), v = edited(ay, old.ay);
-            if (u != p.ax || v != p.ay) p.pivot(u, v);
+            if (u != p.ax || v != p.ay) {
+                // 改锚点保持锚点位置不动（与 JSON Position / Cocos 语义一致），左下角随之调整。
+                float anchorX = p.x + p.ax * p.w, anchorY = p.y + p.ay * p.h;
+                p.ax = u;
+                p.ay = v;
+                p.x = anchorX - p.ax * p.w;
+                p.y = anchorY - p.ay * p.h;
+            }
+            if (moveX) p.x = value(x) - p.ax * p.w;
+            if (moveY) p.y = value(y) - p.ay * p.h;
             String parsedColor = ColorPicker.parseRgba(tint.getText());
             if (parsedColor == null)
                 return invalid("颜色格式无效：请输入 rgba(r,g,b,a)、#RRGGBB 或 #RRGGBBAA");

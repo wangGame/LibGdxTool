@@ -116,6 +116,7 @@ public class LibraryAtlasRemoveTest {
                             removedManifest.set(path);
                             removedRegion.set(region);
                         },
+                        folder -> { }, folder -> { },
                         new Library.ImageDrop() {
                             @Override
                             public void canvas(List<Path> files, java.awt.Point drop, Path folder) {

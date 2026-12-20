@@ -136,17 +136,22 @@ final class Library extends JPanel {
     private final Consumer<Path> newAtlas;
     private final BiConsumer<Path, AssetIndex.Art> addToAtlas;
     private final BiConsumer<Path, String> removeFromAtlas;
+    private final Consumer<Path> newFolder;
+    private final Consumer<Path> removeFolder;
     private final ImageDrop imageDrop;
 
     Library(Canvas canvas, BiConsumer<AssetIndex.Art, Point> place, Consumer<String> status,
             Consumer<Path> newAtlas, BiConsumer<Path, AssetIndex.Art> addToAtlas,
-            BiConsumer<Path, String> removeFromAtlas, ImageDrop imageDrop) {
+            BiConsumer<Path, String> removeFromAtlas, Consumer<Path> newFolder, Consumer<Path> removeFolder,
+            ImageDrop imageDrop) {
         super(new BorderLayout(0, 8));
         this.place = place;
         this.status = status;
         this.newAtlas = newAtlas;
         this.addToAtlas = addToAtlas;
         this.removeFromAtlas = removeFromAtlas;
+        this.newFolder = newFolder;
+        this.removeFolder = removeFolder;
         this.imageDrop = imageDrop;
         setBackground(PANEL);
         JPanel top = panel(PANEL, 7);
@@ -495,14 +500,18 @@ final class Library extends JPanel {
             if (index != null) newAtlas.accept(defaultAtlasFolder());
         });
         createAtlas.setToolTipText("新建可编辑合图文件（.atlas.json），把「单图」拖到合图卡片或左侧合图节点上即可合成");
+        JButton createFolder = button("新建文件夹", () -> {
+            if (index != null) createFolderIn(currentFolder());
+        });
+        createFolder.setToolTipText("在左侧当前选中的文件夹内新建子文件夹；不同页面可各用一个文件夹放图，拖入的图片会放进所选文件夹");
         JPanel foot = new JPanel(new BorderLayout(6, 0));
         foot.setOpaque(false);
         foot.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
                 new EmptyBorder(7, 6, 10, 0)));
-        foot.add(row(createAtlas, button("打开 / 放入", this::activate)), BorderLayout.WEST);
+        foot.add(row(createFolder, createAtlas, button("打开 / 放入", this::activate)), BorderLayout.WEST);
         JLabel footHint = label("拖单图到合图合成", SMALL, DIM);
-        footHint.setToolTipText("浏览合图子图后右键子图可「从合图移除」；右键合图卡片或目录树合图节点也可移除合图图片");
+        footHint.setToolTipText("拖单图到合图合成；右键目录树或资源列表可新建文件夹 / 删除空文件夹；浏览合图子图后右键子图可「从合图移除」");
         foot.add(footHint, BorderLayout.CENTER);
         add(foot, BorderLayout.SOUTH);
     }
@@ -588,9 +597,25 @@ final class Library extends JPanel {
     /** 导入新图片后刷新资源树（保留当前选中与展开）和列表。 */
     void assetsChanged() {
         if (index == null) return;
-        navigation.reload(index.files);
+        navigation.reload(index.files, index.folders);
         filter();
         list.repaint();
+    }
+
+    /** 删除空文件夹后刷新资源树与列表；若正在浏览被删目录则回到上级目录。 */
+    void folderRemoved(Path relativeFolder) {
+        if (index == null) return;
+        boolean affected = relativeFolder != null && scope instanceof Path && ((Path) scope).startsWith(relativeFolder);
+        navigation.reload(index.files, index.folders);
+        if (affected && relativeFolder.getParent() != null) navigation.reveal(relativeFolder.getParent());
+        filter();
+        list.repaint();
+    }
+
+    /** 在 parent 目录（须为项目资源根目录或其中已有目录）中新建文件夹。 */
+    private void createFolderIn(Path parent) {
+        if (index == null || newFolder == null) return;
+        newFolder.accept(parent == null ? index.root : parent.toAbsolutePath().normalize());
     }
 
     private Path defaultAtlasFolder() {
@@ -613,6 +638,20 @@ final class Library extends JPanel {
         Rectangle bounds = list.getCellBounds(row, row);
         if (bounds == null || !bounds.contains(point)) return -1;
         return atlasTarget(index, list.getModel().getElementAt(row)) == null ? -1 : row;
+    }
+
+    /** 目录树节点对应的真实目录（分类、资源文件与不存在的路径返回 null）。 */
+    private Path treeDirectory(Object key) {
+        if (index == null || !(key instanceof Path)) return null;
+        Path abs = index.root.resolve((Path) key).toAbsolutePath().normalize();
+        if (!abs.startsWith(index.root) || !Files.isDirectory(abs)) return null;
+        return abs;
+    }
+
+    private static String folderLabel(Path folder) {
+        if (folder == null) return "";
+        Path name = folder.getFileName();
+        return name == null ? folder.toString() : name.toString();
     }
 
     private Path treeAtlasAt(Point point) {
@@ -657,17 +696,20 @@ final class Library extends JPanel {
         return null;
     }
 
-    /** 资源列表右键：在系统文件管理器中定位、复制完整路径；可编辑合图可移除子图。 */
+    /** 资源列表右键：新建文件夹、在系统文件管理器中定位、复制完整路径；可编辑合图可移除子图。 */
     private void bindListPopup() {
         JPopupMenu menu = new JPopupMenu();
         menu.setLightWeightPopupEnabled(false);
         JMenuItem reveal = new JMenuItem("在资源管理器中显示");
         JMenuItem copy = new JMenuItem("复制路径");
+        JMenuItem newFolderItem = new JMenuItem("新建文件夹");
+        newFolderItem.setToolTipText("在当前目录新建文件夹，可把图片拖入其中按页面分类管理");
         JMenuItem removeRegion = new JMenuItem("从合图移除");
         removeRegion.setToolTipText("从当前浏览的可编辑合图中移除所选子图，并重新打包其余子图");
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
         menu.add(copy);
+        menu.add(newFolderItem);
         menu.addSeparator();
         menu.add(removeRegion);
         menu.add(removeItems);
@@ -679,6 +721,7 @@ final class Library extends JPanel {
                 reveal.setEnabled(file != null);
                 copy.setEnabled(file != null);
                 reveal.setText(file == null || !Files.isDirectory(file) ? "在资源管理器中显示" : "在资源管理器中打开");
+                newFolderItem.setEnabled(index != null);
 
                 Path browsed = editableAtlas(index, scope);
                 AssetIndex.Art art = value instanceof AssetIndex.Art ? (AssetIndex.Art) value : null;
@@ -704,6 +747,7 @@ final class Library extends JPanel {
             if (file != null) SystemFiles.reveal(file, status);
         });
         copy.addActionListener(e -> copyPath(list.getSelectedValue()));
+        newFolderItem.addActionListener(e -> createFolderIn(currentFolder()));
         removeRegion.addActionListener(e -> {
             Path browsed = editableAtlas(index, scope);
             Object value = list.getSelectedValue();
@@ -719,8 +763,12 @@ final class Library extends JPanel {
         JPopupMenu menu = new JPopupMenu();
         menu.setLightWeightPopupEnabled(false);
         JMenuItem reveal = new JMenuItem("在资源管理器中显示");
+        JMenuItem newFolderItem = new JMenuItem("新建文件夹");
+        JMenuItem removeFolderItem = new JMenuItem("删除空文件夹");
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
+        menu.add(newFolderItem);
+        menu.add(removeFolderItem);
         menu.addSeparator();
         menu.add(removeItems);
         menu.addPopupMenuListener(new PopupMenuListener() {
@@ -732,6 +780,19 @@ final class Library extends JPanel {
                 if (file == null) reveal.setText("在资源管理器中显示");
                 else if (key == ResourceTree.Category.ALL) reveal.setText("在资源管理器中打开资源目录");
                 else reveal.setText(Files.isDirectory(file) ? "在资源管理器中打开" : "在资源管理器中显示");
+                newFolderItem.setEnabled(index != null);
+                Path createDir = index == null ? null : folderOf(index, key);
+                newFolderItem.setToolTipText(index == null ? null
+                        : "在 " + (createDir == null ? folderLabel(index.root) : folderLabel(createDir)) + " 中新建文件夹");
+                Path realDir = treeDirectory(key);
+                boolean dirNode = realDir != null;
+                removeFolderItem.setVisible(dirNode);
+                removeFolderItem.setEnabled(dirNode && !realDir.equals(index.root) && AssetFolders.isEmpty(realDir));
+                removeFolderItem.setText(dirNode && realDir != null ? "删除空文件夹  " + realDir.getFileName() : "删除空文件夹");
+                removeFolderItem.setToolTipText(!dirNode ? null
+                        : realDir.equals(index.root) ? "不能删除项目资源根目录"
+                        : AssetFolders.isEmpty(realDir) ? "删除空文件夹 " + realDir.getFileName()
+                        : "只能删除空文件夹（请先移走或删除其中的文件）");
                 fillRemoveMenu(removeItems, atlasTarget(index, key));
             }
 
@@ -746,6 +807,15 @@ final class Library extends JPanel {
         reveal.addActionListener(e -> {
             Path file = resourceFile(index, treeKey());
             if (file != null) SystemFiles.reveal(file, status);
+        });
+        newFolderItem.addActionListener(e -> {
+            if (index == null) return;
+            Path dir = folderOf(index, treeKey());
+            createFolderIn(dir == null ? index.root : dir);
+        });
+        removeFolderItem.addActionListener(e -> {
+            Path dir = treeDirectory(treeKey());
+            if (dir != null && removeFolder != null) removeFolder.accept(dir);
         });
         navigation.tree.setComponentPopupMenu(menu);
         navigation.tree.addMouseListener(new MouseAdapter() {
@@ -921,7 +991,7 @@ final class Library extends JPanel {
         loader.submit(this::releasePage);
         this.index = index;
         icons.clear();
-        navigation.open(index.files);
+        navigation.open(index.files, index.folders);
     }
 
     private AssetIndex.Art selectedArt() {

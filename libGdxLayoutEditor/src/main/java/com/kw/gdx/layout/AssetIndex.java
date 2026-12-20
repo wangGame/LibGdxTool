@@ -28,6 +28,8 @@ final class AssetIndex {
     final Map<Path, String> invalidFonts = new HashMap<>();
     /** 可编辑合图生成的 plist / png，不作为普通资源展示，也不能当单图再导入。 */
     final Set<Path> generated = new HashSet<>();
+    /** 资源根目录下的全部子目录（相对路径，按 TreeSet 排序），包含还没有图片的空文件夹。 */
+    final Set<Path> folders = new TreeSet<>();
     //布局
     final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
     private List<Art> textures;
@@ -49,8 +51,13 @@ final class AssetIndex {
         //遍历
         try (Stream<Path> paths = Files.walk(root)) {
             paths.forEach(file -> {
-                if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS) && file.startsWith(layoutRoot)) {
+                if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS) && file.startsWith(layoutRoot))
                     layoutFolders.add(file);
+                if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!file.equals(root)) {
+                        Path relDir = root.relativize(file);
+                        if (!relDir.startsWith("..")) folders.add(relDir);
+                    }
                     return;
                 }
 //                如果不是普通文件，直接跳过。
@@ -105,6 +112,24 @@ final class AssetIndex {
             Collections.sort(files);
         }
         textures = null;
+    }
+
+    /** 新建文件夹后登记：把目录及其上级目录加入索引，让空文件夹也能显示在目录树中。 */
+    void registerFolder(Path folder) {
+        if (folder == null) return;
+        Path abs = folder.toAbsolutePath().normalize();
+        if (!abs.startsWith(root) || abs.equals(root) || !Files.isDirectory(abs)) return;
+        for (Path p = abs; p != null && p.startsWith(root) && !p.equals(root); p = p.getParent())
+            folders.add(root.relativize(p));
+    }
+
+    /** 删除空文件夹后从索引移除该目录及其子目录。 */
+    void unregisterFolder(Path folder) {
+        if (folder == null) return;
+        Path abs = folder.toAbsolutePath().normalize();
+        if (!abs.startsWith(root) || abs.equals(root)) return;
+        Path rel = root.relativize(abs);
+        folders.removeIf(item -> item.equals(rel) || item.startsWith(rel));
     }
 
     /** 合图内容重新打包后清掉纹理缓存，让纹理选择器读到新的子图。 */

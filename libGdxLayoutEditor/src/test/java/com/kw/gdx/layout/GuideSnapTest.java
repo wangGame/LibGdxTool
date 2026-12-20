@@ -150,6 +150,58 @@ public class GuideSnapTest {
     }
 
     @Test
+    public void setGuidesReplacesAxisListsAndKeepsSnapping() {
+        Board board = new Board(n -> {
+        }, s -> {
+        }, s -> {
+        });
+        board.setGuides(0, Arrays.asList(100f, 320.5f));
+        board.setGuides(1, Collections.singletonList(50f));
+        assertEquals(Arrays.asList(100f, 320.5f), board.guides(0));
+        assertEquals(Collections.singletonList(50f), board.guides(1));
+
+        // 只替换指定方向，另一方向保持不变
+        board.setGuides(0, Collections.singletonList(-20f));
+        assertEquals(Collections.singletonList(-20f), board.guides(0));
+        assertEquals(Collections.singletonList(50f), board.guides(1));
+
+        // 空列表 / null 清空；null、NaN、无穷等非法值被忽略
+        board.setGuides(1, Arrays.asList(Float.NaN, Float.POSITIVE_INFINITY, null, 75f));
+        assertEquals(Collections.singletonList(75f), board.guides(1));
+        board.setGuides(0, Collections.emptyList());
+        assertTrue(board.guides(0).isEmpty());
+        board.setGuides(1, null);
+        assertTrue(board.guides(1).isEmpty());
+
+        // 通过弹窗设定后的参考线照常参与标尺拖动吸附
+        scene.insert(root, null, 120f, 80f); // 舞台范围 x 0..240, y 0..160
+        board.scene = scene;
+        board.setGuides(0, Collections.singletonList(122f));
+        board.setGuideForRuler(0, 0, 122f);
+        assertEquals(120f, board.guides(0).get(0), 0.001f);
+    }
+
+    @Test
+    public void guideDialogParsesFormatsAndRejectsInvalidCoordinates() {
+        assertEquals(120f, GuideDialog.parse(" 120 "), 0f);
+        assertEquals(-12.5f, GuideDialog.parse("-12.5"), 0f);
+        assertEquals(1000f, GuideDialog.parse("1e3"), 0f);
+        for (String bad : Arrays.asList("", "   ", "abc", "12px", "NaN", "Infinity", "-Infinity", "1,5")) {
+            try {
+                GuideDialog.parse(bad);
+                fail("应拒绝坐标输入 [" + bad + "]");
+            } catch (IllegalArgumentException ex) {
+                assertFalse(ex.getMessage().isEmpty());
+            }
+        }
+        assertEquals("120", GuideDialog.format(120f));
+        assertEquals("0", GuideDialog.format(-0f));
+        assertEquals("120.5", GuideDialog.format(120.5f));
+        assertEquals("120.34", GuideDialog.format(120.34f));
+        assertEquals(120.34f, GuideDialog.parse(GuideDialog.format(120.34f)), 0f);
+    }
+
+    @Test
     public void rulerDragSnapsGuideToCanvasAndNodeEdges() {
         Node a = scene.insert(root, null, 120f, 80f); // 舞台 0..240 × 0..160
         Board board = new Board(n -> {

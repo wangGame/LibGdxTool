@@ -28,6 +28,13 @@ public class LayoutBrowserTest {
         SwingUtilities.invokeAndWait(() -> {
             LayoutBrowser browser=new LayoutBrowser(opened::set);
             browser.refresh(index,"");
+            // 没有布局的目录默认不显示
+            browser.reveal(empty);
+            assertNull(browser.selected());
+            assertEquals(root,browser.directory());
+            // 本次会话新建的空目录保留显示，便于继续往里新建场景
+            browser.keep(empty);
+            browser.refresh(index,"");
             browser.reveal(empty);
             assertEquals(empty,browser.directory());
             browser.refresh(index,"奖励");
@@ -39,6 +46,39 @@ public class LayoutBrowserTest {
             browser.refresh(index,"");
             assertEquals(scene,browser.tree.getLastSelectedPathComponent() instanceof javax.swing.tree.DefaultMutableTreeNode?
                 ((javax.swing.tree.DefaultMutableTreeNode)browser.tree.getLastSelectedPathComponent()).getUserObject():null);
+        });
+    }
+
+    @Test public void onlyDirectoriesWithLayoutsAreShown() throws Exception {
+        Path project=tmp.getRoot().toPath();
+        Path root=Files.createDirectories(project.resolve("assets/cocos"));
+        Files.createDirectories(root.resolve("bg/按钮"));
+        Path unused=Files.createDirectories(root.resolve("未使用"));
+        Path layoutDir=Files.createDirectories(root.resolve("大厅/弹窗"));
+        Path scene=LayoutBrowser.destination(layoutDir,"奖励.json",true);
+        LayoutBrowser.createScene(scene,720,1280);
+        AssetIndex index=new AssetIndex(project);
+        SwingUtilities.invokeAndWait(() -> {
+            LayoutBrowser browser=new LayoutBrowser(p->{ });
+            browser.refresh(index,"");
+            javax.swing.tree.DefaultMutableTreeNode model=
+                (javax.swing.tree.DefaultMutableTreeNode)browser.tree.getModel().getRoot();
+            assertEquals("根下只保留有布局的目录",1,model.getChildCount());
+            javax.swing.tree.DefaultMutableTreeNode hall=
+                (javax.swing.tree.DefaultMutableTreeNode)model.getChildAt(0);
+            assertEquals("大厅",((Path)hall.getUserObject()).getFileName().toString());
+            assertEquals(1,hall.getChildCount());
+            javax.swing.tree.DefaultMutableTreeNode popup=
+                (javax.swing.tree.DefaultMutableTreeNode)hall.getChildAt(0);
+            assertEquals("弹窗",((Path)popup.getUserObject()).getFileName().toString());
+            assertEquals(1,popup.getChildCount());
+            assertEquals(scene,((javax.swing.tree.DefaultMutableTreeNode)popup.getChildAt(0)).getUserObject());
+
+            browser.keep(unused);
+            browser.refresh(index,"");
+            javax.swing.tree.DefaultMutableTreeNode after=
+                (javax.swing.tree.DefaultMutableTreeNode)browser.tree.getModel().getRoot();
+            assertEquals("新建的空目录保留显示",2,after.getChildCount());
         });
     }
 

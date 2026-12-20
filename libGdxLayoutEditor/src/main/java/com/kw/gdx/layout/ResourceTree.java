@@ -120,12 +120,22 @@ final class ResourceTree {
     }
 
     void open(List<Path> files) {
-        rebuild(files);
+        open(files, java.util.Collections.emptyList());
+    }
+
+    /** 打开项目资源树：files 为资源文件相对路径，folders 为包含空文件夹在内的目录相对路径。 */
+    void open(List<Path> files, java.util.Collection<Path> folders) {
+        rebuild(files, folders);
         tree.setSelectionRow(0);
     }
 
     /** 项目内新增资源后刷新树：保留当前选中的目录 / 分类与展开状态。 */
     void reload(List<Path> files) {
+        reload(files, java.util.Collections.emptyList());
+    }
+
+    /** 刷新资源树（含空文件夹）：保留当前选中的目录 / 分类与展开状态。 */
+    void reload(List<Path> files, java.util.Collection<Path> folders) {
         Object selected = selectedKey();
         Set<Object> expanded = new HashSet<>();
         for (int i = 0; i < tree.getRowCount(); i++) {
@@ -137,7 +147,7 @@ final class ResourceTree {
                 if (key instanceof Path || key instanceof Category) expanded.add(key);
             }
         }
-        DefaultMutableTreeNode model = rebuild(files);
+        DefaultMutableTreeNode model = rebuild(files, folders);
         for (Object key : expanded) {
             DefaultMutableTreeNode node = key instanceof Path ? nodes.get((Path) key) : find(model, key);
             if (node != null) tree.expandPath(new TreePath(node.getPath()));
@@ -167,7 +177,7 @@ final class ResourceTree {
         return null;
     }
 
-    private DefaultMutableTreeNode rebuild(List<Path> files) {
+    private DefaultMutableTreeNode rebuild(List<Path> files, java.util.Collection<Path> folders) {
         nodes.clear();
         DefaultMutableTreeNode root = new DefaultMutableTreeNode("资源");
         DefaultMutableTreeNode atlases = new DefaultMutableTreeNode(Category.PACKS);
@@ -176,6 +186,11 @@ final class ResourceTree {
         Set<Path> dirs = new TreeSet<>();
         for (Path file : files)
             for (Path dir = file.getParent(); dir != null; dir = dir.getParent()) dirs.add(dir);
+        if (folders != null)
+            for (Path folder : folders) {
+                if (folder == null || folder.toString().isEmpty()) continue;
+                for (Path dir = folder; dir != null && !dir.toString().isEmpty(); dir = dir.getParent()) dirs.add(dir);
+            }
         for (Path dir : dirs) add(root, dir, true);
         for (Path file : files)
             if (pack(file)) {

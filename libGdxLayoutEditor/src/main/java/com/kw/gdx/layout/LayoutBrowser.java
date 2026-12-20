@@ -40,6 +40,8 @@ final class LayoutBrowser {
     final JTree tree = new SceneTree(true);
     private final Map<Path, DefaultMutableTreeNode> entries = new LinkedHashMap<>();
     private final Set<Path> expanded = new HashSet<>();
+    /** 刚创建、还没放布局的目录：本次会话保留显示，方便继续往里新建场景。 */
+    private final Set<Path> keep = new HashSet<>();
     private boolean updating, searching;
     private AssetIndex project;
     private Path selection;
@@ -129,6 +131,21 @@ final class LayoutBrowser {
         selection = path;
     }
 
+    /** 新建的空目录在本次会话中保留在布局树里（即使还没有布局文件）。 */
+    void keep(Path directory) {
+        if (directory != null) keep.add(directory);
+    }
+
+    /** 目录重命名后同步保留项。 */
+    void rename(Path from, Path to) {
+        if (from == null || to == null || keep.isEmpty()) return;
+        Set<Path> next = new HashSet<>();
+        for (Path path : keep)
+            next.add(path.equals(from) ? to : path.startsWith(from) ? to.resolve(from.relativize(path)) : path);
+        keep.clear();
+        keep.addAll(next);
+    }
+
     void enableMove(java.util.function.BiPredicate<Path, Path> move) {
         tree.setDragEnabled(true);
         tree.setDropMode(DropMode.ON);
@@ -187,6 +204,7 @@ final class LayoutBrowser {
         try {
             if (project != index) {
                 expanded.clear();
+                keep.clear();
                 selection = null;
                 project = index;
             } else if (!searching) {
@@ -212,7 +230,22 @@ final class LayoutBrowser {
                 }
             DefaultMutableTreeNode root = new DefaultMutableTreeNode(base, true);
             entries.put(base, root);
-            for (Path dir : index.layoutFolders) {
+            // 只展示有布局（或包含布局子目录）的目录；新建的目录在本次会话中额外保留
+            Set<Path> shown = new HashSet<>();
+            shown.add(base);
+            for (Path file : index.layouts) {
+                Path dir = index.root.resolve(file).getParent();
+                for (Path p = dir; p != null && p.startsWith(base); p = p.getParent()) shown.add(p);
+            }
+            for (Path dir : keep) {
+                if (dir == null || !dir.startsWith(base) || !Files.isDirectory(dir)) continue;
+                for (Path p = dir; p != null; p = p.getParent()) {
+                    shown.add(p);
+                    if (p.equals(base) || p.getParent() == null) break;
+                }
+            }
+            for (Path dir : new java.util.TreeSet<>(shown)) {
+                if (dir.equals(base)) continue;
                 String name = index.root.relativize(dir).toString().toLowerCase(Locale.ROOT).replace('\\', '/');
                 if (name.contains(key)) add(dir, true);
             }

@@ -52,6 +52,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -134,6 +135,8 @@ public final class LayoutStudio extends JFrame {
     private final WelcomePanel welcome;
     /** 当前显示的是启动首页（欢迎页）还是编辑器。 */
     private boolean welcomeShown;
+    /** 动画预览弹窗（Spine / 粒子，离屏渲染到编辑器唯一 GL 上下文）。 */
+    private AnimationPreviewDialog animationPreview;
 
     private LayoutStudio(RecentProjects recent) {
         super("Scene2D Layout Studio");
@@ -211,7 +214,7 @@ public final class LayoutStudio extends JFrame {
         shortcut("control Y", () -> step(true));
         updateHistory();
         library = new Library(canvas, this::place, this::message, this::createAtlas, this::addSingleToAtlas,
-                this::removeFromAtlas,
+                this::removeFromAtlas, this::newFolder, this::deleteFolder,
                 new Library.ImageDrop() {
                     @Override
                     public void canvas(List<Path> files, Point drop, Path folder) {
@@ -268,7 +271,9 @@ public final class LayoutStudio extends JFrame {
                         divider(),
                         save,
                         button("另存为", () -> save(true)),
-                        button("导出合图", this::exportAtlas)),
+                        button("导出合图", this::exportAtlas),
+                        button("导入 CSD", this::importCsd),
+                        button("导出 CSD", this::exportCsd)),
                 BorderLayout.EAST
         );
         main.add(bar, BorderLayout.NORTH);
@@ -306,14 +311,16 @@ public final class LayoutStudio extends JFrame {
         prefab.addActionListener(e -> components.show(prefab, 0, prefab.getHeight()));
         JCheckBox guides = Style.check("参考线", board.guidesVisible());
         guides.addActionListener(e -> board.setGuidesVisible(guides.isSelected()));
-        guides.setToolTipText("显示 / 隐藏参考线。从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除；拖动参考线会吸附到画布和节点边缘/中心，移动节点也会吸附到参考线");
+        guides.setToolTipText("显示 / 隐藏参考线。点「参考线位置…」可输入精确坐标添加 / 修改 / 删除；从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除；拖动参考线会吸附到画布和节点边缘/中心，移动节点也会吸附到参考线");
         JButton animate = button("动画…", this::animation);
         animate.setToolTipText("为选中节点配置动画（平移 / 缩放 / 旋转 / 透明度），保存到节点 JSON 并生成 Java Action 代码");
+        JButton previewButton = button("动画预览…", this::animationPreview);
+        previewButton.setToolTipText("弹窗播放 Spine 动画与粒子特效：可设置布局尺寸、切换动画 / 皮肤、替换附件贴图（updateAttribute），按布局大小查看显示效果");
         JButton wrap = button("包裹", this::wrapGroup);
         wrap.setToolTipText("选中的分组重新包裹全部子节点：位置与尺寸收紧到子节点范围，子节点保持原位；选中的文本节点则收紧尺寸贴合文字实际大小，锚点位置不变");
         JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), wrap, button("九宫格", this::ninePatch),
-                animate, prefab, button("分辨率", this::resolution), divider(), guides,
-                button("清除参考线", board::clearGuides), divider(), check);
+                animate, previewButton, prefab, button("分辨率", this::resolution), divider(), guides,
+                button("参考线位置…", this::editGuides), divider(), check);
         actions.setBorder(new EmptyBorder(0, 6, 7, 0));
         commands.add(actions);
         middle.add(commands, BorderLayout.NORTH);
@@ -403,6 +410,7 @@ public final class LayoutStudio extends JFrame {
             @Override
             public void windowClosing(WindowEvent e) {
                 if (!discard()) return;
+                closeAnimationPreview();
                 library.dispose();
                 gl.stop();
                 // LwjglCanvas.stop posts native teardown on the event queue.
@@ -412,6 +420,10 @@ public final class LayoutStudio extends JFrame {
     }
 
     public static void main(String[] args) {
+        // 必须在任何 AWT 组件 / InputContext 初始化之前设置：彻底关闭 AWT 输入法支持。
+        // 中文 Windows 上焦点切换会触发 WInputMethod.disableNativeIME 的 native 挂起，
+        // 卡死 EDT（整个界面无响应）；关闭后文本框改用粘贴输入中文，稳定性优先。
+        System.setProperty("sun.awt.enableInputMethods", "false");
         SwingUtilities.invokeLater(() -> {
             Style.installTheme();
             LayoutStudio studio = new LayoutStudio(RecentProjects.load());
@@ -1089,6 +1101,7 @@ public final class LayoutStudio extends JFrame {
             }
             index.layoutFolders.clear();
             index.layoutFolders.addAll(folders);
+            layouts.rename(source, target);
             java.util.List<Path> layoutsList = new java.util.ArrayList<>();
             for (Path rel : index.layouts) {
                 Path abs = index.root.resolve(rel);
@@ -1168,6 +1181,7 @@ public final class LayoutStudio extends JFrame {
                     sheet.close();
                     if (index != null) {
                         index.layoutFolders.add(target);
+                        layouts.keep(target);
                         filter.setText("");
                         refreshFiles();
                         layouts.reveal(target);
@@ -1374,6 +1388,7 @@ public final class LayoutStudio extends JFrame {
     private void home() {
         if (loading || welcomeShown) return;
         if (!discard()) return;
+        closeAnimationPreview();
         // 已保存或已确认放弃修改：留在首页时关闭窗口不再重复询问。
         board.history.markSaved();
         showWelcome();
@@ -1526,6 +1541,67 @@ public final class LayoutStudio extends JFrame {
         rebuild(node);
         updateHistory();
         message((forward ? "已重做   " : "已撤销   ") + node);
+    }
+
+    /**
+     * 在项目资源目录内新建文件夹（支持在所选目录下建子文件夹）。
+     * 创建后刷新资源树并自动选中新文件夹；把图片拖到目录树节点或画布即可放入该目录。
+     */
+    private void newFolder(Path parent) {
+        if (loading || index == null) return;
+        Path dir = parent == null ? index.root : parent.toAbsolutePath().normalize();
+        if (!dir.startsWith(index.root) || !Files.isDirectory(dir)) {
+            warning("请在项目资源目录内新建文件夹    " + index.root);
+            return;
+        }
+        JTextField name = Style.field();
+        name.setText(AssetFolders.suggest(index, dir));
+        name.setPreferredSize(new Dimension(300, 32));
+        JPanel form = Dialogs.column(
+                Style.label(folderLabel(dir), SMALL, DIM),
+                Dialogs.labeled("文件夹名称", name),
+                Style.label("新文件夹创建在 " + folderLabel(dir) + " 内；不同页面可各用一个文件夹放图，把图片拖到该文件夹即可放入。", SMALL, DIM));
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, "新建文件夹", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary("创建", () -> {
+            try {
+                Path target = AssetFolders.create(index, dir, name.getText());
+                sheet.close();
+                library.assetsChanged();
+                Path rel = index.root.relativize(target);
+                library.reveal(rel);
+                message("已创建文件夹  " + rel + "    ·    可把图片拖到该文件夹（或画布）放入");
+            } catch (Exception ex) {
+                sheet.note(ex.getMessage() == null ? ex.toString() : ex.getMessage(), true);
+            }
+        });
+        name.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.dialog().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                name.requestFocusInWindow();
+                name.selectAll();
+            }
+        });
+        sheet.show();
+    }
+
+    /** 删除项目资源目录内的空文件夹（根目录、含文件或子目录的文件夹会被拒绝）。 */
+    private void deleteFolder(Path folder) {
+        if (loading || index == null) return;
+        Path target = folder == null ? null : folder.toAbsolutePath().normalize();
+        try {
+            AssetFolders.removeEmpty(index, target);
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+            return;
+        }
+        Path rel = target.equals(index.root) ? null : index.root.relativize(target);
+        library.folderRemoved(rel);
+        message("已删除空文件夹  " + folderLabel(target));
     }
 
     /** 新建可编辑合图文件（.atlas.json + 空白 .plist / .png），已有合图文件保持不变。 */
@@ -1777,6 +1853,123 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
+    /**
+     * 导入 Cocos Studio 项目：把目录内所有 .csd 转成同目录的 cocos JSON 布局，
+     * 保留原 .csd 不动（仍需 Cocos Studio 打开时可直接用），转换完成后打开该项目。
+     * 原地转换让 JSON 里的图片相对路径天然命中原资源，无需复制图片。
+     */
+    private void importCsd() {
+        if (loading) return;
+        Path start = index == null ? Paths.get(".") : index.projectRoot();
+        java.io.File picked = Dialogs.chooseDirectory(this, "导入 Cocos Studio 项目（含 .csd 的目录）", start.toFile());
+        if (picked == null) return;
+        Path dir = picked.toPath().toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) {
+            warning("目录不存在：" + dir);
+            return;
+        }
+        if (!welcomeShown && !discard()) return;
+
+        final Path base = dir;
+        board.blocked = loading = true;
+        message("正在导入 Cocos Studio 项目  " + dir);
+        new SwingWorker<CsdImportResult, Void>() {
+            protected CsdImportResult doInBackground() throws Exception {
+                List<Path> csd = new ArrayList<>();
+                try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                    paths.filter(Files::isRegularFile)
+                            .filter(CsdFormat::isCsd)
+                            .forEach(csd::add);
+                }
+                Collections.sort(csd);
+                CsdImportResult result = new CsdImportResult();
+                for (Path source : csd) {
+                    String name = source.getFileName().toString();
+                    Path target = source.resolveSibling(name.substring(0, name.length() - 4) + ".json");
+                    // 目标 JSON 比源 .csd 新：视为在编辑器里改过，跳过以免覆盖编辑成果。
+                    if (Files.isRegularFile(target) && Files.getLastModifiedTime(target).compareTo(
+                            Files.getLastModifiedTime(source)) > 0) {
+                        result.skipped++;
+                        continue;
+                    }
+                    byte[] json = CsdFormat.csdToJsonBytes(Files.readAllBytes(source), base);
+                    Path tmp = Files.createTempFile(source.getParent(), ".csd-", ".json.tmp");
+                    try {
+                        Files.write(tmp, json);
+                        LayoutDocument.read(tmp); // 转换自检：结构必须能被编辑器识别
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.ATOMIC_MOVE);
+                    } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                    } finally {
+                        Files.deleteIfExists(tmp);
+                    }
+                    result.written.add(target);
+                }
+                return result;
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    CsdImportResult result = get();
+                    if (result.written.isEmpty()) {
+                        warning(result.skipped > 0
+                                ? "所有 .csd 都已有更新的 JSON（可能在编辑器里改过），未覆盖；请先备份或手动处理"
+                                : "该目录里没有找到 .csd 布局文件");
+                        return;
+                    }
+                    String note = result.skipped > 0 ? "    ·    跳过 " + result.skipped + " 个已有更新 JSON 的布局" : "";
+                    message("已从 Cocos Studio 导入 " + result.written.size() + " 个布局" + note);
+                    scanProject(base, result.written.get(0));
+                } catch (Exception ex) {
+                    error("导入 CSD 失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /** CSD 批量导入结果：成功转换的布局 + 因目标 JSON 更新而跳过的数量。 */
+    private static final class CsdImportResult {
+        final List<Path> written = new ArrayList<>();
+        int skipped;
+    }
+
+    /** 把当前布局导出为 Cocos Studio 的 .csd（XML）。保留当前 JSON 布局不变。 */
+    private void exportCsd() {
+        if (!ready() || file == null || file.path == null) {
+            warning("请先打开一个布局再导出 CSD");
+            return;
+        }
+        Path current = file.path;
+        String name = current.getFileName().toString().replaceFirst("(?i)[.]json$", ".csd");
+        java.io.File picked = Dialogs.saveFile(this, "导出为 Cocos Studio .csd", current.getParent().toFile(),
+                current.resolveSibling(name).toFile(),
+                new javax.swing.filechooser.FileNameExtensionFilter("Cocos Studio .csd", "csd"), "导出");
+        if (picked == null) return;
+        Path target = picked.toPath().toAbsolutePath().normalize();
+        if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".csd"))
+            target = target.resolveSibling(target.getFileName() + ".csd");
+        if (Files.exists(target) && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + " ？", "覆盖", true)) return;
+        try {
+            byte[] bytes = CsdFormat.jsonFileToCsd(current);
+            Path tmp = Files.createTempFile(target.getParent(), ".csd-out-", ".tmp");
+            try {
+                Files.write(tmp, bytes);
+                // 导出自检：重新解析转换结果必须是合法 JSON 结构
+                CsdFormat.csdToJsonBytes(bytes, current.getParent());
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+            message("已导出 Cocos Studio 布局  " + target);
+        } catch (Exception ex) {
+            error("导出 CSD 失败    " + ex.getMessage());
+        }
+    }
+
     private boolean save(boolean as) {
         if (loading || file == null) return false;
         board.finish(true);
@@ -1824,6 +2017,7 @@ public final class LayoutStudio extends JFrame {
         if (loading) return;
         // 首页上没有正在编辑的布局，不需要询问未保存修改。
         if (!welcomeShown && !discard()) return;
+        closeAnimationPreview();
         scanProject(path, file);
     }
 
@@ -2080,6 +2274,18 @@ public final class LayoutStudio extends JFrame {
         message("分辨率预览    " + board.device + "    ·    可正常点选和拖动节点；关闭弹窗或再点分辨率选「返回编辑」即可退出预览");
     }
 
+    /** 打开「参考线位置」弹窗：输入精确坐标添加 / 修改 / 删除参考线（分割线），应用后立即刷新画布与标尺。 */
+    private void editGuides() {
+        if (loading) return;
+        float x = board.scene == null ? 0f : board.scene.doc.width / 2f;
+        float y = board.scene == null ? 0f : board.scene.doc.height / 2f;
+        GuideDialog.show(this, board.guides(0), board.guides(1), x, y, (vertical, horizontal) -> {
+            board.setGuides(0, vertical);
+            board.setGuides(1, horizontal);
+            message("参考线已更新    ·    垂直 " + vertical.size() + " 条 / 水平 " + horizontal.size() + " 条");
+        });
+    }
+
     private void arrange(int mode) {
         if (loading || file == null || !properties.apply()) return;
         board.finish(true);
@@ -2182,6 +2388,28 @@ public final class LayoutStudio extends JFrame {
         } catch (RuntimeException ex) {
             warning("九宫格    " + ex.getMessage());
         }
+    }
+
+    /** 动画预览弹窗：按布局尺寸播放 Spine 动画（动画 / 皮肤 / 替换贴图）与粒子特效。 */
+    private void animationPreview() {
+        if (index == null) {
+            warning("请先创建或打开项目，再预览 Spine 动画 / 粒子特效");
+            return;
+        }
+        if (animationPreview != null && animationPreview.isShowing()) {
+            animationPreview.toFront();
+            return;
+        }
+        float w = board.scene != null ? board.scene.doc.width : 1080f;
+        float h = board.scene != null ? board.scene.doc.height : 1920f;
+        animationPreview = new AnimationPreviewDialog(this, board, index.root, w, h);
+        animationPreview.show(this);
+    }
+
+    private void closeAnimationPreview() {
+        if (animationPreview == null) return;
+        animationPreview.close();
+        animationPreview = null;
     }
 
     /** 动画设置：编辑当前节点的动画方案，保存写入节点 JSON 并导出 Java Action 代码。 */
