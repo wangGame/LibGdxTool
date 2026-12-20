@@ -158,6 +158,8 @@ final class History {
 
     void edit(Node n, Actor actor, Pose before, Pose after) {
         Map<String, JsonValue> next = after.changes(n.data, before);
+        // 根节点没有父容器坐标：改画布尺寸只写 Size，不因锚点比例变化而写 Position
+        if (n.parent == null) next.remove("Position");
         if (next.isEmpty()) {
             before.apply(n, actor);
             return;

@@ -9,6 +9,7 @@ import static com.kw.gdx.layout.Style.label;
 import static com.kw.gdx.layout.Style.treeIcon;
 
 import java.awt.Color;
+import java.awt.Point;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -87,6 +88,24 @@ final class LayoutBrowser {
 
     static void createScene(Path target, int width, int height) throws IOException {
         new LayoutFile(LayoutDocument.blank(width, height), target.getParent()).save(target, false);
+    }
+
+    /** 右键定位条目：只把单击目标设为选中项，不触发打开或切换布局。 */
+    Path selectAt(Point point) {
+        TreePath path = tree.getPathForLocation(point.x, point.y);
+        if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) return null;
+        Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+        if (!(value instanceof Path)) return null;
+        Path target = (Path) value;
+        boolean previous = updating;
+        updating = true;
+        try {
+            tree.setSelectionPath(path);
+        } finally {
+            updating = previous;
+        }
+        selection = target;
+        return target;
     }
 
     Path directory() {

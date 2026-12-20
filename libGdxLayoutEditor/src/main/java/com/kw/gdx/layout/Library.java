@@ -34,8 +34,11 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
 import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.dnd.DnDConstants;
@@ -45,6 +48,7 @@ import java.awt.dnd.DropTargetDropEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -66,7 +70,9 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
@@ -78,6 +84,10 @@ import javax.swing.TransferHandler;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.TreePath;
 
 final class Library extends JPanel {
     /**
@@ -188,6 +198,16 @@ final class Library extends JPanel {
             }
 
             @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isRightMouseButton(e)) selectUnder(e.getPoint());
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) selectUnder(e.getPoint());
+            }
+
+            @Override
             public void mouseExited(MouseEvent e) {
                 if (hoverRow != -1) {
                     hoverRow = -1;
@@ -195,6 +215,7 @@ final class Library extends JPanel {
                 }
             }
         });
+        bindListPopup();
         list.addMouseMotionListener(new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
@@ -244,6 +265,7 @@ final class Library extends JPanel {
             }
         });
         ToolTipManager.sharedInstance().registerComponent(list);
+        bindTreePopup();
         JScrollPane dirs = scroll(navigation.tree);
         dirs.getViewport().setBackground(PANEL);
         dirs.setMinimumSize(new Dimension(78, 60));
@@ -257,6 +279,127 @@ final class Library extends JPanel {
                 BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
                 new EmptyBorder(7, 6, 10, 0)));
         add(foot, BorderLayout.SOUTH);
+    }
+
+    /**
+     * 资源条目对应的本地文件：相对 Path 按项目根解析，合图子图定位到所在页面贴图，
+     * 导航树的「全部资源」对应资源根目录。
+     */
+    static Path resourceFile(AssetIndex index, Object value) {
+        if (index == null || value == null) return null;
+        if (value instanceof AssetIndex.Art) {
+            AssetIndex.Art art = (AssetIndex.Art) value;
+            Path file = art.page != null ? art.page : art.file;
+            return file == null ? null : file.toAbsolutePath().normalize();
+        }
+        if (value instanceof Path) return index.root.resolve((Path) value).toAbsolutePath().normalize();
+        if (value == ResourceTree.Category.ALL) return index.root.toAbsolutePath().normalize();
+        return null;
+    }
+
+    /** 资源列表右键：在系统文件管理器中定位、复制完整路径。 */
+    private void bindListPopup() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.setLightWeightPopupEnabled(false);
+        JMenuItem reveal = new JMenuItem("在资源管理器中显示");
+        JMenuItem copy = new JMenuItem("复制路径");
+        menu.add(reveal);
+        menu.add(copy);
+        menu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                Path file = resourceFile(index, list.getSelectedValue());
+                reveal.setEnabled(file != null);
+                copy.setEnabled(file != null);
+                reveal.setText(file == null || !Files.isDirectory(file) ? "在资源管理器中显示" : "在资源管理器中打开");
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        reveal.addActionListener(e -> {
+            Path file = resourceFile(index, list.getSelectedValue());
+            if (file != null) SystemFiles.reveal(file, status);
+        });
+        copy.addActionListener(e -> copyPath(list.getSelectedValue()));
+        list.setComponentPopupMenu(menu);
+    }
+
+    /** 资源目录树右键：目录直接打开，合图或字体文件定位并选中，分类「全部资源」打开资源根目录。 */
+    private void bindTreePopup() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.setLightWeightPopupEnabled(false);
+        JMenuItem reveal = new JMenuItem("在资源管理器中显示");
+        menu.add(reveal);
+        menu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                Object key = treeKey();
+                Path file = resourceFile(index, key);
+                reveal.setEnabled(file != null);
+                if (file == null) reveal.setText("在资源管理器中显示");
+                else if (key == ResourceTree.Category.ALL) reveal.setText("在资源管理器中打开资源目录");
+                else reveal.setText(Files.isDirectory(file) ? "在资源管理器中打开" : "在资源管理器中显示");
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        reveal.addActionListener(e -> {
+            Path file = resourceFile(index, treeKey());
+            if (file != null) SystemFiles.reveal(file, status);
+        });
+        navigation.tree.setComponentPopupMenu(menu);
+        navigation.tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isRightMouseButton(e)) selectTreeUnder(e.getPoint());
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) selectTreeUnder(e.getPoint());
+            }
+        });
+    }
+
+    private Object treeKey() {
+        Object node = navigation.tree.getLastSelectedPathComponent();
+        return node instanceof DefaultMutableTreeNode ? ((DefaultMutableTreeNode) node).getUserObject() : null;
+    }
+
+    /** 右键先选中指针所在条目；点在空白处则清空，避免误操作上一次选中的资源。 */
+    private void selectUnder(Point point) {
+        int row = list.locationToIndex(point);
+        Rectangle bounds = row < 0 ? null : list.getCellBounds(row, row);
+        if (bounds != null && bounds.contains(point)) list.setSelectedIndex(row);
+        else list.clearSelection();
+    }
+
+    private void selectTreeUnder(Point point) {
+        TreePath path = navigation.tree.getPathForLocation(point.x, point.y);
+        if (path != null) navigation.tree.setSelectionPath(path);
+    }
+
+    private void copyPath(Object value) {
+        Path file = resourceFile(index, value);
+        if (file == null) return;
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(file.toString()), null);
+            status.accept("已复制路径  " + file);
+        } catch (RuntimeException ex) {
+            status.accept("无法复制路径  " + ex.getMessage());
+        }
     }
 
     /** 圆角列表卡片：选中为主色描边，悬停浅色抬升。 */

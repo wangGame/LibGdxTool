@@ -691,25 +691,36 @@ final class PropertiesPanel extends JPanel {
             lines.revalidate();
         }
         if (textureNode) refreshTextures(node);
-        boolean editable = node.parent != null && !board.blocked;
+        boolean root = node.parent == null;
+        boolean editable = !root && !board.blocked;
+        // 根节点只开放画布宽高：每个布局 JSON 单独保存自己的根节点 Size，其余几何属性仍锁定
+        boolean rootEditable = root && !board.blocked;
         updating = true;
         setVisible(true);
-        kind.setText(node.parent == null ? "画布" : node.kind());
+        kind.setText(root ? "画布" : node.kind());
         restore.setVisible(editable && ("Image".equals(node.kind()) || "NinePatch".equals(node.kind())));
-        source.setText(node.resource().isEmpty() ? node.type : node.resource());
+        source.setText(root ? "布局画布尺寸（保存到当前 JSON 根节点 Size）"
+                : node.resource().isEmpty() ? node.type : node.resource());
         source.setToolTipText(" " + source.getText());
         String[] values = {p.name, number(p.x), number(p.y), number(p.w), number(p.h), number(p.sx), number(p.sy),
                 number(p.rotation), number(p.ax), number(p.ay), "#" + p.rgba, p.text};
         for (int i = 0; i < inputs.length; i++) {
-            inputs[i].setEditable(editable);
+            boolean sizeField = inputs[i] == w || inputs[i] == h;
+            boolean canEdit = editable || (rootEditable && sizeField);
+            inputs[i].setEditable(canEdit);
             // setEditable(true) re-enables the IME. Windows candidate positioning can
             // block the EDT when focus moves from a numeric field to the LWJGL canvas.
             if (inputs[i] != name && inputs[i] != text) inputs[i].enableInputMethods(false);
             if (!inputs[i].getText().equals(values[i])) inputs[i].setText(values[i]);
             inputs[i].setToolTipText(values[i]);
         }
-        for (JTextField input : numeric)
-            input.setToolTipText(input.getText() + (editable ? "    ·    滚轮 ↑ 增加 / ↓ 减少" : ""));
+        for (JTextField input : numeric) {
+            boolean sizeField = input == w || input == h;
+            String tip = input.getText();
+            if (rootEditable && sizeField) tip += "    ·    当前布局 JSON 的画布尺寸，滚轮 ↑ 增加 / ↓ 减少";
+            else if (editable) tip += "    ·    滚轮 ↑ 增加 / ↓ 减少";
+            input.setToolTipText(tip);
+        }
         for (int i = 0; i < 9; i++) {
             pivots[i].setBackground(Math.abs(p.ax - i % 3 * .5f) < .0001 && Math.abs(p.ay - (1 - i / 3 * .5f)) < .0001 ? GOLD : LINE.brighter());
             pivots[i].setEnabled(editable);
@@ -722,8 +733,8 @@ final class PropertiesPanel extends JPanel {
         swatch.setArgb(packed == null ? 0xFFFFFFFF : ColorPicker.argb(packed));
         swatch.setEnabled(editable);
         tint.setToolTipText("#" + p.rgba + (editable ? "    ·    可直接输入 rgba(r,g,b,a) / hex，或点击左侧色块选择" : ""));
-        if (!editable || node != colorNode) hideColorPicker();
-        commit.setEnabled(editable);
+        if ((!editable && !rootEditable) || node != colorNode) hideColorPicker();
+        commit.setEnabled(editable || rootEditable);
         commit.setForeground(DIM);
         if ("PanelObjectData".equals(node.type) && node.children.isEmpty() && !node.data.getBoolean("ClipAble", false)
                 && (p.rotation % 360 != 0 || p.sx != 1 || p.sy != 1)) {
@@ -762,8 +773,9 @@ final class PropertiesPanel extends JPanel {
     }
 
     boolean apply() {
-        if (!pending || node == null || node.parent == null) return true;
+        if (!pending || node == null) return true;
         if (board.blocked || board.selected != node) return false;
+        if (node.parent == null) return applyRootSize(node);
         Actor a = board.scene.actors.get(node);
         Pose old = new Pose(node, a), p = new Pose(old);
         try {
@@ -800,6 +812,29 @@ final class PropertiesPanel extends JPanel {
             return false;
         }
         board.history.edit(node, a, old, p);
+        pending = false;
+        board.committed.run();
+        return true;
+    }
+
+    /** 根节点只改 Size X / Y：写入当前布局 JSON，撤销 / 重做同样通过 History 恢复。 */
+    private boolean applyRootSize(Node root) {
+        Actor a = board.scene.actors.get(root);
+        Pose old = new Pose(root, a), p = new Pose(old);
+        try {
+            p.w = edited(w, old.w);
+            p.h = edited(h, old.h);
+        } catch (NumberFormatException e) {
+            return invalid("请填写有效的数字");
+        }
+        if (p.w == old.w && p.h == old.h) {
+            pending = false;
+            commit.setForeground(DIM);
+            return true;
+        }
+        if (!p.valid() || p.w < 1 || p.h < 1)
+            return invalid("画布尺寸必须大于零，请输入 1 至 10000000 之间的宽高");
+        board.history.edit(root, a, old, p);
         pending = false;
         board.committed.run();
         return true;

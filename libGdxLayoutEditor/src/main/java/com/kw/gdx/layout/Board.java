@@ -50,6 +50,8 @@ final class Board extends ApplicationAdapter {
     };
     boolean blocked;
     java.util.function.BooleanSupplier validate = () -> true;
+    /** 被锁定的节点不能被画布点选，但它的子节点与下层节点仍可正常选中。 */
+    java.util.function.Predicate<Node> locked = node -> false;
     private ShapeRenderer shapes;
     private Stage stage;
     private Canvas canvas;
@@ -441,7 +443,7 @@ final class Board extends ApplicationAdapter {
         return world(sx, sy);
     }
 
-    private Node pick(Actor actor, Vector2 point) {
+    Node pick(Actor actor, Vector2 point) {
         if (!actor.isVisible()) return null;
         if (actor instanceof Group) {
             Group group = (Group) actor;
@@ -451,7 +453,9 @@ final class Board extends ApplicationAdapter {
             }
         }
         Vector2 v = actor.stageToLocalCoordinates(point.cpy());
-        return v.x >= 0 && v.y >= 0 && v.x < actor.getWidth() && v.y < actor.getHeight() ? scene.nodes.get(actor) : null;
+        if (!(v.x >= 0 && v.y >= 0 && v.x < actor.getWidth() && v.y < actor.getHeight())) return null;
+        Node node = scene.nodes.get(actor);
+        return node != null && !locked.test(node) ? node : null;
     }
 
     private Vector2 world(int x, int y) {

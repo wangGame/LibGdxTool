@@ -235,6 +235,11 @@ final class Artwork {
      * @param history
      * @param node
      */
+    /** 九宫格开关初始状态直接读取节点当前的 Scale9Enable，不默认勾选。 */
+    static JCheckBox patchToggle(Node node, int width, int height) {
+        return Style.check("启用九宫格    " + width + " × " + height + " px", node.data.getBoolean("Scale9Enable", false));
+    }
+
     static void editPatch(JFrame owner, PreviewScene scene, History history, Node node) {
         if (!(scene.actors.get(node) instanceof Image)) {
             throw new IllegalArgumentException("请先选择一张图片");
@@ -247,7 +252,7 @@ final class Artwork {
         int x = enabled ? node.data.getInt("Scale9OriginX", 0) : w / 3;
         int y = enabled ? node.data.getInt("Scale9OriginY", 0) : h / 3;
         int[] values = {x, enabled ? w - x - node.data.getInt("Scale9Width", w) : w / 3, y, enabled ? h - y - node.data.getInt("Scale9Height", h) : h / 3};
-        JCheckBox use = Style.check("启用九宫格    " + w + " × " + h + " px", true);
+        JCheckBox use = patchToggle(node, w, h);
         JPanel fields = new JPanel(new GridLayout(2, 2, 8, 6));
         fields.setOpaque(false);
         String[] names = {"左", "右", "上", "下"};
@@ -262,7 +267,7 @@ final class Artwork {
                     status.setText("拉伸区   " + (w - values[0] - values[1]) + " × " + (h - values[2] - values[3]) + "    ·    画布实时预览");
                 } else {
                     image.setDrawable(normal);
-                    status.setText("恢复普通图片");
+                    status.setText(enabled ? "已取消九宫格    ·    画布恢复普通图片" : "当前未启用九宫格    ·    勾选后可设置边距并实时预览");
                 }
                 status.setForeground(Style.DIM);
             } catch (IllegalArgumentException e) {
@@ -313,6 +318,23 @@ final class Artwork {
                 for (JSpinner input : inputs) input.commitEdit();
                 for (int i = 0; i < 4; i++) values[i] = (Integer) inputs[i].getValue();
                 Map<String, JsonValue> next = patch(use.isSelected(), w, h, values[0], values[1], values[2], values[3]);
+                // 未修改任何项时直接关闭：避免在普通图片上仅点击「应用」就写入 Scale9Enable:false 并产生一条撤销记录
+                boolean changed = false;
+                for (Map.Entry<String, JsonValue> item : next.entrySet()) {
+                    JsonValue before = node.data.get(item.getKey());
+                    JsonValue after = item.getValue();
+                    if (after.isBoolean()) {
+                        if ((before != null && before.asBoolean()) != after.asBoolean()) { changed = true; break; }
+                    } else if (before == null || !before.isNumber() || before.asInt() != after.asInt()) {
+                        changed = true;
+                        break;
+                    }
+                }
+                if (!changed) {
+                    accepted[0] = true;
+                    sheet.close();
+                    return;
+                }
                 Map<String, JsonValue> previous = new LinkedHashMap<>();
                 for (String key : next.keySet()) previous.put(key, node.data.get(key));
                 Drawable result = image.getDrawable();

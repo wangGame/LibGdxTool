@@ -3,6 +3,7 @@ package com.kw.gdx.layout;
 import static com.kw.gdx.layout.Style.ACTIVE;
 import static com.kw.gdx.layout.Style.DIM;
 import static com.kw.gdx.layout.Style.FIELD;
+import static com.kw.gdx.layout.Style.GOLD;
 import static com.kw.gdx.layout.Style.MINT;
 import static com.kw.gdx.layout.Style.PANEL;
 
@@ -15,17 +16,27 @@ import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
 import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
+import javax.swing.tree.DefaultTreeSelectionModel;
 import javax.swing.tree.TreePath;
 
 /**
  * Let the entire row participate in selection, while keeping the disclosure arrow clickable.
  */
 final class SceneTree extends JTree {
+    /** 行尾锁图标的可点击宽度（像素），渲染器与命中检测共用。 */
+    static final int LOCK_WIDTH = 28;
     private int hover = -1;
+    private Predicate<TreePath> selectable = path -> true;
+    private Predicate<TreePath> lockable = path -> false;
+    private Predicate<TreePath> locked = path -> false;
+    private Consumer<TreePath> lockAction;
 
     SceneTree(boolean compact) {
         setOpaque(false);
@@ -53,6 +64,21 @@ final class SceneTree extends JTree {
 
             @Override
             protected void paintVerticalLine(Graphics g, JComponent c, int x, int top, int bottom) {
+            }
+        });
+        setSelectionModel(new DefaultTreeSelectionModel() {
+            @Override
+            public void setSelectionPaths(TreePath[] paths) {
+                TreePath[] kept = filter(paths);
+                // 只点了锁定行时保持原选中不变，不清空选择
+                if (paths != null && paths.length > 0 && kept.length == 0) return;
+                super.setSelectionPaths(kept);
+            }
+
+            @Override
+            public void addSelectionPaths(TreePath[] paths) {
+                TreePath[] kept = filter(paths);
+                if (kept.length > 0) super.addSelectionPaths(kept);
             }
         });
         MouseAdapter mouse = new MouseAdapter() {
@@ -86,6 +112,65 @@ final class SceneTree extends JTree {
             }
         });
         setToolTipText("双击居中显示，拖到组上移入，拖到行间排序");
+    }
+
+    /** 锁定的节点不可被选中：所有选择入口（鼠标、键盘、代码）都经此过滤。 */
+    private TreePath[] filter(TreePath[] paths) {
+        if (paths == null) return null;
+        java.util.List<TreePath> kept = new java.util.ArrayList<>(paths.length);
+        for (TreePath path : paths) if (path != null && selectable.test(path)) kept.add(path);
+        return kept.toArray(new TreePath[0]);
+    }
+
+    void setSelectable(Predicate<TreePath> predicate) {
+        selectable = predicate == null ? path -> true : predicate;
+    }
+
+    /** 行尾锁图标的命中与点击回调；lockable 决定哪些行显示 / 响应锁图标（根节点不锁）。 */
+    void lockSupport(Predicate<TreePath> lockable, Consumer<TreePath> action) {
+        this.lockable = lockable == null ? path -> false : lockable;
+        this.lockAction = action;
+    }
+
+    /** 锁图标的显示状态：true 为金色闭锁，false 为暗色开锁。 */
+    void setLocked(Predicate<TreePath> predicate) {
+        this.locked = predicate == null ? path -> false : predicate;
+        repaint();
+    }
+
+    /** 锁图标在行内固定占最右侧 LOCK_WIDTH 宽，绘制与点击命中共用同一区域。 */
+    private Rectangle lockBounds(Rectangle rowBounds) {
+        return new Rectangle(Math.max(0, getWidth() - LOCK_WIDTH), rowBounds.y, LOCK_WIDTH, rowBounds.height);
+    }
+
+    private TreePath lockAt(java.awt.Point point) {
+        TreePath path = getPathForLocation(point.x, point.y);
+        if (path == null || lockAction == null || !lockable.test(path)) return null;
+        Rectangle bounds = getRowBounds(getRowForPath(path));
+        return bounds != null && lockBounds(bounds).contains(point) ? path : null;
+    }
+
+    boolean inLockZone(MouseEvent e) {
+        return lockAt(e.getPoint()) != null;
+    }
+
+    @Override
+    protected void processMouseEvent(MouseEvent e) {
+        if (e.getID() == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(e)) {
+            TreePath path = lockAt(e.getPoint());
+            if (path != null) {
+                lockAction.accept(path);
+                e.consume();
+                return;
+            }
+        }
+        super.processMouseEvent(e);
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent e) {
+        if (e != null && lockAt(e.getPoint()) != null) return "点击锁定 / 解锁节点；锁定后画布与场景树中都不能点选它";
+        return super.getToolTipText(e);
     }
 
     private static Icon arrow(boolean expanded) {
@@ -140,5 +225,45 @@ final class SceneTree extends JTree {
             }
         }
         super.paintComponent(g);
+        paintLocks(g, clip);
+    }
+
+    /** 锁图标固定画在行最右端，不再跟随节点名称长度移动。 */
+    private void paintLocks(Graphics g, Rectangle clip) {
+        Graphics2D pen = (Graphics2D) g.create();
+        try {
+            for (int i = getClosestRowForLocation(0, clip.y); i >= 0 && i < getRowCount(); i++) {
+                Rectangle r = getRowBounds(i);
+                if (r == null || r.y >= clip.y + clip.height) break;
+                TreePath path = getPathForRow(i);
+                if (path == null || lockAction == null || !lockable.test(path)) continue;
+                Rectangle zone = lockBounds(r);
+                // 锁区底色跟随行状态，并遮住可能延伸到这里的名称文字
+                pen.setColor(isRowSelected(i) ? ACTIVE : i == hover ? FIELD : PANEL);
+                pen.fillRect(zone.x, zone.y, zone.width, zone.height);
+                paintLock(pen, zone.x + zone.width / 2, zone.y + zone.height / 2, locked.test(path));
+            }
+        } finally {
+            pen.dispose();
+        }
+    }
+
+    /** 细线挂锁：锁定时为金色闭合，未锁定时为暗色打开。 */
+    private static void paintLock(Graphics2D pen, int cx, int cy, boolean isLocked) {
+        pen.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        pen.setColor(isLocked ? GOLD : DIM);
+        pen.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        int bodyTop = cy - 1;
+        // 锁梁：闭合时两侧都插入锁体；打开时右侧抬起
+        pen.drawArc(cx - 4, cy - 9, 8, 9, 0, 180);
+        if (isLocked) {
+            pen.drawLine(cx - 4, cy - 4, cx - 4, bodyTop);
+            pen.drawLine(cx + 4, cy - 4, cx + 4, bodyTop);
+        } else {
+            pen.drawLine(cx - 4, cy - 4, cx - 4, cy - 3);
+            pen.drawLine(cx + 4, cy - 6, cx + 4, bodyTop - 1);
+        }
+        pen.drawRoundRect(cx - 6, bodyTop, 12, 9, 3, 3);
+        if (isLocked) pen.fillOval(cx - 1, bodyTop + 3, 2, 2);
     }
 }

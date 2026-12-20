@@ -23,7 +23,7 @@ public final class LayoutDocument {
     public final Path file;
     public final JsonValue json;
     public final Node root;
-    public final float width, height;
+    public float width, height;
     byte[] source;
 
     LayoutDocument(Path file, JsonValue json) {
@@ -43,6 +43,17 @@ public final class LayoutDocument {
         if (!(width > 0 && height > 0)) {
             throw new IllegalArgumentException("布局根节点缺少有效尺寸");
         }
+    }
+
+    /** 根节点 Size 被修改（属性面板编辑或撤销 / 重做）后同步布局画布尺寸。 */
+    boolean syncSize() {
+        JsonValue size = root.data.get("Size");
+        float w = size == null ? 0 : size.getFloat("X", 0);
+        float h = size == null ? 0 : size.getFloat("Y", 0);
+        if (w == width && h == height) return false;
+        width = w;
+        height = h;
+        return true;
     }
 
     public static LayoutDocument read(Path file) throws IOException {

@@ -18,7 +18,7 @@
 					"FileData": {
 						"Type": "MarkedSubImage",
 						"Path": "gameasset/button.png",
-						"Plist": "gameplist.plist"
+						"Plist": "cocos/gameplist.plist"
 					},
 					"Scale9Enable": true,
 					"Scale9OriginX": 46,
@@ -63,7 +63,7 @@
 					"FileData": {
 						"Type": "MarkedSubImage",
 						"Path": "gameasset/Continue.png",
-						"Plist": "gameplist.plist"
+						"Plist": "cocos/gameplist.plist"
 					},
 					"BlendFunc": {
 						"Src": 1,
@@ -72,10 +72,6 @@
 					"AnchorPoint": {
 						"ScaleX": 0.5,
 						"ScaleY": 0.5
-					},
-					"Position": {
-						"X": 240.0,
-						"Y": 44.0
 					},
 					"Scale": {
 						"ScaleX": 1.0,
@@ -102,13 +98,17 @@
 						"Y": 29.0
 					},
 					"Name": "Continue_1",
-					"ctype": "SpriteObjectData"
+					"ctype": "SpriteObjectData",
+					"Position": {
+						"X": 244.09,
+						"Y": 73.5
+					}
 				},
 				{
 					"FileData": {
 						"Type": "MarkedSubImage",
 						"Path": "gameasset/Home.png",
-						"Plist": "gameplist.plist"
+						"Plist": "cocos/gameplist.plist"
 					},
 					"BlendFunc": {
 						"Src": 1,
@@ -140,13 +140,13 @@
 					"ActionTag": 2021969319,
 					"Name": "Home_2",
 					"ctype": "SpriteObjectData",
-					"Position": {
-						"X": 219.0,
-						"Y": 44.0
-					},
 					"Size": {
-						"X": 60.0,
+						"X": 102.0,
 						"Y": 28.0
+					},
+					"Position": {
+						"X": 248.41,
+						"Y": 30.0
 					}
 				},
 				{
@@ -154,7 +154,7 @@
 					"ctype": "TextBMFontObjectData",
 					"LabelBMFontFile_CNB": {
 						"Type": "Normal",
-						"Path": "font/Din_Blod_30.fnt",
+						"Path": "font/ir42.fnt",
 						"Plist": ""
 					},
 					"LabelText": "123",
@@ -163,17 +163,17 @@
 						"ScaleY": 0.5
 					},
 					"ZOrder": 0,
+					"Scale": {
+						"ScaleX": 1.0,
+						"ScaleY": 1.0
+					},
 					"Position": {
-						"X": 209.00002,
-						"Y": 149.03386
+						"X": 217.5,
+						"Y": 157.04
 					},
 					"Size": {
-						"X": 14.492753,
-						"Y": 5.217391
-					},
-					"Scale": {
-						"ScaleX": 0.18840578,
-						"ScaleY": 1.0
+						"X": 93.92,
+						"Y": 43.22
 					}
 				}
 			],
@@ -185,12 +185,14 @@
 			"ctype": "SingleNodeObjectData"
 		},
 		"UsedResources": [
-			"gameplist.plist",
-			"gameplist.png",
-			"font/Din_Blod_30.fnt"
+			"cocos/gameplist.plist",
+			"cocos/gameplist.png",
+			"cocos/font/Din_Blod_30.fnt",
+			"font/ir42.fnt"
 		],
 		"ctype": "GameFileData"
 	}
 },
-"Type": "Scene"
+"Type": "Scene",
+"ResourceRoot": "assets"
 }

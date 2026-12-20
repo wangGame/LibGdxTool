@@ -828,6 +828,33 @@ final class Style {
                         g2.setFont(SMALL.deriveFont(Font.BOLD, 10f));
                         g2.drawString("A", 5, 12);
                         break;
+                    case "seq":
+                        g2.fillRoundRect(3, 4, 10, 3, 1, 1);
+                        g2.fillRoundRect(3, 9, 10, 3, 1, 1);
+                        g2.setColor(color);
+                        g2.drawRoundRect(3, 4, 10, 3, 1, 1);
+                        g2.drawRoundRect(3, 9, 10, 3, 1, 1);
+                        break;
+                    case "par":
+                        g2.fillRoundRect(3, 3, 4, 10, 2, 2);
+                        g2.fillRoundRect(9, 3, 4, 10, 2, 2);
+                        g2.setColor(color);
+                        g2.drawRoundRect(3, 3, 4, 10, 2, 2);
+                        g2.drawRoundRect(9, 3, 4, 10, 2, 2);
+                        break;
+                    case "step":
+                        g2.fillRoundRect(2, 2, 12, 12, 3, 3);
+                        g2.setColor(color);
+                        g2.drawRoundRect(2, 2, 12, 12, 3, 3);
+                        g2.fillOval(6, 6, 4, 4);
+                        break;
+                    case "clock":
+                        g2.fillOval(2, 2, 12, 12);
+                        g2.setColor(color);
+                        g2.drawOval(2, 2, 12, 12);
+                        g2.drawLine(8, 8, 8, 4);
+                        g2.drawLine(8, 8, 11, 9);
+                        break;
                     default:
                         g2.fillRoundRect(1, 1, 14, 14, 4, 4);
                         g2.setColor(color);

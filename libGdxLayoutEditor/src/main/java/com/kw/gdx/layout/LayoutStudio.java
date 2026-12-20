@@ -22,6 +22,7 @@ import static com.kw.gdx.layout.Style.row;
 import static com.kw.gdx.layout.Style.scroll;
 
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
+import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.backends.lwjgl.LwjglCanvas;
 import com.kw.gdx.layout.LayerOrder.Move;
 import com.kw.gdx.layout.LayoutDocument.Node;
@@ -33,6 +34,7 @@ import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.EventQueue;
+import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
@@ -41,6 +43,8 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Files;
@@ -82,6 +86,8 @@ import javax.swing.TransferHandler;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
@@ -93,13 +99,23 @@ public final class LayoutStudio extends JFrame {
     private final JLabel zoom = label("100%", BODY, MINT);
     private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移", SMALL, DIM);
     private final JLabel count = label("", SMALL, DIM);
+    private final JLabel infoProject = label("未选择项目", SMALL, TEXT);
+    private final JLabel infoLayout = label("未打开", SMALL, TEXT);
+    private final JLabel infoCanvas = label("—", SMALL, TEXT);
+    private final JLabel infoSelection = label("未选中", SMALL, DIM);
+    private final JLabel infoNodes = label("0", SMALL, TEXT);
+    private final JLabel infoZoom = label("100%", SMALL, MINT);
+    private final JLabel infoState = label("就绪", SMALL, DIM);
     private final JTextField filter = field();
     private final Map<Node, TreePath> paths = new IdentityHashMap<>();
+    /** 场景树里锁定的节点：不能被点选 / 选中，点击会穿透到它的子节点或下层节点。只在当前会话生效。 */
+    private final Set<Node> locked = Collections.newSetFromMap(new IdentityHashMap<>());
+    private Node menuNode;
     private final LwjglCanvas gl;
     private final Library library;
-    private final Board board = new Board(this::select, this::error, zoom::setText);
+    private final Board board = new Board(this::select, this::error, this::zoomChanged);
     private final LayoutBrowser layouts = new LayoutBrowser(this::open);
-    private final JTree tree = new SceneTree(this::focusNode);
+    private final SceneTree tree = new SceneTree(this::focusNode);
     private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
     private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
     private final JButton save = button("保存", () -> save(false));
@@ -154,7 +170,11 @@ public final class LayoutStudio extends JFrame {
         properties.textureChange = this::changeTexture;
         properties.textureDrop = this::dropTexture;
         properties.restore.addActionListener(e -> restoreSize());
-        board.live = properties::refresh;
+        board.locked = node -> locked.contains(node);
+        board.live = () -> {
+            properties.refresh();
+            refreshInfo();
+        };
         board.validate = properties::apply;
         board.committed = () -> {
             properties.refresh();
@@ -314,12 +334,29 @@ public final class LayoutStudio extends JFrame {
         right.setPreferredSize(new Dimension(320, 500));
         JSplitPane work = split(true, middle, right, 1);
         main.add(split(true, browser, work, 0));
-        JPanel bottom = panel(PANEL, 8);
-        bottom.setBorder(new EmptyBorder(5, 14, 5, 10));
-        bottom.add(status);
+        // 底部两行：上行是编辑器信息条（项目/布局/画布/选中/节点/缩放/状态），下行是消息与快捷提示
+        JPanel bottom = panel(PANEL, 0);
+        JPanel infoBar = panel(PANEL, 0);
+        infoBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
+                new EmptyBorder(5, 12, 5, 12)));
+        infoBar.add(row(
+                chip("项目", infoProject), divider(),
+                chip("布局", infoLayout), divider(),
+                chip("画布", infoCanvas), divider(),
+                chip("选中", infoSelection), divider(),
+                chip("节点", infoNodes), divider(),
+                chip("缩放", infoZoom), divider(),
+                chip("状态", infoState)), BorderLayout.WEST);
+        JPanel statusRow = panel(PANEL, 8);
+        statusRow.setBorder(new EmptyBorder(3, 14, 5, 10));
+        statusRow.add(status);
         problems.setVisible(false);
-        bottom.add(row(problems, label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL, DIM)), BorderLayout.EAST);
+        statusRow.add(row(problems, label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL, DIM)), BorderLayout.EAST);
+        bottom.add(infoBar, BorderLayout.NORTH);
+        bottom.add(statusRow, BorderLayout.CENTER);
         main.add(bottom, BorderLayout.SOUTH);
+        refreshInfo();
         Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         setMinimumSize(new Dimension(1150, 710));
         setSize(Math.min(1440, screen.width), Math.min(940, screen.height));
@@ -408,6 +445,39 @@ public final class LayoutStudio extends JFrame {
         fileMenu.setLightWeightPopupEnabled(false);
         JMenuItem fileRename = fileMenu.add("重命名  F2");
         fileRename.addActionListener(e -> renameLayout());
+        JMenuItem fileSize = fileMenu.add("设置画布尺寸…");
+        fileSize.addActionListener(e -> resizeLayoutDialog());
+        fileMenu.addSeparator();
+        JMenuItem fileReveal = fileMenu.add("在资源管理器中显示");
+        fileReveal.addActionListener(e -> revealLayout());
+        fileMenu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                Path selected = layouts.selected();
+                fileSize.setEnabled(selected != null && Files.isRegularFile(selected));
+                fileReveal.setEnabled(selected != null);
+                fileReveal.setText(selected != null && Files.isDirectory(selected) ? "在资源管理器中打开" : "在资源管理器中显示");
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        layouts.tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isRightMouseButton(e)) layouts.selectAt(e.getPoint());
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) layouts.selectAt(e.getPoint());
+            }
+        });
         layouts.tree.setComponentPopupMenu(fileMenu);
         header.add(title, BorderLayout.NORTH);
         header.add(label("搜索", SMALL, DIM), BorderLayout.WEST);
@@ -442,20 +512,40 @@ public final class LayoutStudio extends JFrame {
         tree.setBackground(PANEL);
         tree.setRowHeight(28);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
+        tree.setSelectable(path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return !(value instanceof Node) || !locked.contains(value);
+        });
+        tree.lockSupport(path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return value instanceof Node && ((Node) value).parent != null;
+        }, path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            if (value instanceof Node) toggleLock((Node) value);
+        });
+        tree.setLocked(path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return value instanceof Node && locked.contains(value);
+        });
         tree.setCellRenderer((t, item, s, expanded, leaf, row, focus) -> {
             Node node = (Node) ((DefaultMutableTreeNode) item).getUserObject();
             boolean group = "Group".equals(node.kind());
             boolean font = "BitmapFont".equals(node.kind());
+            boolean isLocked = locked.contains(node);
             Color typeColor = group ? MINT : font ? GOLD : BLUE;
             String mark = group ? "组" : font ? "字" : "图";
             JLabel icon = Style.badge(mark, typeColor);
-            JLabel name = label(node.toString(), BODY, s ? MINT :
+            JLabel name = label(node.toString(), BODY, s ? MINT : isLocked ? GOLD :
                     node.data.getBoolean("VisibleForFrame", true) ? TEXT : DIM);
             JPanel cell = new JPanel(new BorderLayout(8, 0));
             cell.setOpaque(false);
             cell.add(icon, BorderLayout.WEST);
             cell.add(name, BorderLayout.CENTER);
-            cell.setBorder(new EmptyBorder(0, 4, 0, 6));
+            cell.setBorder(new EmptyBorder(0, 4, 0, node.parent == null ? 0 : SceneTree.LOCK_WIDTH));
             JTree.DropLocation drop = t.getDropLocation();
             boolean target = drop != null && drop.getChildIndex() < 0 && drop.getPath() != null &&
                     drop.getPath().getLastPathComponent() == item;
@@ -470,6 +560,7 @@ public final class LayoutStudio extends JFrame {
             TreePath[] selected = tree.getSelectionPaths();
             if (selected == null) {
                 board.multi.clear();
+                refreshInfo();
                 return;
             }
             TreePath lead = e.getNewLeadSelectionPath();
@@ -485,6 +576,7 @@ public final class LayoutStudio extends JFrame {
             board.selected = next;
             count.setText(paths.size() + " 节点" + (selected.length > 1 ? "  /  已选 " + selected.length : ""));
             properties.refresh();
+            refreshInfo();
         });
         tree.setDragEnabled(true);
         tree.setDropMode(DropMode.ON_OR_INSERT);
@@ -547,12 +639,83 @@ public final class LayoutStudio extends JFrame {
         nodeMenu.setLightWeightPopupEnabled(false);
         JMenuItem renameItem = nodeMenu.add("重命名  F2");
         renameItem.addActionListener(e -> renameNode());
+        JMenuItem lockItem = nodeMenu.add("锁定节点");
+        lockItem.addActionListener(e -> toggleLock(menuNode != null ? menuNode : board.selected));
         JMenuItem deleteItem = nodeMenu.add("删除");
         deleteItem.addActionListener(e -> deleteSelection());
+        nodeMenu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                Node target = menuNode != null ? menuNode : board.selected;
+                boolean canLock = target != null && target.parent != null;
+                lockItem.setEnabled(canLock);
+                lockItem.setText(target != null && locked.contains(target) ? "解锁节点" : "锁定节点");
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                contextNode(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                contextNode(e);
+            }
+
+            private void contextNode(MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                TreePath path = tree.getPathForLocation(e.getX(), e.getY());
+                if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) {
+                    menuNode = null;
+                    return;
+                }
+                Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+                menuNode = value instanceof Node ? (Node) value : null;
+                if (menuNode != null && !locked.contains(menuNode) && board.selected != menuNode)
+                    select(menuNode);
+            }
+        });
         tree.setComponentPopupMenu(nodeMenu);
         hierarchy.setMinimumSize(new Dimension(185, 130));
         left.add(split(false, files, hierarchy, 0));
         return left;
+    }
+
+    /** 切换节点的锁定状态：锁定后不可在画布或场景树中选中，点击会穿透到子节点 / 下层节点。 */
+    private void toggleLock(Node node) {
+        if (loading || board.scene == null || node == null || node.parent == null) return;
+        boolean lock = !locked.contains(node);
+        if (lock) {
+            if (board.selected == node && !properties.apply()) return;
+            board.finish(true);
+            locked.add(node);
+            board.multi.remove(node);
+            TreePath path = paths.get(node);
+            if (board.selected == node) {
+                Node fallback = node.parent;
+                while (fallback != null && locked.contains(fallback)) fallback = fallback.parent;
+                board.selected = fallback == null ? board.scene.doc.root : fallback;
+                select(board.selected);
+            } else if (path != null && tree.isPathSelected(path)) {
+                tree.removeSelectionPath(path);
+            }
+            message("已锁定    " + node + "    ·    画布与场景树中点击会穿透，不会选中该节点");
+        } else {
+            locked.remove(node);
+            message("已解锁    " + node);
+        }
+        menuNode = null;
+        tree.repaint();
+        refreshInfo();
     }
 
     private void deleteFromKeyboard() {
@@ -699,6 +862,137 @@ public final class LayoutStudio extends JFrame {
             warning("移动失败    " + ex.getMessage());
             return false;
         }
+    }
+
+    /** 在系统文件管理器中打开选中的布局目录，或定位并选中布局 JSON。 */
+    private void revealLayout() {
+        Path selected = layouts.selected();
+        if (selected == null) {
+            warning("请先选择布局或目录");
+            return;
+        }
+        SystemFiles.reveal(selected, this::message);
+    }
+
+    /** 每个布局 JSON 单独的画布尺寸：修改根节点 Size，当前布局可撤销，其余布局直接写回文件。 */
+    private void resizeLayoutDialog() {
+        if (loading) return;
+        Path target = layouts.selectedFile();
+        if (target == null) {
+            warning("请先选择要设置尺寸的布局 JSON");
+            return;
+        }
+        boolean active = file != null && target.equals(file.path);
+        LayoutDocument stored = null;
+        float currentW, currentH;
+        if (active) {
+            if (!ready()) return;
+            currentW = board.scene.doc.width;
+            currentH = board.scene.doc.height;
+        } else {
+            try {
+                stored = LayoutDocument.read(target);
+            } catch (Exception ex) {
+                warning("无法读取布局尺寸    " + ex.getMessage());
+                return;
+            }
+            currentW = stored.width;
+            currentH = stored.height;
+        }
+        JTextField width = Style.field(), height = Style.field();
+        width.setText(numberText(currentW));
+        height.setText(numberText(currentH));
+        width.setPreferredSize(new Dimension(100, 32));
+        height.setPreferredSize(new Dimension(100, 32));
+        width.enableInputMethods(false);
+        height.enableInputMethods(false);
+        JComboBox<String> presets = Style.combo();
+        for (String preset : new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1280 × 720", "1920 × 1080", "2048 × 1536"})
+            presets.addItem(preset);
+        presets.setPreferredSize(new Dimension(220, 32));
+        presets.addActionListener(e -> {
+            if (presets.getSelectedIndex() == 0) return;
+            String[] pair = presets.getSelectedItem().toString().split(" × ");
+            width.setText(pair[0]);
+            height.setText(pair[1]);
+        });
+        JPanel form = Dialogs.column(
+                Style.label(target.toString(), SMALL, DIM),
+                Dialogs.labeled("预设尺寸", presets),
+                Dialogs.labeled("画布尺寸", Style.row(width, Style.label("×", BODY, DIM), height,
+                        Style.label("像素", SMALL, DIM))),
+                Style.label("只修改此布局 JSON 根节点的 Size，其他布局不受影响。", SMALL, DIM));
+        LayoutDocument fileDoc = stored;
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, "设置画布尺寸", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary("应用", () -> {
+            float nextW, nextH;
+            try {
+                nextW = Float.parseFloat(width.getText().trim());
+                nextH = Float.parseFloat(height.getText().trim());
+                if (!Float.isFinite(nextW) || !Float.isFinite(nextH) || nextW < 1 || nextH < 1 || nextW > 1e7f || nextH > 1e7f)
+                    throw new NumberFormatException();
+            } catch (NumberFormatException ex) {
+                sheet.note("宽高必须为大于零的数字", true);
+                return;
+            }
+            nextW = Pose.hundredths(nextW).floatValue();
+            nextH = Pose.hundredths(nextH).floatValue();
+            try {
+                if (active) {
+                    if (!resizeCurrentLayout(nextW, nextH)) return;
+                } else {
+                    JsonValue size = fileDoc.root.data.get("Size");
+                    if (size == null || !size.isObject()) {
+                        size = new JsonValue(JsonValue.ValueType.object);
+                        fileDoc.root.data.addChild("Size", size);
+                    }
+                    putSize(size, "X", nextW);
+                    putSize(size, "Y", nextH);
+                    new LayoutFile(fileDoc, fileDoc.resourceBase()).save(target, true);
+                    fileDoc.syncSize();
+                    message("已设置 " + target.getFileName() + " 的画布尺寸    " + numberText(nextW) + " × " + numberText(nextH));
+                }
+                sheet.close();
+            } catch (Exception ex) {
+                sheet.note("设置尺寸失败    " + ex.getMessage(), true);
+            }
+        });
+        width.addActionListener(e -> ok.doClick());
+        height.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.show();
+    }
+
+    private static void putSize(JsonValue size, String key, float value) {
+        JsonValue old = size.get(key);
+        if (old == null) size.addChild(key, Pose.number(value));
+        else old.set(Pose.number(value).asDouble(), null);
+    }
+
+    private static String numberText(float value) {
+        java.math.BigDecimal decimal = Pose.hundredths(value).stripTrailingZeros();
+        return decimal.scale() < 0 ? decimal.setScale(0).toPlainString() : decimal.toPlainString();
+    }
+
+    /** 修改当前打开布局的画布尺寸，接入 History 撤销 / 重做并刷新文档、画布与信息条。 */
+    private boolean resizeCurrentLayout(float w, float h) {
+        if (!ready()) return false;
+        Node root = board.scene.doc.root;
+        com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(root);
+        Pose old = new Pose(root, actor), next = new Pose(old);
+        next.w = w;
+        next.h = h;
+        if (next.w == old.w && next.h == old.h) return true;
+        board.history.edit(root, actor, old, next);
+        board.scene.doc.syncSize();
+        if (com.badlogic.gdx.Gdx.graphics != null) board.fit();
+        properties.refresh();
+        updateHistory();
+        message("已设置当前布局画布尺寸    " + numberText(w) + " × " + numberText(h) + "    ·    可 Ctrl+Z 撤销");
+        return true;
     }
 
     /** 重命名布局 JSON 或目录，并同步磁盘、索引与当前文档引用。 */
@@ -882,6 +1176,104 @@ public final class LayoutStudio extends JFrame {
         getRootPane().registerKeyboardAction(e -> action.run(), KeyStroke.getKeyStroke(key), JComponent.WHEN_IN_FOCUSED_WINDOW);
     }
 
+    /** 底部信息条的「标题 + 值」小单元。 */
+    private static JPanel chip(String caption, JLabel value) {
+        JPanel chip = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        chip.setOpaque(false);
+        chip.add(label(caption, SMALL, DIM));
+        chip.add(value);
+        return chip;
+    }
+
+    private static String brief(String text, int max) {
+        return text.length() <= max ? text : text.substring(0, Math.max(0, max - 1)) + "…";
+    }
+
+    /**
+     * 选中节点的摘要：多选时显示数量，根节点显示画布尺寸，普通节点显示类型、名称与位置尺寸。
+     * box 为 [x, y, w, h]（场景坐标），为空时省略几何信息。
+     */
+    static String selectionInfo(Node selected, Node root, int multi, float rootWidth, float rootHeight, float[] box) {
+        if (multi > 1) return "多选 " + multi + " 项";
+        if (selected == null) return "未选中";
+        if (selected == root) return "根节点   " + Math.round(rootWidth) + " × " + Math.round(rootHeight);
+        StringBuilder text = new StringBuilder(selected.kind());
+        if (!selected.name.isEmpty()) text.append("  ").append(brief(selected.name, 18));
+        if (box != null && box.length == 4)
+            text.append("   ").append(Math.round(box[2])).append(" × ").append(Math.round(box[3]))
+                    .append(" @ ").append(Math.round(box[0])).append(", ").append(Math.round(box[1]));
+        return text.toString();
+    }
+
+    private void zoomChanged(String text) {
+        zoom.setText(text);
+        infoZoom.setText(text);
+    }
+
+    /** 刷新底部编辑器信息条；只读取当前状态，不触发任何编辑或渲染。 */
+    private void refreshInfo() {
+        AssetIndex current = index;
+        if (current == null) {
+            infoProject.setText("未选择项目");
+            infoProject.setToolTipText(null);
+        } else {
+            Path root = current.root;
+            Path name = root.getFileName();
+            infoProject.setText(name == null ? root.toString() : name.toString());
+            infoProject.setToolTipText(root.toString());
+        }
+        if (loading) {
+            infoLayout.setText("加载中…");
+            infoLayout.setToolTipText(null);
+        } else if (file == null) {
+            infoLayout.setText("未打开");
+            infoLayout.setToolTipText(null);
+        } else if (file.path == null) {
+            infoLayout.setText("空白画布");
+            infoLayout.setToolTipText(null);
+        } else {
+            infoLayout.setText(file.path.getFileName().toString());
+            infoLayout.setToolTipText(file.path.toString());
+        }
+        PreviewScene scene = board.scene;
+        LayoutDocument doc = scene == null ? null : scene.doc;
+        if (doc == null) {
+            infoCanvas.setText("—");
+            infoCanvas.setToolTipText(null);
+            infoSelection.setText("未选中");
+            infoSelection.setForeground(DIM);
+            infoSelection.setToolTipText(null);
+            infoNodes.setText("0");
+            infoState.setText(loading ? "加载中" : "就绪");
+            infoState.setForeground(loading ? GOLD : DIM);
+            return;
+        }
+        boolean preview = board.device != null;
+        infoCanvas.setText((int) doc.width + " × " + (int) doc.height + (preview ? "    ·    预览 " + board.device : ""));
+        infoCanvas.setToolTipText(preview ? "分辨率预览  " + board.device : "画布尺寸 " + (int) doc.width + " × " + (int) doc.height);
+        Node selected = board.selected;
+        float[] box = null;
+        if (board.multi.size() <= 1 && selected != null && selected != doc.root) {
+            com.badlogic.gdx.scenes.scene2d.Actor actor = scene.actors.get(selected);
+            if (actor != null) box = new float[]{actor.getX(), actor.getY(), actor.getWidth(), actor.getHeight()};
+        }
+        infoSelection.setText(selectionInfo(selected, doc.root, board.multi.size(), doc.width, doc.height, box));
+        boolean picked = board.multi.size() > 1 || (selected != null && selected != doc.root);
+        infoSelection.setForeground(picked ? MINT : DIM);
+        infoSelection.setToolTipText(selected == null ? null : selected.kind() + (selected.name.isEmpty() ? "" : "  " + selected.name));
+        infoNodes.setText(String.valueOf(paths.size()));
+        if (loading) {
+            infoState.setText("加载中");
+            infoState.setForeground(GOLD);
+        } else if (board.history.dirty() || file == null || file.path == null) {
+            infoState.setText("未保存");
+            infoState.setForeground(GOLD);
+        } else {
+            infoState.setText("已保存");
+            infoState.setForeground(MINT);
+        }
+    }
+
     private void updateHistory() {
         boolean dirty = board.history.dirty();
         undo.setEnabled(board.history.canUndo());
@@ -889,12 +1281,17 @@ public final class LayoutStudio extends JFrame {
         undo.setForeground(undo.isEnabled() ? TEXT : DIM);
         redo.setForeground(redo.isEnabled() ? TEXT : DIM);
         save.setForeground(dirty ? GOLD : MINT);
-        if (file == null) return;
-        LayoutDocument doc = board.scene.doc;
-        String name = file.path == null ? "空白画布" : file.path.getFileName().toString();
-        title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
-        if (board.device != null) title.setText("预览  ·  " + board.device);
-        setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
+        if (file != null) {
+            LayoutDocument doc = board.scene.doc;
+            // 根节点 Size 变化（属性面板改画布尺寸或撤销 / 重做）后同步文档尺寸并重新适配视图
+            boolean resized = doc.syncSize();
+            if (resized && com.badlogic.gdx.Gdx.graphics != null) board.fit();
+            String name = file.path == null ? "空白画布" : file.path.getFileName().toString();
+            title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
+            if (board.device != null) title.setText("预览  ·  " + board.device);
+            setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
+        }
+        refreshInfo();
     }
 
     private void step(boolean forward) {
@@ -1049,6 +1446,8 @@ public final class LayoutStudio extends JFrame {
                 if (index != null && file != null) registerLayout(file);
                 else layouts.reveal(newDirectory);
                 this.file = new LayoutFile(doc, base);
+                locked.clear();
+                menuNode = null;
                 board.blocked = loading = false;
                 updateHistory();
                 rebuild(doc.root);
@@ -1495,6 +1894,7 @@ public final class LayoutStudio extends JFrame {
         for (Node node : expanded) if (paths.containsKey(node)) tree.expandPath(paths.get(node));
         count.setText(paths.size() + " 节点");
         select(selected);
+        refreshInfo();
     }
 
     private DefaultMutableTreeNode branch(Node node, TreePath parent) {
@@ -1506,6 +1906,7 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void select(Node node) {
+        if (node != null && locked.contains(node)) return;
         board.selected = node;
         TreePath path = paths.get(node);
         if (tree.getSelectionCount() != 1 || !path.equals(tree.getSelectionPath())) {
@@ -1514,6 +1915,7 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         properties.refresh();
+        refreshInfo();
     }
 
     private void warning(String text) {
@@ -1533,6 +1935,7 @@ public final class LayoutStudio extends JFrame {
         layouts.reveal(file == null ? null : file.path);
         message("加载失败    " + text);
         status.setForeground(GOLD);
+        refreshInfo();
     }
 
     private void warnings() {

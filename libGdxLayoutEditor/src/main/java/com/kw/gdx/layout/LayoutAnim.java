@@ -16,27 +16,34 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 节点动画配置：数据模型、JSON 读写、校验与 libGDX Action Java 代码生成。
+ * 节点动画配置：树形时间线数据模型、JSON 读写、校验与 libGDX Action Java 代码生成。
  * <p>
  * 每个节点把动画方案保存在自身 JSON 的 {@code LayoutAnimations} 字段中：
  * <pre>
  * "LayoutAnimations": {
- *   "Version": 1,
+ *   "Version": 2,
  *   "Clips": [
- *     {"Name": "出场", "Steps": [
- *       {"Type": "move", "Mode": "by", "X": 120, "Y": 0, "Duration": 0.3, "Interpolation": "sineOut", "Parallel": false},
- *       {"Type": "alpha", "Alpha": 1, "Duration": 0.3, "Interpolation": "sineOut", "Parallel": true}
- *     ]}
+ *     {"Name": "出场", "Tree": {"Type": "sequence", "Children": [
+ *       {"Type": "move", "Mode": "by", "X": 120, "Y": 0, "Duration": 0.3, "Interpolation": "sineOut"},
+ *       {"Type": "parallel", "Children": [
+ *         {"Type": "delay", "Duration": 0.2},
+ *         {"Type": "alpha", "Alpha": 1, "Duration": 0.3, "Interpolation": "sineOut"}
+ *       ]}
+ *     ]}}
  *   ]
  * }
  * </pre>
- * 同一方案内步骤按顺序执行；某一步 {@code Parallel=true} 时与上一步同时播放（可连续多个）。
- * 平移 / 缩放可开启 {@code Separate} 把 X、Y 分成两个独立动作（各自数值与时长）并同步执行。
+ * 树节点分三种：{@code sequence}（线性执行，子项从上到下依次播放）、{@code parallel}
+ * （并行执行，子项同时开始，整体以最久的一项结束）以及步骤叶子（平移 / 缩放 / 旋转 /
+ * 透明度 / 延迟）。线性分组内放「延迟」即可实现「延迟 N 秒后继续」，并行分组内的线性
+ * 子分组可让某个分支延后开始。旧版 {@code Steps} + {@code Parallel} 数据读取时自动转为树。
+ * 平移 / 缩放可开启 {@code Separate} 把 X、Y 分成两个独立动作（各自数值、时长与缓动曲线）
+ * 并同步执行；Y 未单独设置曲线时跟随 X（JSON 仅在单独设置时写出 {@code InterpolationY}）。
  * 生成的 Java 代码以节点的初始姿态（位置、缩放、旋转、透明度）换算相对量，可直接粘贴使用。
  */
 final class LayoutAnim {
     static final String KEY = "LayoutAnimations";
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     static final String DEFAULT_INTERPOLATION = "sineOut";
     static final String[] INTERPOLATIONS = {
             "linear", "fade", "smooth", "sineOut", "sineInOut",
@@ -51,7 +58,7 @@ final class LayoutAnim {
     }
 
     enum Type {
-        MOVE("平移"), SCALE("缩放"), ROTATE("旋转"), ALPHA("透明度");
+        MOVE("平移"), SCALE("缩放"), ROTATE("旋转"), ALPHA("透明度"), DELAY("延迟");
 
         final String label;
 
@@ -87,21 +94,21 @@ final class LayoutAnim {
         }
     }
 
-    /** 一个动画步骤；字段含义随 {@link #type} 变化。 */
+    /** 一个动画步骤（树叶子）；字段含义随 {@link #type} 变化。 */
     static final class Step {
         Type type = Type.MOVE;
         Mode mode = Mode.TO;
-        /** 与上一步同时开始播放（第一步忽略）。 */
-        boolean parallel;
         /** 平移 / 缩放时 X、Y 分开设置并同步执行。 */
         boolean separate;
         /**
          * 平移：X / Y 目标值或偏移；缩放：目标倍率 X / Y；
-         * 旋转：角度；透明度：0–1 目标值。
+         * 旋转：角度；透明度：0–1 目标值；延迟：仅使用时长（秒）。
          */
         float x, y;
         float durationX = .3f, durationY = .3f;
         String interpolation = DEFAULT_INTERPOLATION;
+        /** 平移 / 缩放分开设置时 Y 轴单独使用的缓动；null 表示跟随 X（{@link #interpolation}）。 */
+        String interpolationY;
 
         Step() {
         }
@@ -122,7 +129,12 @@ final class LayoutAnim {
             return supportsSeparate() && separate ? Math.max(durationX, durationY) : durationX;
         }
 
-        /** 同步冲突检测用的通道位：平移 X/Y、缩放 X/Y、旋转、透明度。 */
+        /** 实际作用于 Y 轴的缓动曲线：分开设置时可与 X 不同，未单独指定时跟随 X。 */
+        String curveY() {
+            return interpolationY == null ? interpolation : validInterpolation(interpolationY);
+        }
+
+        /** 同步冲突检测用的通道位：平移 X/Y、缩放 X/Y、旋转、透明度；延迟不修改属性。 */
         int channels() {
             switch (type) {
                 case MOVE:
@@ -131,6 +143,8 @@ final class LayoutAnim {
                     return separate ? 4 : 12;
                 case ROTATE:
                     return 16;
+                case DELAY:
+                    return 0;
                 default:
                     return 32;
             }
@@ -139,21 +153,86 @@ final class LayoutAnim {
         Step copy() {
             Step s = new Step(type);
             s.mode = mode;
-            s.parallel = parallel;
             s.separate = separate;
             s.x = x;
             s.y = y;
             s.durationX = durationX;
             s.durationY = durationY;
             s.interpolation = interpolation;
+            s.interpolationY = interpolationY;
             return s;
         }
     }
 
-    /** 一组动画方案（一个可触发的动作序列）。 */
+    /** 动画树节点：线性分组、并行分组或步骤叶子。 */
+    static final class AnimNode {
+        enum Kind {
+            SEQUENCE("线性执行"), PARALLEL("并行执行"), STEP("步骤");
+
+            final String label;
+
+            Kind(String label) {
+                this.label = label;
+            }
+        }
+
+        final Kind kind;
+        /** 仅 {@link Kind#STEP} 时非空。 */
+        final Step step;
+        /** 仅分组（{@link Kind#SEQUENCE} / {@link Kind#PARALLEL}）时非空。 */
+        final List<AnimNode> children;
+
+        private AnimNode(Kind kind, Step step, List<AnimNode> children) {
+            this.kind = kind;
+            this.step = step;
+            this.children = children;
+        }
+
+        static AnimNode sequence() {
+            return new AnimNode(Kind.SEQUENCE, null, new ArrayList<>());
+        }
+
+        static AnimNode sequence(AnimNode... children) {
+            AnimNode n = sequence();
+            if (children != null) for (AnimNode c : children) if (c != null) n.children.add(c);
+            return n;
+        }
+
+        static AnimNode parallel() {
+            return new AnimNode(Kind.PARALLEL, null, new ArrayList<>());
+        }
+
+        static AnimNode parallel(AnimNode... children) {
+            AnimNode n = parallel();
+            if (children != null) for (AnimNode c : children) if (c != null) n.children.add(c);
+            return n;
+        }
+
+        static AnimNode leaf(Step step) {
+            if (step == null) throw new IllegalArgumentException("步骤不能为空");
+            return new AnimNode(Kind.STEP, step, null);
+        }
+
+        boolean isStep() {
+            return kind == Kind.STEP;
+        }
+
+        boolean isGroup() {
+            return kind != Kind.STEP;
+        }
+
+        AnimNode copy() {
+            if (isStep()) return new AnimNode(Kind.STEP, step.copy(), null);
+            AnimNode n = new AnimNode(kind, null, new ArrayList<>());
+            for (AnimNode c : children) n.children.add(c.copy());
+            return n;
+        }
+    }
+
+    /** 一组动画方案（一个可触发的动作序列）；根节点始终为线性分组。 */
     static final class Clip {
         String name;
-        final List<Step> steps = new ArrayList<>();
+        final AnimNode root = AnimNode.sequence();
 
         Clip(String name) {
             this.name = name;
@@ -161,7 +240,7 @@ final class LayoutAnim {
 
         Clip copy() {
             Clip c = new Clip(name);
-            for (Step s : steps) c.steps.add(s.copy());
+            for (AnimNode n : root.children) c.root.children.add(n.copy());
             return c;
         }
     }
@@ -216,13 +295,37 @@ final class LayoutAnim {
         }
 
         State copy() {
-            State s = new State(new Initial(x, y, scaleX, scaleY, rotation, alpha));
-            return s;
+            return new State(new Initial(x, y, scaleX, scaleY, rotation, alpha));
         }
     }
 
-    static void normalizeClip(Clip clip) {
-        if (clip != null && !clip.steps.isEmpty()) clip.steps.get(0).parallel = false;
+    // ───────────────────────────── 树辅助 ─────────────────────────────
+
+    static AnimNode parentOf(AnimNode root, AnimNode target) {
+        if (root == null || target == null || root == target || root.isStep()) return null;
+        for (AnimNode c : root.children) {
+            if (c == target) return root;
+            AnimNode p = parentOf(c, target);
+            if (p != null) return p;
+        }
+        return null;
+    }
+
+    static int leaves(AnimNode node) {
+        if (node == null) return 0;
+        if (node.isStep()) return 1;
+        int n = 0;
+        for (AnimNode c : node.children) n += leaves(c);
+        return n;
+    }
+
+    /** 分组子树会修改的属性通道并集。 */
+    static int channels(AnimNode node) {
+        if (node == null) return 0;
+        if (node.isStep()) return node.step.channels();
+        int mask = 0;
+        for (AnimNode c : node.children) mask |= channels(c);
+        return mask;
     }
 
     private static String validInterpolation(String value) {
@@ -245,21 +348,78 @@ final class LayoutAnim {
         if (list == null) return clips;
         for (JsonValue item : list) {
             Clip clip = new Clip(item.getString("Name", "动画"));
-            JsonValue steps = item.get("Steps");
-            if (steps != null) for (JsonValue value : steps) clip.steps.add(readStep(value));
-            normalizeClip(clip);
+            JsonValue tree = item.get("Tree");
+            if (tree != null) {
+                AnimNode parsed = readNode(tree);
+                if (parsed != null) {
+                    if (parsed.kind == AnimNode.Kind.SEQUENCE) clip.root.children.addAll(parsed.children);
+                    else clip.root.children.add(parsed);
+                }
+            } else {
+                JsonValue steps = item.get("Steps");
+                if (steps != null) readLegacySteps(steps, clip.root);
+            }
             clips.add(clip);
         }
         return clips;
     }
 
+    /** 旧版扁平 Steps：非 Parallel 步骤另起一组，紧随其后的 Parallel 步骤并入同一并行分组。 */
+    private static void readLegacySteps(JsonValue steps, AnimNode root) {
+        int i = 0;
+        for (JsonValue value : steps) {
+            Step s = readStep(value);
+            boolean parallel = i > 0 && value.getBoolean("Parallel", false);
+            if (parallel && !root.children.isEmpty()) {
+                AnimNode last = root.children.get(root.children.size() - 1);
+                if (last.kind == AnimNode.Kind.PARALLEL) {
+                    last.children.add(AnimNode.leaf(s));
+                } else {
+                    AnimNode group = AnimNode.parallel();
+                    root.children.set(root.children.size() - 1, group);
+                    group.children.add(last);
+                    group.children.add(AnimNode.leaf(s));
+                }
+            } else {
+                root.children.add(AnimNode.leaf(s));
+            }
+            i++;
+        }
+    }
+
+    private static AnimNode readNode(JsonValue value) {
+        if (value == null) return null;
+        String raw = value.getString("Type", "").trim();
+        String type = raw.toLowerCase(Locale.ROOT);
+        if ("sequence".equals(type) || "seq".equals(type) || "linear".equals(type) || "线性".equals(raw)) {
+            AnimNode node = AnimNode.sequence();
+            readChildren(value, node);
+            return node;
+        }
+        if ("parallel".equals(type) || "par".equals(type) || "并行".equals(raw)) {
+            AnimNode node = AnimNode.parallel();
+            readChildren(value, node);
+            return node;
+        }
+        return AnimNode.leaf(readStep(value));
+    }
+
+    private static void readChildren(JsonValue value, AnimNode node) {
+        JsonValue children = value.get("Children");
+        if (children == null) children = value.get("Nodes");
+        if (children != null) for (JsonValue child : children) {
+            AnimNode parsed = readNode(child);
+            if (parsed != null) node.children.add(parsed);
+        }
+    }
+
     private static Step readStep(JsonValue value) {
         Type type = Type.from(value.getString("Type", "move"));
         Step s = new Step(type);
-        s.parallel = value.getBoolean("Parallel", false);
         s.separate = (type == Type.MOVE || type == Type.SCALE) && value.getBoolean("Separate", false);
         s.mode = type == Type.MOVE || type == Type.ROTATE ? Mode.from(value.getString("Mode", "to")) : Mode.TO;
-        float duration = value.has("Duration") ? value.getFloat("Duration", .3f) : value.getFloat("DurationX", .3f);
+        float fallback = type == Type.DELAY ? .5f : .3f;
+        float duration = value.has("Duration") ? value.getFloat("Duration", fallback) : value.getFloat("DurationX", fallback);
         s.durationX = duration;
         s.durationY = s.separate ? value.getFloat("DurationY", duration) : duration;
         switch (type) {
@@ -271,11 +431,18 @@ final class LayoutAnim {
             case ROTATE:
                 s.x = value.getFloat("Angle", value.getFloat("X", 0));
                 break;
+            case DELAY:
+                s.x = 0f;
+                s.y = 0f;
+                break;
             default:
                 s.x = value.getFloat("Alpha", value.getFloat("X", 1));
                 break;
         }
-        s.interpolation = validInterpolation(value.getString("Interpolation", DEFAULT_INTERPOLATION));
+        s.interpolation = type == Type.DELAY ? DEFAULT_INTERPOLATION
+                : validInterpolation(value.getString("Interpolation", DEFAULT_INTERPOLATION));
+        s.interpolationY = type != Type.DELAY && s.supportsSeparate() && s.separate && value.has("InterpolationY")
+                ? validInterpolation(value.getString("InterpolationY", s.interpolation)) : null;
         return s;
     }
 
@@ -288,42 +455,56 @@ final class LayoutAnim {
         for (Clip clip : clips) {
             JsonValue c = new JsonValue(JsonValue.ValueType.object);
             c.addChild("Name", new JsonValue(clip.name == null ? "" : clip.name.trim()));
-            JsonValue steps = new JsonValue(JsonValue.ValueType.array);
-            for (int i = 0; i < clip.steps.size(); i++) {
-                Step s = clip.steps.get(i);
-                JsonValue v = new JsonValue(JsonValue.ValueType.object);
-                v.addChild("Type", new JsonValue(s.type.name().toLowerCase(Locale.ROOT)));
-                if (s.type == Type.MOVE || s.type == Type.ROTATE)
-                    v.addChild("Mode", new JsonValue(s.mode == Mode.BY ? "by" : "to"));
-                if (s.supportsSeparate() && s.separate) v.addChild("Separate", new JsonValue(true));
-                switch (s.type) {
-                    case MOVE:
-                    case SCALE:
-                        v.addChild("X", num(s.x));
-                        v.addChild("Y", num(s.y));
-                        break;
-                    case ROTATE:
-                        v.addChild("Angle", num(s.x));
-                        break;
-                    default:
-                        v.addChild("Alpha", num(s.x));
-                        break;
-                }
-                v.addChild("Parallel", new JsonValue(i > 0 && s.parallel));
-                if (s.supportsSeparate() && s.separate) {
-                    v.addChild("DurationX", num(s.durationX));
-                    v.addChild("DurationY", num(s.durationY));
-                } else {
-                    v.addChild("Duration", num(s.durationX));
-                }
-                v.addChild("Interpolation", new JsonValue(validInterpolation(s.interpolation)));
-                steps.addChild(v);
-            }
-            c.addChild("Steps", steps);
+            c.addChild("Tree", writeNode(clip.root));
             list.addChild(c);
         }
         root.addChild("Clips", list);
         return root;
+    }
+
+    private static JsonValue writeNode(AnimNode node) {
+        if (node.isStep()) return writeStep(node.step);
+        JsonValue v = new JsonValue(JsonValue.ValueType.object);
+        v.addChild("Type", new JsonValue(node.kind == AnimNode.Kind.SEQUENCE ? "sequence" : "parallel"));
+        JsonValue children = new JsonValue(JsonValue.ValueType.array);
+        for (AnimNode child : node.children) children.addChild(writeNode(child));
+        v.addChild("Children", children);
+        return v;
+    }
+
+    private static JsonValue writeStep(Step s) {
+        JsonValue v = new JsonValue(JsonValue.ValueType.object);
+        v.addChild("Type", new JsonValue(s.type.name().toLowerCase(Locale.ROOT)));
+        if (s.type == Type.MOVE || s.type == Type.ROTATE)
+            v.addChild("Mode", new JsonValue(s.mode == Mode.BY ? "by" : "to"));
+        if (s.supportsSeparate() && s.separate) v.addChild("Separate", new JsonValue(true));
+        switch (s.type) {
+            case MOVE:
+            case SCALE:
+                v.addChild("X", num(s.x));
+                v.addChild("Y", num(s.y));
+                break;
+            case ROTATE:
+                v.addChild("Angle", num(s.x));
+                break;
+            case DELAY:
+                break;
+            default:
+                v.addChild("Alpha", num(s.x));
+                break;
+        }
+        if (s.supportsSeparate() && s.separate) {
+            v.addChild("DurationX", num(s.durationX));
+            v.addChild("DurationY", num(s.durationY));
+        } else {
+            v.addChild("Duration", num(s.durationX));
+        }
+        if (s.type != Type.DELAY) {
+            v.addChild("Interpolation", new JsonValue(validInterpolation(s.interpolation)));
+            if (s.supportsSeparate() && s.separate && s.interpolationY != null)
+                v.addChild("InterpolationY", new JsonValue(validInterpolation(s.interpolationY)));
+        }
+        return v;
     }
 
     // ───────────────────────────── 校验 ─────────────────────────────
@@ -336,49 +517,71 @@ final class LayoutAnim {
             String name = clip.name == null ? "" : clip.name.trim();
             if (name.isEmpty()) return "动画方案名称不能为空";
             if (!names.add(name)) return "动画方案名称重复：" + name;
-            if (clip.steps.isEmpty()) return "动画方案「" + name + "」至少需要一个步骤，或删除该方案";
-            int groupMask = 0;
-            for (int i = 0; i < clip.steps.size(); i++) {
-                Step s = clip.steps.get(i);
-                String at = "方案「" + name + "」第 " + (i + 1) + " 步：";
-                boolean parallel = i > 0 && s.parallel;
-                if (!parallel) groupMask = 0;
-                if (!Float.isFinite(s.durationX) || s.durationX <= 0
-                        || (s.supportsSeparate() && s.separate && (!Float.isFinite(s.durationY) || s.durationY <= 0)))
-                    return at + "时长必须大于 0";
-                if (!Float.isFinite(s.x) || !Float.isFinite(s.y)) return at + "数值无效";
-                switch (s.type) {
-                    case SCALE:
-                        if (!(s.x > 0) || !(s.y > 0)) return at + "缩放倍率必须大于 0";
-                        break;
-                    case ALPHA:
-                        if (s.x < 0 || s.x > 1) return at + "透明度需在 0% 至 100% 之间";
-                        break;
-                    default:
-                        break;
-                }
-                if (!Arrays.asList(INTERPOLATIONS).contains(s.interpolation)) return at + "缓动类型无效";
-                if (parallel && (groupMask & s.channels()) != 0)
-                    return at + "与同步的步骤同时修改了同一属性，请取消同步或拆成先后步骤";
-                groupMask |= s.channels();
-            }
+            if (leaves(clip.root) == 0) return "动画方案「" + name + "」至少需要一个步骤，或删除该方案";
+            String error = validateNode(clip.root, "方案「" + name + "」");
+            if (error != null) return error;
         }
         return null;
     }
 
-    /** 方案总时长（秒）：顺序段累加，同步段取最大值。 */
-    static float duration(Clip clip) {
-        if (clip == null || clip.steps.isEmpty()) return 0f;
-        float total = 0f, group = 0f;
-        for (int i = 0; i < clip.steps.size(); i++) {
-            Step s = clip.steps.get(i);
-            if (i > 0 && !s.parallel) {
-                total += group;
-                group = 0f;
+    private static String validateNode(AnimNode node, String where) {
+        if (node.isStep()) {
+            Step s = node.step;
+            String at = where + "「" + s.type.label + "」：";
+            if (!Float.isFinite(s.durationX) || s.durationX <= 0
+                    || (s.supportsSeparate() && s.separate && (!Float.isFinite(s.durationY) || s.durationY <= 0)))
+                return at + "时长必须大于 0";
+            if (!Float.isFinite(s.x) || !Float.isFinite(s.y)) return at + "数值无效";
+            switch (s.type) {
+                case SCALE:
+                    if (!(s.x > 0) || !(s.y > 0)) return at + "缩放倍率必须大于 0";
+                    break;
+                case ALPHA:
+                    if (s.x < 0 || s.x > 1) return at + "透明度需在 0% 至 100% 之间";
+                    break;
+                default:
+                    break;
             }
-            group = Math.max(group, s.duration());
+            if (s.type != Type.DELAY && !Arrays.asList(INTERPOLATIONS).contains(s.interpolation))
+                return at + "缓动类型无效";
+            if (s.supportsSeparate() && s.separate && s.interpolationY != null
+                    && !Arrays.asList(INTERPOLATIONS).contains(s.interpolationY))
+                return at + "Y 缓动类型无效";
+            return null;
         }
-        return total + group;
+        if (node.children.isEmpty()) return where + "存在空的分组，请添加步骤或删除该分组";
+        if (node.kind == AnimNode.Kind.PARALLEL) {
+            int mask = 0;
+            for (AnimNode child : node.children) {
+                int m = channels(child);
+                if ((mask & m) != 0)
+                    return where + "的并行步骤同时修改了同一属性，请拆成先后步骤或改用线性分组";
+                mask |= m;
+            }
+        }
+        for (int i = 0; i < node.children.size(); i++) {
+            String error = validateNode(node.children.get(i), where + "第 " + (i + 1) + " 项");
+            if (error != null) return error;
+        }
+        return null;
+    }
+
+    /** 方案总时长（秒）：线性求和，并行取最大值，延迟计自身时长。 */
+    static float duration(Clip clip) {
+        return clip == null ? 0f : duration(clip.root);
+    }
+
+    static float duration(AnimNode node) {
+        if (node == null) return 0f;
+        if (node.isStep()) return node.step.duration();
+        if (node.kind == AnimNode.Kind.SEQUENCE) {
+            float total = 0f;
+            for (AnimNode c : node.children) total += duration(c);
+            return total;
+        }
+        float max = 0f;
+        for (AnimNode c : node.children) max = Math.max(max, duration(c));
+        return max;
     }
 
     // ───────────────────────────── 写入节点并接入撤销 ─────────────────────────────
@@ -418,7 +621,7 @@ final class LayoutAnim {
         return new BigDecimal(Float.toString(value)).stripTrailingZeros().toPlainString();
     }
 
-    private static String seconds(float value) {
+    static String seconds(float value) {
         return new BigDecimal(Float.toString(Math.max(0f, value)))
                 .setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
@@ -428,19 +631,19 @@ final class LayoutAnim {
         return (n > 0 ? "+" : "") + plain(n);
     }
 
-    /** 步骤在列表里的摘要文字。 */
+    /** 步骤叶子的摘要文字。 */
     static String summary(Step s) {
         if (s == null) return "";
         StringBuilder b = new StringBuilder();
-        if (s.parallel) b.append("同步 · ");
+        if (s.type == Type.DELAY) return "延迟 " + plain(s.durationX) + "s";
         boolean separate = s.supportsSeparate() && s.separate;
         switch (s.type) {
             case MOVE:
                 if (separate) {
                     b.append("平移 X ").append(s.mode == Mode.TO ? "→ " + plain(s.x) : sign(s.x))
-                            .append(" / ").append(plain(s.durationX)).append("s · Y ")
-                            .append(s.mode == Mode.TO ? "→ " + plain(s.y) : sign(s.y))
-                            .append(" / ").append(plain(s.durationY)).append("s");
+                            .append(" / ").append(plain(s.durationX)).append("s · ").append(s.interpolation)
+                            .append(" · Y ").append(s.mode == Mode.TO ? "→ " + plain(s.y) : sign(s.y))
+                            .append(" / ").append(plain(s.durationY)).append("s · ").append(s.curveY());
                 } else {
                     b.append("平移 ").append(s.mode == Mode.TO
                                     ? "→ (" + plain(s.x) + ", " + plain(s.y) + ")"
@@ -451,7 +654,9 @@ final class LayoutAnim {
             case SCALE:
                 if (separate) {
                     b.append("缩放 X → ").append(plain(s.x)).append(" / ").append(plain(s.durationX))
-                            .append("s · Y → ").append(plain(s.y)).append(" / ").append(plain(s.durationY)).append("s");
+                            .append("s · ").append(s.interpolation)
+                            .append(" · Y → ").append(plain(s.y)).append(" / ").append(plain(s.durationY))
+                            .append("s · ").append(s.curveY());
                 } else {
                     b.append("缩放 → (").append(plain(s.x)).append(", ").append(plain(s.y)).append(") · ")
                             .append(plain(s.durationX)).append("s");
@@ -466,24 +671,56 @@ final class LayoutAnim {
                         .append(plain(s.durationX)).append("s");
                 break;
         }
-        b.append(" · ").append(s.interpolation);
+        if (!separate) b.append(" · ").append(s.interpolation);
         return b.toString();
     }
+
+    /** 树节点摘要：分组显示类型，叶子显示步骤摘要。 */
+    static String summary(AnimNode node) {
+        if (node == null) return "";
+        if (node.isStep()) return summary(node.step);
+        StringBuilder b = new StringBuilder(node.kind.label);
+        b.append(" · ").append(leaves(node)).append(" 步 · ").append(seconds(duration(node))).append("s");
+        return b.toString();
+    }
+
+    // ───────────────────────────── 姿态推演 ─────────────────────────────
 
     /** 预览用：按当前方案推演结束姿态（新增步骤默认取该姿态，避免一开始就跳变）。 */
     static State stateAfter(Clip clip, Initial initial) {
         State state = new State(initial == null ? new Initial() : initial);
         if (clip == null) return state;
-        int i = 0;
-        while (i < clip.steps.size()) {
-            int j = i + 1;
-            while (j < clip.steps.size() && clip.steps.get(j).parallel) j++;
-            State start = state.copy(), combined = state.copy();
-            for (int k = i; k < j; k++) stepState(clip.steps.get(k), start, combined);
-            state = combined;
-            i = j;
+        return advance(clip.root, state);
+    }
+
+    private static State advance(AnimNode node, State start) {
+        if (node.isStep()) {
+            State combined = start.copy();
+            stepState(node.step, start, combined);
+            return combined;
         }
-        return state;
+        if (node.kind == AnimNode.Kind.SEQUENCE) {
+            State state = start.copy();
+            for (AnimNode child : node.children) state = advance(child, state);
+            return state;
+        }
+        State merged = start.copy();
+        for (AnimNode child : node.children) {
+            State branch = advance(child, start);
+            merged = merge(merged, branch, channels(child));
+        }
+        return merged;
+    }
+
+    private static State merge(State base, State branch, int mask) {
+        State out = base.copy();
+        if ((mask & 1) != 0) out.x = branch.x;
+        if ((mask & 2) != 0) out.y = branch.y;
+        if ((mask & 4) != 0) out.scaleX = branch.scaleX;
+        if ((mask & 8) != 0) out.scaleY = branch.scaleY;
+        if ((mask & 16) != 0) out.rotation = branch.rotation;
+        if ((mask & 32) != 0) out.alpha = branch.alpha;
+        return out;
     }
 
     private static void stepState(Step s, State start, State combined) {
@@ -507,6 +744,8 @@ final class LayoutAnim {
             case ROTATE:
                 combined.rotation = s.mode == Mode.TO ? s.x : start.rotation + s.x;
                 break;
+            case DELAY:
+                break;
             default:
                 combined.alpha = s.x;
                 break;
@@ -526,6 +765,18 @@ final class LayoutAnim {
         }
     }
 
+    private static final class Emit {
+        final Act act;
+        final State end;
+        final int mask;
+
+        Emit(Act act, State end, int mask) {
+            this.act = act;
+            this.end = end;
+            this.mask = mask;
+        }
+    }
+
     private static Act leaf(String call) {
         return new Act(null, call, null);
     }
@@ -541,6 +792,7 @@ final class LayoutAnim {
     }
 
     private static String render(Act act, int indent) {
+        if (act == null) return "Actions.sequence()";
         if (act.leaf != null) return "Actions." + act.leaf;
         StringBuilder b = new StringBuilder("Actions.").append(act.name).append('(');
         for (int i = 0; i < act.children.size(); i++) {
@@ -568,7 +820,7 @@ final class LayoutAnim {
                     float dx = s.mode == Mode.TO ? s.x - start.x : s.x;
                     float dy = s.mode == Mode.TO ? s.y - start.y : s.y;
                     actions.add(leaf(call("moveBy", dx, 0f, s.durationX, s.interpolation)));
-                    actions.add(leaf(call("moveBy", 0f, dy, s.durationY, s.interpolation)));
+                    actions.add(leaf(call("moveBy", 0f, dy, s.durationY, s.curveY())));
                     combined.x = start.x + dx;
                     combined.y = start.y + dy;
                 } else if (s.mode == Mode.TO) {
@@ -587,7 +839,7 @@ final class LayoutAnim {
                     float ax = start.scaleX == 0f ? s.x - 1f : s.x / start.scaleX - 1f;
                     float ay = start.scaleY == 0f ? s.y - 1f : s.y / start.scaleY - 1f;
                     actions.add(leaf(call("scaleBy", ax, 0f, s.durationX, s.interpolation)));
-                    actions.add(leaf(call("scaleBy", 0f, ay, s.durationY, s.interpolation)));
+                    actions.add(leaf(call("scaleBy", 0f, ay, s.durationY, s.curveY())));
                 } else {
                     actions.add(leaf(call("scaleTo", s.x, s.y, s.durationX, s.interpolation)));
                 }
@@ -603,6 +855,9 @@ final class LayoutAnim {
                     combined.rotation = start.rotation + s.x;
                 }
                 break;
+            case DELAY:
+                actions.add(leaf("delay(" + plain(s.durationX) + "f)"));
+                break;
             default:
                 actions.add(leaf(call("alpha", s.x, s.durationX, s.interpolation)));
                 combined.alpha = s.x;
@@ -611,21 +866,40 @@ final class LayoutAnim {
         return actions;
     }
 
-    private static Act clipTree(Clip clip, Initial initial) {
-        State state = new State(initial == null ? new Initial() : initial);
-        List<Act> timeline = new ArrayList<>();
-        int i = 0;
-        while (i < clip.steps.size()) {
-            int j = i + 1;
-            while (j < clip.steps.size() && clip.steps.get(j).parallel) j++;
-            State start = state.copy(), combined = state.copy();
-            List<Act> actions = new ArrayList<>();
-            for (int k = i; k < j; k++) actions.addAll(stepActions(clip.steps.get(k), start, combined));
-            state = combined;
-            timeline.add(group("parallel", actions));
-            i = j;
+    private static Emit emit(AnimNode node, State start) {
+        if (node.isStep()) {
+            State end = start.copy();
+            List<Act> actions = stepActions(node.step, start, end);
+            Act act = actions.size() == 1 ? actions.get(0) : group("parallel", actions);
+            return new Emit(act, end, node.step.channels());
         }
-        return group("sequence", timeline);
+        if (node.kind == AnimNode.Kind.SEQUENCE) {
+            State state = start.copy();
+            List<Act> acts = new ArrayList<>();
+            int mask = 0;
+            for (AnimNode child : node.children) {
+                Emit e = emit(child, state);
+                acts.add(e.act);
+                state = e.end;
+                mask |= e.mask;
+            }
+            return new Emit(group("sequence", acts), state, mask);
+        }
+        State merged = start.copy();
+        List<Act> acts = new ArrayList<>();
+        int mask = 0;
+        for (AnimNode child : node.children) {
+            Emit e = emit(child, start);
+            acts.add(e.act);
+            merged = merge(merged, e.end, e.mask);
+            mask |= e.mask;
+        }
+        return new Emit(group("parallel", acts), merged, mask);
+    }
+
+    private static Act clipTree(Clip clip, Initial initial) {
+        State start = new State(initial == null ? new Initial() : initial);
+        return emit(clip.root, start).act;
     }
 
     private static String identifier(String name) {
@@ -650,7 +924,7 @@ final class LayoutAnim {
 
     /**
      * 生成可直接粘贴到 libGDX 项目的 Java 方法：每个方案一个 {@code play_节点_序号(Stage)} 方法，
-     * 思路是 {@code stage.getRoot().findActor("节点名")} 后 {@code addAction(Actions.sequence(...))}。
+     * 思路是 {@code stage.getRoot().findActor("节点名")} 后 {@code addAction(...)}。
      */
     static String code(List<Clip> clips, String nodeName, Initial initial) {
         if (clips == null || clips.isEmpty()) return "// 尚未配置动画\n";
@@ -658,7 +932,7 @@ final class LayoutAnim {
         StringBuilder out = new StringBuilder();
         int count = 0;
         for (Clip clip : clips) {
-            if (clip.steps.isEmpty()) continue;
+            if (leaves(clip.root) == 0) continue;
             count++;
             String method = "play_" + identifier(name) + "_" + count;
             out.append("\n");
