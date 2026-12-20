@@ -50,7 +50,7 @@ import javax.swing.TransferHandler;
 import javax.swing.border.EmptyBorder;
 
 /**
- 属性面板：把当前节点的 JSON 字段映射为可编辑控件（位置 / 尺寸 / 锚点 / 旋转 / 颜色 / 纹理 / 字体 / 九宫格 / 代码生成标记），应用时通过 History
+ * 属性面板：把当前节点的 JSON 字段映射为可编辑控件（位置 / 尺寸 / 锚点 / 旋转 / 颜色 / 纹理 / 字体 / 九宫格 / 代码生成标记），应用时通过 History
   记录撤销，并支持滚轮微调与资源拖放。
  */
 final class PropertiesPanel extends JPanel {
@@ -221,6 +221,7 @@ final class PropertiesPanel extends JPanel {
                     change();
                 }
 
+                // 文本字段变化后延迟应用，避免每敲一个字符都重写 JSON 与刷新画布。
                 private void change() {
                     if (updating) return;
                     if (field == sx || field == sy) driveY = field == sy;
@@ -309,6 +310,7 @@ final class PropertiesPanel extends JPanel {
         attachExit(texture, () -> highlightTexture(false, false));
     }
 
+    // 接受从资源面板拖来的图片或合图子图，作为图片节点的纹理。
     private TransferHandler textureDropHandler() {
         return new TransferHandler() {
             @Override
@@ -343,6 +345,7 @@ final class PropertiesPanel extends JPanel {
         }
     }
 
+    // 从拖放数据里解析出对应的纹理资源。
     private AssetIndex.Art textureAsset(TransferHandler.TransferSupport support) {
         return support == null ? null : textureFrom(support.getTransferable());
     }
@@ -357,6 +360,7 @@ final class PropertiesPanel extends JPanel {
         textureLine.repaint();
     }
 
+    // 接受从资源面板拖来的字体贴图 / 字体文件，作为文本节点的字体。
     private TransferHandler fontDropHandler() {
         return new TransferHandler() {
             @Override
@@ -391,6 +395,7 @@ final class PropertiesPanel extends JPanel {
         }
     }
 
+    // 从拖放数据里解析出对应的字体资源。
     private AssetIndex.Art fontAsset(TransferHandler.TransferSupport support) {
         return support == null ? null : fontFrom(support.getTransferable());
     }
@@ -458,6 +463,7 @@ final class PropertiesPanel extends JPanel {
         return f;
     }
 
+    // 切换数值滚轮的步长档位。
     private void chooseStep(int index) {
         step = new BigDecimal(steps[index].getText());
         remainder = 0;
@@ -467,6 +473,7 @@ final class PropertiesPanel extends JPanel {
         }
     }
 
+    // 鼠标滚轮微调数值；按住 Alt 时用更小步长。
     private void adjust(MouseWheelEvent event) {
         JTextField input = (JTextField) event.getSource();
         if (!input.isEditable() || board.blocked || node == null || board.selected != node || node.parent == null)
@@ -553,6 +560,7 @@ final class PropertiesPanel extends JPanel {
         }
     }
 
+    // 当前节点是否为允许替换字体的文本节点。
     private boolean editableFont(Node labelNode) {
         return labelNode.parent != null && !board.blocked;
     }
@@ -631,6 +639,7 @@ final class PropertiesPanel extends JPanel {
         return p.substring(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
     }
 
+    // 当前节点是否为允许替换纹理的图片节点。
     private boolean editableTexture(Node imageNode) {
         return imageNode.parent != null && !board.blocked;
     }
@@ -694,6 +703,7 @@ final class PropertiesPanel extends JPanel {
         apply();
     }
 
+    // 用当前节点 JSON 重新填充所有属性控件，并同步代码生成标记按钮的高亮。
     void refresh() {
         if (node != board.selected) remainder = 0;
         node = board.selected;

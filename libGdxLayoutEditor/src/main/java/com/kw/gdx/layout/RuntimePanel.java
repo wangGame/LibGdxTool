@@ -43,7 +43,7 @@ import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 
 /**
- Inspector 调试面板：连接运行中的游戏进程，交换场景树快照与属性修改请求，支持基线对比、属性回写和暂停 / 单帧调试。
+ * Inspector 调试面板：连接运行中的游戏进程，交换场景树快照与属性修改请求，支持基线对比、属性回写和暂停 / 单帧调试。
  */
 final class RuntimePanel extends JDialog {
     private final Board board;
@@ -138,6 +138,7 @@ final class RuntimePanel extends JDialog {
         status.setToolTipText(text);
     }
 
+    // 从 Inspector 服务读取当前场景树 / 属性快照。
     private void read(Mode mode) {
         if (busy || !ready.getAsBoolean()) return;
         if (mode != Mode.READ) auto.setSelected(false);
@@ -145,6 +146,7 @@ final class RuntimePanel extends JDialog {
         exchange(null, mode);
     }
 
+    // 向运行中的游戏发送属性修改请求。
     private void exchange(Edit request, Mode mode) {
         String key = code.getText().trim();
         if (key.isEmpty()) {
@@ -194,6 +196,7 @@ final class RuntimePanel extends JDialog {
         }.execute();
     }
 
+    // 把实时快照与基线快照对比，标出变化项。
     private void compare(Snapshot live, Mode mode) {
         Node n = board.selected;
         RuntimeDiff pair = new RuntimeDiff(n, board.scene.actors.get(n), live);
@@ -266,6 +269,7 @@ final class RuntimePanel extends JDialog {
         note(pair.node.parent == null ? "请选择布局中的非根节点" : count + " 项差异    ·    请核对两个节点路径，数值使用父级局部坐标");
     }
 
+    // 把面板里的属性改动同步回游戏进程。
     private void sync(boolean toGame) {
         if (busy || diff == null || checked.isEmpty() || !ready.getAsBoolean()) return;
         if (!session.equals(code.getText().trim()) || board.selected != diff.node || board.multi.size() > 1 ||

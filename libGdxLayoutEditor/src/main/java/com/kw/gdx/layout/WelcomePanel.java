@@ -267,6 +267,7 @@ final class WelcomePanel extends JPanel {
         else list.clearSelection();
     }
 
+    // 把鼠标位置映射到最近项目列表中的条目。
     private RecentProjects.Entry entryAt(Point point) {
         if (point == null) return null;
         int row = list.locationToIndex(point);

@@ -22,7 +22,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- 项目资源索引：一次扫描项目根目录，登记布局、图片、合图页 / 子图、位图字体与字体失效信息，为资源面板、纹理下拉框和布局检查提供统一查询入口。
+ * 项目资源索引：一次扫描项目根目录，登记布局、图片、合图页 / 子图、位图字体与字体失效信息，为资源面板、纹理下拉框和布局检查提供统一查询入口。
  */
 final class AssetIndex {
     final Path root;

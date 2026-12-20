@@ -78,6 +78,7 @@ final class Board extends ApplicationAdapter {
         int lastX, lastY;
 
         @Override
+        // libGDX 输入：按下时先判断是否点中参考线 / 选中框，再进入移动或框选。
         public boolean touchDown(int x, int y, int pointer, int button) {
             lastX = x;
             lastY = y;
@@ -113,6 +114,7 @@ final class Board extends ApplicationAdapter {
         }
 
         @Override
+        // 抬起时结束拖动；根据是否移动决定提交 History 还是仅切换选中。
         public boolean touchUp(int x, int y, int pointer, int button) {
             if (dragGuideAxis >= 0) {
                 // 拖出画布范围即删除
@@ -136,6 +138,7 @@ final class Board extends ApplicationAdapter {
         }
 
         @Override
+        // 拖动中更新选中节点位置 / 框选范围 / 平移视图。
         public boolean touchDragged(int x, int y, int pointer) {
             mouseX = x;
             mouseY = y;
@@ -167,6 +170,7 @@ final class Board extends ApplicationAdapter {
         }
 
         @Override
+        // 鼠标移动时更新悬停高亮与状态栏坐标。
         public boolean mouseMoved(int x, int y) {
             mouseX = x;
             mouseY = y;
@@ -175,6 +179,7 @@ final class Board extends ApplicationAdapter {
         }
 
         @Override
+        // 滚轮缩放画布，以鼠标位置为中心。
         public boolean scrolled(float amountX, float amountY) {
             if (scene == null || gesture != null) return false;
             int x = Gdx.input.getX(), y = Gdx.input.getY();
@@ -193,6 +198,7 @@ final class Board extends ApplicationAdapter {
         this.zoomText = zoomText;
     }
 
+    // 把 Swing 侧的编辑操作排到 GL 渲染线程执行，避免跨线程改动场景。
     void enqueue(Runnable action) {
         jobs.add(action);
     }
@@ -210,6 +216,7 @@ final class Board extends ApplicationAdapter {
         enqueue(target::dispose);
     }
 
+    // 结束当前交互；accept=true 时把拖动结果写入 History。
     void finish(boolean accept) {
         clickSelect = null;
         if (gesture == null) return;
@@ -237,6 +244,7 @@ final class Board extends ApplicationAdapter {
         committed.run();
     }
 
+    // 拖动结束后统一记录撤销并触发属性面板刷新。
     private void commitDrag(Node node, Actor actor, Pose start, Pose end) {
         if (end.x != start.x) end.x = Pose.hundredths(end.x).floatValue();
         if (end.y != start.y) end.y = Pose.hundredths(end.y).floatValue();
@@ -252,6 +260,7 @@ final class Board extends ApplicationAdapter {
                 Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
     }
 
+    // 开始一次选择 / 拖动，记录起始姿态。
     private void begin(Vector2 point) {
         finish(true);
         clickSelect = null;
@@ -312,6 +321,7 @@ final class Board extends ApplicationAdapter {
         return false;
     }
 
+    // 根据当前鼠标位置更新拖动结果。
     private void drag(int x, int y) {
         if (preview == null && Math.abs(x - pressX) < 4 && Math.abs(y - pressY) < 4) return;
         clickSelect = null;
@@ -327,6 +337,7 @@ final class Board extends ApplicationAdapter {
         live.run();
     }
 
+    // 把 AWT Canvas 绑定到 libGDX 输入与渲染循环。
     void attach(Canvas target) {
         canvas = target;
     }
@@ -515,6 +526,7 @@ final class Board extends ApplicationAdapter {
         return node != null && !locked.test(node) ? node : null;
     }
 
+    // 屏幕坐标转成画布世界坐标，考虑缩放和平移。
     private Vector2 world(int x, int y) {
         return new Vector2(cx + (x - Gdx.graphics.getWidth() * .5f) / scale, cy - (y - Gdx.graphics.getHeight() * .5f) / scale);
     }
@@ -531,6 +543,7 @@ final class Board extends ApplicationAdapter {
         fitted = false;
     }
 
+    // 缩放画布使整张布局适应当前窗口。
     void fit() {
         if (scene == null) return;
         cx = scene.doc.width / 2;
@@ -541,6 +554,7 @@ final class Board extends ApplicationAdapter {
         fitted = true;
     }
 
+    // 按倍率设置画布缩放，保持中心点不变。
     void zoom(float value) {
         fitted = false;
         scale = Math.max(.01f, Math.min(8, value));
@@ -548,6 +562,7 @@ final class Board extends ApplicationAdapter {
         fireView();
     }
 
+    // 打开布局文档，重建 PreviewScene 并重置视图与选中状态。
     void open(LayoutDocument doc, Path base, Runnable ready) {
         jobs.add(() -> {
             PreviewScene next = new PreviewScene(doc, base);
@@ -626,6 +641,7 @@ final class Board extends ApplicationAdapter {
     private static final float[] PAGE_BOTTOM = {.101f, .128f, .180f};
 
     @Override
+    // 每帧绘制布局、选中框、参考线与操作反馈。
     public void render() {
         while (!jobs.isEmpty()) {
             try {

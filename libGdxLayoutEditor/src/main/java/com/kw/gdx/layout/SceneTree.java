@@ -122,6 +122,7 @@ final class SceneTree extends JTree {
         return kept.toArray(new TreePath[0]);
     }
 
+    // 设置节点是否允许被选中；锁定节点由谓词判断。
     void setSelectable(Predicate<TreePath> predicate) {
         selectable = predicate == null ? path -> true : predicate;
     }
@@ -150,6 +151,7 @@ final class SceneTree extends JTree {
         return bounds != null && lockBounds(bounds).contains(point) ? path : null;
     }
 
+    // 判断鼠标是否落在锁定节点的锁图标区域。
     boolean inLockZone(MouseEvent e) {
         return lockAt(e.getPoint()) != null;
     }
@@ -168,6 +170,7 @@ final class SceneTree extends JTree {
     }
 
     @Override
+    // 为锁定 / 选中状态提供悬浮说明。
     public String getToolTipText(MouseEvent e) {
         if (e != null && lockAt(e.getPoint()) != null) return "点击锁定 / 解锁节点；锁定后画布与场景树中都不能点选它";
         return super.getToolTipText(e);

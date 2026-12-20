@@ -221,6 +221,7 @@ final class AnimationPreviewDialog {
             }
 
             @Override
+            // 接收 GL 线程的异常并切回 EDT 显示，避免跨线程改 Swing。
             public void error(String message) {
                 runOnEdt(() -> showError(message));
             }
@@ -251,6 +252,7 @@ final class AnimationPreviewDialog {
         }
     }
 
+    // 构建 Spine 标签页：骨架文件、动画、皮肤、速度等控件。
     private void buildSpineTab() {
         spineTab.setOpaque(false);
         spineTab.setLayout(new BoxLayout(spineTab, BoxLayout.Y_AXIS));
@@ -318,6 +320,7 @@ final class AnimationPreviewDialog {
         spineTab.add(Box.createVerticalGlue());
     }
 
+    // 构建粒子标签页：特效文件、播放与速度控件。
     private void buildParticleTab() {
         particleTab.setOpaque(false);
         particleTab.setLayout(new BoxLayout(particleTab, BoxLayout.Y_AXIS));
@@ -358,6 +361,7 @@ final class AnimationPreviewDialog {
         return line;
     }
 
+    // 准备动画 / 皮肤下拉项与可替换附件贴图列表。
     private void prepareChoices() {
         updating = true;
         try {
@@ -426,6 +430,7 @@ final class AnimationPreviewDialog {
         }
     }
 
+    // 为选中的附件选择替换贴图。
     private void chooseOverrideTexture() {
         String attachment = (String) attachCombo.getSelectedItem();
         if (attachment == null) {
@@ -448,6 +453,7 @@ final class AnimationPreviewDialog {
         note("替换附件 " + attachment + " → " + image.getFileName(), false);
     }
 
+    // 把输入的宽高同步到离屏预览区域。
     private void applyLayoutSize() {
         int w, h;
         try {
@@ -488,6 +494,7 @@ final class AnimationPreviewDialog {
         else SwingUtilities.invokeLater(action);
     }
 
+    // 显示弹窗并请求首帧渲染。
     void show(Component anchor) {
         ImeGuard.disable(dialog);
         dialog.pack();
@@ -508,6 +515,7 @@ final class AnimationPreviewDialog {
         dialog.dispose();
     }
 
+    // 关闭时停止渲染并解绑预览监听。
     private void detach() {
         if (closed) return;
         closed = true;
@@ -555,12 +563,14 @@ final class AnimationPreviewDialog {
             setPreferredSize(new Dimension(PREVIEW_W + 16, PREVIEW_H + 16));
         }
 
+        // 更新预览图片。
         void setImage(BufferedImage image) {
             this.image = image;
             this.message = null;
             repaint();
         }
 
+        // 更新预览状态文案。
         void setMessage(String message) {
             this.image = null;
             this.message = message;

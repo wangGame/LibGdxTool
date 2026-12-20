@@ -115,6 +115,7 @@ final class AnimationPreview implements Disposable {
         return mode;
     }
 
+    // 设置要预览的 Spine 骨架文件。
     void setSpine(Path file) {
         if (!Objects.equals(spine, file)) {
             spine = file;
@@ -123,6 +124,7 @@ final class AnimationPreview implements Disposable {
         }
     }
 
+    // 切换 Spine 动画。
     void setAnimation(String name) {
         animation = name == null ? "" : name;
     }
@@ -131,6 +133,7 @@ final class AnimationPreview implements Disposable {
         skin = name == null ? "" : name;
     }
 
+    // 设置要预览的粒子特效文件。
     void setParticle(Path file) {
         particle = file;
     }
@@ -139,6 +142,7 @@ final class AnimationPreview implements Disposable {
         this.loop = loop;
     }
 
+    // 播放 / 暂停当前动画。
     void setPlaying(boolean playing) {
         this.playing = playing;
     }
@@ -147,6 +151,7 @@ final class AnimationPreview implements Disposable {
         if (speed > 0 && Float.isFinite(speed)) this.speed = speed;
     }
 
+    // 按布局 JSON 的宽高设置预览区域。
     void setLayout(float width, float height) {
         if (width >= 1 && height >= 1 && Float.isFinite(width) && Float.isFinite(height)) {
             layoutW = width;
@@ -163,6 +168,7 @@ final class AnimationPreview implements Disposable {
         return layoutH;
     }
 
+    // 设置离屏渲染的像素尺寸。
     void setViewSize(int width, int height) {
         viewW = Math.max(48, width);
         viewH = Math.max(48, height);
@@ -172,6 +178,7 @@ final class AnimationPreview implements Disposable {
         overrides = map == null ? Collections.emptyMap() : new LinkedHashMap<>(map);
     }
 
+    // 从头重新播放当前动画。
     void restart() {
         restartToken++;
         forcePresent = true;
@@ -272,6 +279,7 @@ final class AnimationPreview implements Disposable {
         return true;
     }
 
+    // 从 .skel/.json + .atlas 加载 Spine 骨架并应用皮肤。
     private void loadSpine(Path skeletonFile, Path atlasFile) {
         TextureAtlas atlas = new TextureAtlas(new FileHandle(atlasFile.toFile()));
         try {
@@ -291,6 +299,7 @@ final class AnimationPreview implements Disposable {
         }
     }
 
+    // 把用户选择的贴图替换到 Spine 骨架对应的 attachment 上。
     private void applyOverrides() {
         if (spineActor == null || overrides.isEmpty()) return;
         for (Map.Entry<String, Path> entry : overrides.entrySet()) {
@@ -395,6 +404,7 @@ final class AnimationPreview implements Disposable {
         return true;
     }
 
+    // 加载 libGDX 粒子特效 .p 文件。
     private void loadParticle(Path file) {
         FileHandle effectFile = new FileHandle(file.toFile());
         RuntimeException first;
@@ -481,6 +491,7 @@ final class AnimationPreview implements Disposable {
         }
     }
 
+    // 离屏渲染一帧并回调给弹窗显示。
     private void drawPage() {
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
@@ -512,6 +523,7 @@ final class AnimationPreview implements Disposable {
         }
     }
 
+    // 从 GL 离屏缓冲读取像素为 BufferedImage。
     private BufferedImage readFrame(int w, int h) {
         Pixmap pixmap = ScreenUtils.getFrameBufferPixmap(0, 0, w, h);
         try {

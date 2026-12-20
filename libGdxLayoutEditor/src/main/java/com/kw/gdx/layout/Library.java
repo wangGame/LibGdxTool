@@ -93,7 +93,7 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
 
 /**
- 资源面板：左侧项目资源树与右侧图片 / 合图列表，支持目录增删改名、文件预览、拖到画布或合图、纹理定位、九宫格压缩导出，以及合图 manifest 的读写。
+ * 资源面板：左侧项目资源树与右侧图片 / 合图列表，支持目录增删改名、文件预览、拖到画布或合图、纹理定位、九宫格压缩导出，以及合图 manifest 的读写。
  */
 final class Library extends JPanel {
     /**
@@ -658,6 +658,7 @@ final class Library extends JPanel {
         return folder == null ? index.root : folder;
     }
 
+    // 判断拖放目标属于哪个资源目录。
     static Path folderOf(AssetIndex index, Object key) {
         if (index == null || !(key instanceof Path)) return null;
         Path abs = index.root.resolve((Path) key).toAbsolutePath().normalize();
@@ -668,6 +669,7 @@ final class Library extends JPanel {
         return null;
     }
 
+    // 把鼠标位置映射到资源树中的目录节点。
     private Path treeFolderAt(Point point) {
         if (index == null) return null;
         TreePath path = navigation.tree.getPathForLocation(point.x, point.y);
@@ -732,6 +734,7 @@ final class Library extends JPanel {
         return index.root;
     }
 
+    // 把鼠标位置映射到合图列表中的行。
     private int atlasRowAt(Point point) {
         if (index == null) return -1;
         int row = list.locationToIndex(point);
@@ -755,6 +758,7 @@ final class Library extends JPanel {
         return name == null ? folder.toString() : name.toString();
     }
 
+    // 把鼠标位置映射到资源树中的合图文件节点。
     private Path treeAtlasAt(Point point) {
         if (index == null) return null;
         TreePath path = navigation.tree.getPathForLocation(point.x, point.y);
@@ -762,6 +766,7 @@ final class Library extends JPanel {
         return atlasTarget(index, ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject());
     }
 
+    // 清除拖放时高亮的目标行。
     private void clearDropRow() {
         if (dropRow != -1) {
             dropRow = -1;
@@ -777,6 +782,7 @@ final class Library extends JPanel {
         list.repaint();
     }
 
+    // 在资源树中展开并定位到给定的项目相对路径。
     void reveal(Path relative) {
         navigation.reveal(relative);
     }
@@ -1196,6 +1202,7 @@ final class Library extends JPanel {
         return new AssetIndex.Art(path, path, null, 0, 0, 0, 0, false);
     }
 
+    // 双击资源：图片放进画布，合图 / 目录则展开或打开。
     private void activate() {
         Object value = list.getSelectedValue();
         if (value == null) return;

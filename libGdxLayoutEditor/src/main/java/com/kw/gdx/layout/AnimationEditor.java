@@ -612,6 +612,7 @@ final class AnimationEditor extends JPanel {
         cancel.addActionListener(e -> close.run());
     }
 
+    // 监听输入框变化，只有值合法时才提交。
     private void watch(JTextField field, java.util.function.BooleanSupplier edit) {
         field.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) {
@@ -645,6 +646,7 @@ final class AnimationEditor extends JPanel {
         sync = was;
     }
 
+    // 切换当前编辑的动画片段。
     void selectClip(int i) {
         boolean valid = i >= 0 && i < clips.size();
         boolean was = sync;
@@ -672,6 +674,7 @@ final class AnimationEditor extends JPanel {
         showCards();
     }
 
+    // 新增动画片段并选中。
     boolean addClip() {
         Set<String> names = new LinkedHashSet<>();
         for (LayoutAnim.Clip c : clips) names.add(c.name == null ? "" : c.name);
@@ -684,6 +687,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 重命名动画片段，重名时提示。
     boolean renameClip(String value) {
         if (clip == null) return false;
         String name = value == null ? "" : value.trim();
@@ -711,6 +715,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 删除当前动画片段及其所有动作节点。
     boolean removeClip() {
         if (clip == null) return false;
         int i = clips.indexOf(clip);
@@ -755,6 +760,7 @@ final class AnimationEditor extends JPanel {
         if (value.isGroup()) for (LayoutAnim.AnimNode child : value.children) addTreeNode(tn, child);
     }
 
+    // 选中动作树中的某个节点并刷新右侧表单。
     void selectNode(LayoutAnim.AnimNode n) {
         if (clip == null) n = null;
         boolean was = sync;
@@ -793,6 +799,7 @@ final class AnimationEditor extends JPanel {
         return parent.children.size();
     }
 
+    // 在选中节点下添加平移 / 缩放 / 旋转 / 透明度 / 延迟步骤。
     void addStep(LayoutAnim.Type type) {
         if (clip == null || type == null) return;
         LayoutAnim.AnimNode parent = targetParent();
@@ -809,6 +816,7 @@ final class AnimationEditor extends JPanel {
         populate(s);
     }
 
+    // 在选中节点下添加串行 / 并行分组。
     void addGroup(LayoutAnim.AnimNode.Kind kind) {
         if (clip == null || kind == null || kind == LayoutAnim.AnimNode.Kind.STEP) return;
         LayoutAnim.AnimNode parent = targetParent();
@@ -824,6 +832,7 @@ final class AnimationEditor extends JPanel {
         showCards();
     }
 
+    // 创建对应类型的默认动作步骤。
     private LayoutAnim.Step newStep(LayoutAnim.Type type) {
         LayoutAnim.State end = LayoutAnim.stateAfter(clip, initial);
         LayoutAnim.Step s = new LayoutAnim.Step(type);
@@ -859,6 +868,7 @@ final class AnimationEditor extends JPanel {
         return s;
     }
 
+    // 删除当前动作节点及其子树。
     void removeNode() {
         if (clip == null || node == null) return;
         LayoutAnim.AnimNode parent = LayoutAnim.parentOf(clip.root, node);
@@ -879,6 +889,7 @@ final class AnimationEditor extends JPanel {
         if (step != null) populate(step);
     }
 
+    // 在兄弟节点中上移或下移当前节点。
     void moveNode(int delta) {
         if (clip == null || node == null) return;
         LayoutAnim.AnimNode parent = LayoutAnim.parentOf(clip.root, node);
@@ -893,6 +904,7 @@ final class AnimationEditor extends JPanel {
         updateTotal();
     }
 
+    // 把当前节点提升为顶层动作节点。
     boolean promoteNode() {
         if (clip == null || node == null) return false;
         LayoutAnim.AnimNode parent = LayoutAnim.parentOf(clip.root, node);
@@ -931,6 +943,7 @@ final class AnimationEditor extends JPanel {
         nodeOut.setEnabled(hasNode && parent != null && parent != clip.root);
     }
 
+    // 根据所有步骤重新计算动画总时长。
     private void updateTotal() {
         if (clip == null) {
             total.setText("");
@@ -944,6 +957,7 @@ final class AnimationEditor extends JPanel {
         total.setText("总时长 " + LayoutAnim.seconds(LayoutAnim.duration(clip)) + "s · " + steps + " 步");
     }
 
+    // 按当前节点类型显示对应的参数表单。
     private void showCards() {
         CardLayout layout = (CardLayout) cards.getLayout();
         if (step != null) {
@@ -998,6 +1012,7 @@ final class AnimationEditor extends JPanel {
                 + "  ·  " + LayoutAnim.leaves(node) + " 步 · " + LayoutAnim.seconds(LayoutAnim.duration(node)) + "s");
     }
 
+    // 把步骤参数填入表单控件。
     private void populate(LayoutAnim.Step s) {
         boolean was = sync;
         sync = true;
@@ -1125,6 +1140,7 @@ final class AnimationEditor extends JPanel {
                 : "位于线性分组：等前一项结束后执行。";
     }
 
+    // 读取表单并校验后生成当前步骤对象。
     private boolean readActive() {
         if (step == null) {
             ok();
@@ -1144,6 +1160,7 @@ final class AnimationEditor extends JPanel {
         }
     }
 
+    // 把移动步骤的表单输入写回动作数据。
     private boolean commitMove() {
         if (step == null || step.type != LayoutAnim.Type.MOVE) return true;
         try {
@@ -1164,6 +1181,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 把缩放步骤的表单输入写回动作数据。
     private boolean commitScale() {
         if (step == null || step.type != LayoutAnim.Type.SCALE) return true;
         try {
@@ -1184,6 +1202,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 把旋转步骤的表单输入写回动作数据。
     private boolean commitRotate() {
         if (step == null || step.type != LayoutAnim.Type.ROTATE) return true;
         try {
@@ -1202,6 +1221,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 把透明度步骤的表单输入写回动作数据。
     private boolean commitAlpha() {
         if (step == null || step.type != LayoutAnim.Type.ALPHA) return true;
         try {
@@ -1220,6 +1240,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 把延迟步骤的表单输入写回动作数据。
     private boolean commitDelay() {
         if (step == null || step.type != LayoutAnim.Type.DELAY) return true;
         try {
@@ -1266,6 +1287,7 @@ final class AnimationEditor extends JPanel {
         edited();
     }
 
+    // 任一参数变化后统一刷新时长与代码预览。
     private void edited() {
         ok();
         tree.repaint();
@@ -1328,6 +1350,7 @@ final class AnimationEditor extends JPanel {
         return true;
     }
 
+    // 返回当前动画配置的快照，供保存与代码生成使用。
     List<LayoutAnim.Clip> snapshot() {
         List<LayoutAnim.Clip> copy = new ArrayList<>();
         for (LayoutAnim.Clip c : clips) copy.add(c.copy());
@@ -1351,6 +1374,7 @@ final class AnimationEditor extends JPanel {
         if (source != null) showCodeDialog(source);
     }
 
+    // 以只读文本区展示生成代码。
     private void showCodeDialog(String source) {
         Window owner = SwingUtilities.getWindowAncestor(this);
         JDialog dialog = new JDialog(owner, "Java 代码 · " + nodeName, Dialog.ModalityType.APPLICATION_MODAL);

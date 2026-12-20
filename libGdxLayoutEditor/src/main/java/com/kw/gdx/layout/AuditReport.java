@@ -24,14 +24,14 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 
 /**
- 布局检查结果的展示面板：把 LayoutAudit 生成的问题按布局 / 资源分类放进 JTabbedPane，支持查看明细并跳转到对应布局或资源。
+ * 布局检查结果的展示面板：把 LayoutAudit 生成的问题按布局 / 资源分类放进 JTabbedPane，支持查看明细并跳转到对应布局或资源。
  */
 final class AuditReport {
     final LayoutAudit.Sources sources;
     final LayoutAudit audit;
     final List<String> resources = new ArrayList<>();
     final List<String> names = new ArrayList<>(), other = new ArrayList<>();
- 
+
     AuditReport(Path root, Path base, String json, String selected, Map<String, String> renamed, List<Path> layouts) throws IOException {
         sources = root == null ? new LayoutAudit.Sources() : LayoutAudit.Sources.read(root);
         audit = new LayoutAudit(base);

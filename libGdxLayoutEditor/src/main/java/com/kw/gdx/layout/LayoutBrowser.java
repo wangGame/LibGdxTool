@@ -106,6 +106,7 @@ final class LayoutBrowser {
         if (target != null && opener != null) opener.accept(target);
     }
 
+    // 根据所选目录和用户输入推导新布局文件名。
     static Path destination(Path folder, String input, boolean scene) {
         String name = input.trim();
         if (scene && name.toLowerCase(Locale.ROOT).endsWith(".json"))
@@ -244,6 +245,7 @@ final class LayoutBrowser {
         return n;
     }
 
+    // 用 AssetIndex 重建布局树，同时应用搜索过滤。
     void refresh(AssetIndex index, String search) {
         updating = true;
         try {
@@ -310,6 +312,7 @@ final class LayoutBrowser {
         }
     }
 
+    // 在树里展开并选中指定布局文件。
     void reveal(Path path) {
         cancelOpen();
         boolean previous = updating;

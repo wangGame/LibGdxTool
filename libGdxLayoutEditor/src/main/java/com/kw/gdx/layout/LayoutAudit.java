@@ -27,7 +27,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- 布局静态检查：读取布局 JSON 与 AssetIndex，找出缺失纹理 / 字体、路径非法、尺寸或锚点异常等问题，产出给 AuditReport 展示的报告数据。
+ * 布局静态检查：读取布局 JSON 与 AssetIndex，找出缺失纹理 / 字体、路径非法、尺寸或锚点异常等问题，产出给 AuditReport 展示的报告数据。
  */
 final class LayoutAudit {
     final Set<String> issues = new LinkedHashSet<>();

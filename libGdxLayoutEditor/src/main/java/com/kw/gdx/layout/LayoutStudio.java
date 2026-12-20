@@ -98,8 +98,8 @@ import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 
 /**
- 编辑器顶层主窗口：组合项目首页、布局树、场景树、属性面板、资源面板和唯一的 LWJGL 画布；负责项目打开 / 刷新、布局编辑与保存、拖放插入、撤销重做、导入导出、九宫格、动画和代
- 码生成等完整流程。
+ * 编辑器顶层主窗口：组合项目首页、布局树、场景树、属性面板、资源面板和唯一的 LWJGL 画布；负责项目打开 / 刷新、布局编辑与保存、拖放插入、撤销重做、导入导出、九宫格、动画和代
+ * 码生成等完整流程。
  */
 public final class LayoutStudio extends JFrame {
     private final JLabel project = label("选择项目或 assets 目录", BODY, DIM);
@@ -498,12 +498,14 @@ public final class LayoutStudio extends JFrame {
         return fallback;
     }
 
+    // 从布局文件路径向上寻找 assets 目录作为资源相对路径基准；找不到时用布局文件所在目录。
     static Path assetRoot(Path file) {
         for (Path p = file.getParent(); p != null && p.getFileName() != null; p = p.getParent())
             if (p.getFileName().toString().equalsIgnoreCase("assets")) return p;
         return file.getParent();
     }
 
+    // 构造带 tooltip 的菜单项并绑定动作，供顶部「导入导出 ▾」等二级菜单复用。
     private static JMenuItem menuItem(JPopupMenu menu, String text, String tooltip, Runnable action) {
         JMenuItem item = new JMenuItem(text);
         item.setToolTipText(tooltip);
@@ -536,6 +538,7 @@ public final class LayoutStudio extends JFrame {
         return split;
     }
 
+    // 组装左侧工作区：布局列表、场景树和资源面板三块。
     private JPanel left() {
         JPanel left = panel(PANEL, 10);
         left.setPreferredSize(new Dimension(255, 0));
@@ -798,6 +801,7 @@ public final class LayoutStudio extends JFrame {
                 contextNode(e);
             }
 
+            // 场景树右键菜单：删除、层级移动、锁定穿透和代码生成标记。
             private void contextNode(MouseEvent e) {
                 if (!e.isPopupTrigger()) return;
                 TreePath path = tree.getPathForLocation(e.getX(), e.getY());
@@ -845,6 +849,7 @@ public final class LayoutStudio extends JFrame {
         refreshInfo();
     }
 
+    // Delete 键删除当前选中的节点；焦点在输入框时不触发。
     private void deleteFromKeyboard() {
         Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         if (focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus != tree))
@@ -872,6 +877,7 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    // 删除按钮 / 右键菜单共用的删除入口：走 History 记录，删完刷新场景树和属性面板。
     private void deleteSelection() {
         if (loading || file == null || board.device != null || board.selected == null) return;
         if (board.selected.parent == null && board.multi.size() <= 1) return;
@@ -893,6 +899,7 @@ public final class LayoutStudio extends JFrame {
         return b;
     }
 
+    // 把选中节点在兄弟节点中上移 / 下移 / 置顶 / 置底，gap 指定等间距调整量。
     private boolean reorder(Move move, int gap) {
         return moveSelection(move, gap, null);
     }
@@ -928,6 +935,7 @@ public final class LayoutStudio extends JFrame {
         layouts.refresh(index, filter.getText());
     }
 
+    // 把新建或导入的布局登记到 AssetIndex 并打开到画布。
     private void registerLayout(Path target) {
         if (index == null || !target.startsWith(index.root)) return;
         Path rel = index.root.relativize(target);
@@ -943,6 +951,7 @@ public final class LayoutStudio extends JFrame {
         layouts.reveal(target);
     }
 
+    // 弹出目录选择器，把当前布局移动到选中的目录。
     private void chooseLayoutFolder() {
         Path source = layouts.selectedFile();
         if (source == null) {
@@ -953,6 +962,7 @@ public final class LayoutStudio extends JFrame {
         if (picked != null) moveLayout(source, picked.toPath().toAbsolutePath().normalize());
     }
 
+    // 移动布局 JSON 并同步画布路径与最近项目；正在编辑的布局会先检查未保存修改。
     private boolean moveLayout(Path source, Path dir) {
         if (index == null || source == null || dir == null) return false;
         // 不再因 loading 静默拒绝：拖拽落点只与磁盘目录有关。若移动的是当前打开且正在加载的布局，
@@ -1284,6 +1294,7 @@ public final class LayoutStudio extends JFrame {
         sheet.show();
     }
 
+    // 文件选择器：directory=true 时打开项目根目录，否则打开单个布局 JSON。
     private void choose(boolean directory) {
         if (loading) return;
         Path path;
@@ -1975,6 +1986,7 @@ public final class LayoutStudio extends JFrame {
         return nodes.size();
     }
 
+    // 把项目资源导出为 atlas.json / plist / png；只处理当前项目索引内的资源。
     private void exportAtlas() {
         if (!ready()) return;
         String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
@@ -2398,6 +2410,7 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    // 保存布局：as=true 时另存为新文件；保存后重新登记资源索引并刷新标题。
     private boolean save(boolean as) {
         if (loading || file == null) return false;
         board.finish(true);
@@ -2432,6 +2445,7 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    // 切换项目 / 回首页前询问是否丢弃未保存修改，返回 true 表示可以继续。
     private boolean discard() {
         board.finish(true);
         if (!properties.apply()) return false;
@@ -2441,6 +2455,7 @@ public final class LayoutStudio extends JFrame {
         return choice == 1 || (choice == 0 && save(false));
     }
 
+    // 打开一个项目根目录（可同时指定要打开的布局），触发资源扫描与首页切换。
     private void project(Path path, Path file) {
         if (loading) return;
         // 首页上没有正在编辑的布局，不需要询问未保存修改。
@@ -2502,6 +2517,7 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
+    // 扫描项目目录构造 AssetIndex；可选地同时打开某个布局或切换到新目录。
     private void scanProject(Path path, Path file) {
         scanProject(path, file, null);
     }
@@ -2589,12 +2605,14 @@ public final class LayoutStudio extends JFrame {
                 AuditReport.page(index.sources.references(name)), "继续", true);
     }
 
+    // 画布与布局是否都已加载完成；未就绪时大部分编辑操作会直接返回。
     private boolean ready() {
         if (loading || file == null) return false;
         board.finish(true);
         return properties.apply();
     }
 
+    // 对当前布局运行静态检查，把结果交给 AuditReport 展示。
     private void audit() {
         if (!ready()) return;
         AssetIndex project = index;
@@ -2699,6 +2717,7 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
+    // 设置画布预览分辨率，仅影响预览效果，不改动布局 JSON。
     private void resolution() {
         if (!ready()) return;
         DeviceFrame d = board.device;
@@ -3089,6 +3108,7 @@ public final class LayoutStudio extends JFrame {
             message(status.getText() + skippedSuffix(result));
     }
 
+    // 把资源面板拖入的图片 / Group 插入当前布局；图片一律新增节点，不替换已有节点。
     private void place(AssetIndex.Art art, Point drop) {
         if (loading || file == null) return;
         // 从资源库拖 .fnt 到画布上已有的文字，或双击 .fnt 且选中文字：直接更换字体

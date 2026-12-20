@@ -13,14 +13,14 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- 预制体工具：把当前选中的节点连同子树保存为可复用的 JSON，或读取预制体插入一份独立副本到当前布局。
+ * 预制体工具：把当前选中的节点连同子树保存为可复用的 JSON，或读取预制体插入一份独立副本到当前布局。
  */
 final class Prefab {
     static void walk(Node node, Consumer<Node> visit) {
         visit.accept(node);
         for (Node child : node.children) walk(child, visit);
     }
- 
+
     static void save(Node selected, Path base, Path target, boolean replace) throws IOException {
         if (selected.parent == null) throw new IllegalArgumentException("请选择根画布下的组件");
         LayoutDocument shell = LayoutDocument.blank();
