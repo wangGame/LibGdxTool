@@ -64,17 +64,14 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
-import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
@@ -82,7 +79,6 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.TransferHandler;
-import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -343,12 +339,7 @@ public final class LayoutStudio extends JFrame {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            UIManager.put("Tree.paintLines", false);
-            UIManager.put("Tree.background", PANEL);
-            UIManager.put("Tree.selectionBackground", ACTIVE);
-            UIManager.put("Tree.selectionForeground", MINT);
-            UIManager.put("Tree.textForeground", TEXT);
-            UIManager.put("Tree.hash", LINE);
+            Style.installTheme();
             LayoutStudio studio = new LayoutStudio();
             studio.setVisible(true);
             Path path = Paths.get(args.length == 0 ? "." : args[0]).toAbsolutePath().normalize();
@@ -581,8 +572,7 @@ public final class LayoutStudio extends JFrame {
         }
         if (!ready()) return;
         String oldName = node.name;
-        String input = (String) JOptionPane.showInputDialog(this, "节点名称", "重命名节点",
-                JOptionPane.PLAIN_MESSAGE, null, null, oldName);
+        String input = Dialogs.input(this, "重命名节点", "节点名称", oldName);
         if (input == null) return;
         if (properties.rename(input)) {
             DefaultMutableTreeNode current = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
@@ -670,10 +660,8 @@ public final class LayoutStudio extends JFrame {
             warning("请先选择要移动的布局 JSON");
             return;
         }
-        JFileChooser picker = new JFileChooser(source.getParent().toFile());
-        picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        if (picker.showDialog(this, "移到此目录") == JFileChooser.APPROVE_OPTION)
-            moveLayout(source, picker.getSelectedFile().toPath().toAbsolutePath().normalize());
+        java.io.File picked = Dialogs.chooseDirectory(this, "移到此目录", source.getParent().toFile());
+        if (picked != null) moveLayout(source, picked.toPath().toAbsolutePath().normalize());
     }
 
     private boolean moveLayout(Path source, Path dir) {
@@ -692,7 +680,7 @@ public final class LayoutStudio extends JFrame {
         boolean dirty = active && board.history.dirty();
         String prompt = (dirty ? "保存当前修改并移动" : "移动") + " " + source.getFileName() + " 到\n" + dir +
                 "\n游戏代码或其他布局中引用的 JSON 路径需另行更新。";
-        if (JOptionPane.showConfirmDialog(this, prompt, "移动布局", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+        if (!Dialogs.confirm(this, "移动布局", prompt, "移动", false))
             return false;
         try {
             LayoutFile moving = file;
@@ -729,8 +717,7 @@ public final class LayoutStudio extends JFrame {
         }
         String oldName = source.getFileName().toString();
         String initial = dir ? oldName : oldName.substring(0, Math.max(0, oldName.length() - 5));
-        String input = (String) JOptionPane.showInputDialog(this, "新名称", "重命名",
-                JOptionPane.PLAIN_MESSAGE, null, null, initial);
+        String input = Dialogs.input(this, "重命名", "新名称", initial);
         if (input == null) return;
         Path target;
         try {
@@ -798,33 +785,44 @@ public final class LayoutStudio extends JFrame {
         Path dir;
         if (index != null) dir = layouts.directory();
         else {
-            JFileChooser picker = new JFileChooser();
-            picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-            if (picker.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-            dir = picker.getSelectedFile().toPath().toAbsolutePath().normalize();
+            java.io.File picked = Dialogs.chooseDirectory(this, "选择项目目录", null);
+            if (picked == null) return;
+            dir = picked.toPath().toAbsolutePath().normalize();
             if (Files.isDirectory(dir.resolve("assets"))) dir = dir.resolve("assets");
             if (Files.isDirectory(dir.resolve("cocos"))) dir = dir.resolve("cocos");
         }
-        JTextField name = new JTextField(scene ? "Scene" : "新建目录", 22);
-        name.selectAll();
+        JTextField name = Style.field();
+        name.setText(scene ? "Scene" : "新建目录");
+        name.setPreferredSize(new Dimension(300, 32));
         int w = board.scene == null ? 1080 : Math.max(1, Math.round(board.scene.doc.width));
         int h = board.scene == null ? 1920 : Math.max(1, Math.round(board.scene.doc.height));
-        JTextField width = new JTextField(String.valueOf(w), 6), height = new JTextField(String.valueOf(h), 6);
+        JTextField width = Style.field(), height = Style.field();
+        width.setText(String.valueOf(w));
+        height.setText(String.valueOf(h));
+        width.setPreferredSize(new Dimension(88, 32));
+        height.setPreferredSize(new Dimension(88, 32));
         width.enableInputMethods(false);
         height.enableInputMethods(false);
-        Object[] fields = scene ? new Object[]{dir.toString(), "场景名称", name,
-                row(new JLabel("画布宽度"), width, new JLabel("高度"), height)}
-                : new Object[]{dir.toString(), "目录名称", name};
-        while (JOptionPane.showConfirmDialog(this, fields, scene ? "新建场景 JSON" : "新建目录",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+        JPanel sizeRow = Style.row(Style.label("画布宽度", SMALL, DIM), width,
+                Style.label("×", SMALL, DIM), height, Style.label("高度", SMALL, DIM));
+        JPanel form = Dialogs.column(
+                Style.label(dir.toString(), SMALL, DIM),
+                Dialogs.labeled(scene ? "场景名称" : "目录名称", name),
+                scene ? sizeRow : null);
+        final Path targetDir = dir;
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, scene ? "新建场景 JSON" : "新建目录", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary(scene ? "创建" : "新建", () -> {
             try {
-                Path target = LayoutBrowser.destination(dir, name.getText(), scene);
+                Path target = LayoutBrowser.destination(targetDir, name.getText(), scene);
                 if (scene) {
-                    w = Integer.parseInt(width.getText().trim());
-                    h = Integer.parseInt(height.getText().trim());
-                    if (w < 1 || h < 1) throw new NumberFormatException();
+                    int nextW = Integer.parseInt(width.getText().trim());
+                    int nextH = Integer.parseInt(height.getText().trim());
+                    if (nextW < 1 || nextH < 1) throw new NumberFormatException();
                     if (!discard()) return;
-                    LayoutBrowser.createScene(target, w, h);
+                    LayoutBrowser.createScene(target, nextW, nextH);
+                    sheet.close();
                     if (index == null) scanProject(assetRoot(target), target);
                     else {
                         registerLayout(target);
@@ -834,6 +832,7 @@ public final class LayoutStudio extends JFrame {
                 } else {
                     if (index == null && !discard()) return;
                     Files.createDirectory(target);
+                    sheet.close();
                     if (index != null) {
                         index.layoutFolders.add(target);
                         filter.setText("");
@@ -842,22 +841,38 @@ public final class LayoutStudio extends JFrame {
                     } else scanProject(assetRoot(target), null, target);
                     message("已创建目录    " + target);
                 }
-                return;
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex instanceof NumberFormatException ? "宽高必须为正整数" : ex.getMessage(),
-                        "创建失败", JOptionPane.WARNING_MESSAGE);
+                sheet.note(ex instanceof NumberFormatException ? "宽高必须为正整数" : ex.getMessage(), true);
             }
-        }
+        });
+        name.addActionListener(e -> ok.doClick());
+        width.addActionListener(e -> ok.doClick());
+        height.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.dialog().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                name.requestFocusInWindow();
+                name.selectAll();
+            }
+        });
+        sheet.show();
     }
 
     private void choose(boolean directory) {
         if (loading) return;
-        JFileChooser picker = new JFileChooser(index == null ? null : index.root.toFile());
-        picker.setFileSelectionMode(directory ? JFileChooser.DIRECTORIES_ONLY : JFileChooser.FILES_ONLY);
-        if (!directory)
-            picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"));
-        if (picker.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        Path path = picker.getSelectedFile().toPath().toAbsolutePath().normalize();
+        Path path;
+        if (directory) {
+            java.io.File picked = Dialogs.chooseDirectory(this, "打开项目", index == null ? null : index.root.toFile());
+            if (picked == null) return;
+            path = picked.toPath().toAbsolutePath().normalize();
+        } else {
+            java.io.File picked = Dialogs.openFile(this, "打开布局 JSON", index == null ? null : index.root.toFile(),
+                    new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"));
+            if (picked == null) return;
+            path = picked.toPath().toAbsolutePath().normalize();
+        }
         if (directory) project(path, null);
         else if (index != null && path.startsWith(index.root)) open(path);
         else project(assetRoot(path), path);
@@ -897,11 +912,10 @@ public final class LayoutStudio extends JFrame {
         if (!ready()) return;
         String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
         Path root = file.path == null ? board.scene.base : file.path.getParent();
-        JFileChooser chooser = new JFileChooser(root.toFile());
-        chooser.setDialogTitle("导出合图 · 输入新目录名，保留原布局");
-        chooser.setSelectedFile(root.resolve(name.replaceFirst("(?i)[.]json$", "") + "_packed").toFile());
-        if (chooser.showDialog(this, "导出到新目录") != JFileChooser.APPROVE_OPTION) return;
-        Path folder = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+        java.io.File picked = Dialogs.saveFile(this, "导出合图 · 输入新目录名，保留原布局", root.toFile(),
+                root.resolve(name.replaceFirst("(?i)[.]json$", "") + "_packed").toFile(), null, "导出到新目录");
+        if (picked == null) return;
+        Path folder = picked.toPath().toAbsolutePath().normalize();
         if (Files.exists(folder)) {
             warning("请输入新目录名，已有文件和目录不会覆盖");
             return;
@@ -936,10 +950,11 @@ public final class LayoutStudio extends JFrame {
         Path target = file.path;
         if (target == null || as) {
             Path dir = target == null ? (index == null ? board.scene.base : layouts.directory()) : target.getParent();
-            JFileChooser chooser = new JFileChooser(dir.toFile());
-            chooser.setSelectedFile(dir.resolve(target == null ? "Layout.json" : "Copy_" + target.getFileName()).toFile());
-            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return false;
-            target = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            java.io.File picked = Dialogs.saveFile(this, as ? "另存为" : "保存布局", dir.toFile(),
+                    dir.resolve(target == null ? "Layout.json" : "Copy_" + target.getFileName()).toFile(),
+                    new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"), "保存");
+            if (picked == null) return false;
+            target = picked.toPath().toAbsolutePath().normalize();
             if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".json"))
                 target = target.resolveSibling(target.getFileName() + ".json");
         }
@@ -948,8 +963,7 @@ public final class LayoutStudio extends JFrame {
             boolean same = target.equals(file.path);
             if ((same && file.externalChange()) || (!same && exists)) {
                 String question = same ? "文件在编辑器外已更改或被删除。仍要写入？" : "目标已存在。确认覆盖？";
-                if (JOptionPane.showConfirmDialog(this, question + "\n" + target, "确认保存", JOptionPane.YES_NO_OPTION,
-                        JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return false;
+                if (!Dialogs.confirm(this, "确认保存", question + "\n" + target, "写入", true)) return false;
             }
             file.save(target, exists);
             board.history.markSaved();
@@ -968,8 +982,7 @@ public final class LayoutStudio extends JFrame {
         if (!properties.apply()) return false;
         if (!board.history.dirty()) return true;
         String[] options = {"保存", "放弃修改", "取消"};
-        int choice = JOptionPane.showOptionDialog(this, "当前布局有未保存的修改。", "布局编辑", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+        int choice = Dialogs.choose(this, "布局编辑", "当前布局有未保存的修改。", options, 0, true);
         return choice == 1 || (choice == 0 && save(false));
     }
 
@@ -1041,7 +1054,11 @@ public final class LayoutStudio extends JFrame {
                 rebuild(doc.root);
                 problems.setVisible(!board.scene.warnings.isEmpty());
                 problems.setText("资源提示  " + board.scene.warnings.size());
-                message((file == null ? "选中布局，或双击右侧图片放入画布" : file.toString()));
+                if (!board.scene.missingFonts.isEmpty())
+                    warning("有 " + board.scene.missingFonts.size()
+                            + " 个位图字体缺失，已用默认字体显示    ·    选中对应文字后在右侧「字体」中重新选择");
+                else
+                    message((file == null ? "选中布局，或双击右侧图片放入画布" : file.toString()));
             });
         } catch (Exception e) {
             error(e.toString());
@@ -1050,9 +1067,9 @@ public final class LayoutStudio extends JFrame {
 
     private boolean confirmRename(String name) {
         if (index == null || index.sources.references(name).isEmpty()) return true;
-        return JOptionPane.showConfirmDialog(this, new Object[]{"项目中有 findActor 调用使用「" + name + "」，改名不会修改 Java 代码。继续？",
-                        AuditReport.page(index.sources.references(name))}, "检查名称引用", JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+        return Dialogs.confirm(this, "检查名称引用",
+                "项目中有 findActor 调用使用「" + name + "」，改名不会修改 Java 代码。继续？",
+                AuditReport.page(index.sources.references(name)), "继续", true);
     }
 
     private boolean ready() {
@@ -1090,7 +1107,7 @@ public final class LayoutStudio extends JFrame {
                     AuditReport report = get();
                     if (project != null) project.sources = report.sources;
                     message("检查完成    " + report.audit.issues.size() + " 个资源问题");
-                    JOptionPane.showMessageDialog(LayoutStudio.this, report.tabs(), "布局检查  ·  点击检查时的快照", JOptionPane.PLAIN_MESSAGE);
+                    Dialogs.showContent(LayoutStudio.this, "布局检查", "点击检查时的快照", report.tabs(), "关闭");
                 } catch (Exception ex) {
                     warning("检查失败    " + ex.getMessage());
                 }
@@ -1111,8 +1128,8 @@ public final class LayoutStudio extends JFrame {
         }
         Path root = index == null ? (file.path == null ? board.scene.base : file.path.getParent()) : index.projectRoot();
         Path folder = root.resolve("layout-prefabs");
-        JFileChooser chooser = new JFileChooser((Files.isDirectory(folder) ? folder : root).toFile());
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)", "prefab"));
+        javax.swing.filechooser.FileFilter prefabFilter =
+                new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)", "prefab");
         if (saveComponent) {
             try {
                 Files.createDirectories(folder);
@@ -1120,14 +1137,15 @@ public final class LayoutStudio extends JFrame {
                 warning(ex.getMessage());
                 return;
             }
-            chooser.setCurrentDirectory(folder.toFile());
-            chooser.setSelectedFile(folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]", "_") + ".prefab").toFile());
-            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-            Path path = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            java.io.File picked = Dialogs.saveFile(this, "保存预制体", folder.toFile(),
+                    folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]", "_") + ".prefab").toFile(),
+                    prefabFilter, "保存");
+            if (picked == null) return;
+            Path path = picked.toPath().toAbsolutePath().normalize();
             if (!path.toString().endsWith(".prefab"))
                 path = path.resolveSibling(path.getFileName() + ".prefab");
             boolean replace = Files.exists(path);
-            if (replace && JOptionPane.showConfirmDialog(this, "覆盖 " + path + "？", "保存预制体", JOptionPane.YES_NO_OPTION) != 0)
+            if (replace && !Dialogs.confirm(this, "保存预制体", "覆盖 " + path + "？", "覆盖", true))
                 return;
             try {
                 Prefab.save(selected, board.scene.base, path, replace);
@@ -1137,8 +1155,10 @@ public final class LayoutStudio extends JFrame {
             }
             return;
         }
-        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        Path path = chooser.getSelectedFile().toPath();
+        java.io.File picked = Dialogs.openFile(this, "插入预制体",
+                (Files.isDirectory(folder) ? folder : root).toFile(), prefabFilter);
+        if (picked == null) return;
+        Path path = picked.toPath();
         Node target = selected;
         while (target != null && (!"Group".equals(target.kind()) ||
                 !(board.scene.actors.get(target) instanceof com.badlogic.gdx.scenes.scene2d.Group)))
@@ -1165,22 +1185,33 @@ public final class LayoutStudio extends JFrame {
     private void resolution() {
         if (!ready()) return;
         DeviceFrame d = board.device;
-        JSpinner width = new JSpinner(new SpinnerNumberModel(d == null ? 1080 : d.width, 1, 16384, 1));
-        JSpinner height = new JSpinner(new SpinnerNumberModel(d == null ? 1920 : d.height, 1, 16384, 1));
+        JSpinner width = Style.spinner(new SpinnerNumberModel(d == null ? 1080 : d.width, 1, 16384, 1));
+        JSpinner height = Style.spinner(new SpinnerNumberModel(d == null ? 1920 : d.height, 1, 16384, 1));
         ((JSpinner.DefaultEditor) width.getEditor()).getTextField().enableInputMethods(false);
         ((JSpinner.DefaultEditor) height.getEditor()).getTextField().enableInputMethods(false);
-        JComboBox<String> sizes = new JComboBox<>(new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1536 × 2048", "1920 × 1080"});
+        width.setPreferredSize(new Dimension(96, 30));
+        height.setPreferredSize(new Dimension(96, 30));
+        JComboBox<String> sizes = Style.combo();
+        for (String preset : new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1536 × 2048", "1920 × 1080"})
+            sizes.addItem(preset);
+        sizes.setPreferredSize(new Dimension(220, 30));
         sizes.addActionListener(e -> {
             if (sizes.getSelectedIndex() == 0) return;
             String[] pair = sizes.getSelectedItem().toString().split(" × ");
             width.setValue(Integer.valueOf(pair[0]));
             height.setValue(Integer.valueOf(pair[1]));
         });
-        JComboBox<String> mode = new JComboBox<>(new String[]{"Extend   扩展视野", "Fit   完整留边", "Fill   铺满裁切"});
+        JComboBox<String> mode = Style.combo();
+        for (String item : new String[]{"Extend   扩展视野", "Fit   完整留边", "Fill   铺满裁切"}) mode.addItem(item);
         if (d != null) mode.setSelectedIndex(d.mode.ordinal());
-        Object[] options = {"预览", "返回编辑", "取消"};
-        int result = JOptionPane.showOptionDialog(this, new Object[]{sizes, row(width, new JLabel("×"), height), mode,
-                "预览按设计中心对齐，保留原始布局尺寸。"}, "分辨率预览", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+        mode.setPreferredSize(new Dimension(220, 30));
+        JPanel form = Dialogs.column(
+                Dialogs.labeled("预设尺寸", sizes),
+                Dialogs.labeled("画布尺寸", Style.row(width, Style.label("×", BODY, DIM), height,
+                        Style.label("像素", SMALL, DIM))),
+                Dialogs.labeled("预览模式", mode));
+        String[] options = {"预览", "返回编辑", "取消"};
+        int result = Dialogs.choose(this, "分辨率预览", "预览按设计中心对齐，保留原始布局尺寸。", form, options, 0);
         // 模态弹窗关闭后把焦点还给 GL 画布，避免画布收不到鼠标/键盘事件
         EventQueue.invokeLater(() -> gl.getCanvas().requestFocus());
         // 取消 / 关闭(✕、Esc) / 返回编辑：一律退回编辑模式。
@@ -1505,10 +1536,10 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void warnings() {
-        JTextArea log = new JTextArea(String.join("\n", board.scene.warnings), 12, 60);
-        log.setEditable(false);
-        log.setFont(BODY);
-        JOptionPane.showMessageDialog(this, new JScrollPane(log), "资源提示", JOptionPane.WARNING_MESSAGE);
+        JScrollPane page = AuditReport.page(board.scene.warnings);
+        page.setPreferredSize(new Dimension(680, 320));
+        page.getVerticalScrollBar().setUnitIncrement(20);
+        Dialogs.showContent(this, "资源提示", "当前布局的资源引用问题", page, "关闭");
     }
 
 }

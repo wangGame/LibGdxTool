@@ -1,6 +1,8 @@
 package com.kw.gdx.layout;
 
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
@@ -20,6 +22,7 @@ import com.ui.plist.PlistAtlas;
 
 import net.mwplay.cocostudio.ui.model.FileData;
 import net.mwplay.cocostudio.ui.model.ObjectData;
+import net.mwplay.cocostudio.ui.widget.TTFLabelStyle;
 
 import java.nio.file.Path;
 import java.util.Collections;
@@ -38,8 +41,12 @@ final class PreviewScene implements Disposable {
     final Map<Node, Actor> actors = new IdentityHashMap<>();
     final Map<Actor, Node> nodes = new IdentityHashMap<>();
     final Set<String> warnings = new LinkedHashSet<>();
+    /** 本场景中加载失败、已用占位字体顶替的位图字体路径（相对 base）。 */
+    final Set<String> missingFonts = new LinkedHashSet<>();
     private final Map<Path, Disposable> assets = new HashMap<>();
     private final Set<Disposable> extras = Collections.newSetFromMap(new IdentityHashMap<Disposable, Boolean>());
+    private BitmapFont fallbackFont;
+    private Texture fallbackTexture;
     Group root;
 
     PreviewScene(LayoutDocument doc, Path base) {
@@ -99,7 +106,62 @@ final class PreviewScene implements Disposable {
     }
 
     BitmapFont font(Path file) {
-        BitmapFont font = (BitmapFont) assets.computeIfAbsent(file.normalize(), p -> new BitmapFont(new FileHandle(p.toFile())));
+        try {
+            BitmapFont font = (BitmapFont) assets.computeIfAbsent(file.normalize(), p -> new BitmapFont(new FileHandle(p.toFile())));
+            font.setUseIntegerPositions(false);
+            font.getData().ascent = 0;
+            font.getData().capHeight = font.getData().lineHeight;
+            return font;
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("字体加载失败  " + file.getFileName() + "：" + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * 字体缺失时使用的占位字体：程序生成的豆腐块字形，不依赖任何外部文件或 classpath 默认字体。
+     * 这样缺少 .fnt（或其贴图）的布局依然能打开并保留文字节点，用户可在属性面板「字体」中重新选择。
+     */
+    BitmapFont fallbackFont() {
+        if (fallbackFont == null) fallbackFont = createFallbackFont();
+        return fallbackFont;
+    }
+
+    private BitmapFont createFallbackFont() {
+        Pixmap pixmap = new Pixmap(12, 16, Pixmap.Format.RGBA8888);
+        pixmap.setBlending(Pixmap.Blending.None);
+        pixmap.setColor(0f, 0f, 0f, 0f);
+        pixmap.fill();
+        pixmap.setBlending(Pixmap.Blending.SourceOver);
+        pixmap.setColor(1f, 1f, 1f, .92f);
+        pixmap.drawRectangle(1, 1, 10, 14);
+        pixmap.drawLine(3, 4, 8, 11);
+        pixmap.drawLine(8, 4, 3, 11);
+        fallbackTexture = new Texture(pixmap);
+        pixmap.dispose();
+        fallbackTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+
+        BitmapFont.BitmapFontData data = new BitmapFont.BitmapFontData();
+        data.name = "missing-font";
+        data.lineHeight = 20f;
+        data.capHeight = 16f;
+        data.ascent = 0f;
+        data.descent = -4f;
+        data.down = 22f;
+        data.spaceXadvance = 6f;
+        data.xHeight = 12f;
+        data.glyphs[0] = new BitmapFont.Glyph[512];
+        BitmapFont.Glyph tofu = new BitmapFont.Glyph();
+        tofu.id = '?';
+        tofu.width = 12;
+        tofu.height = 16;
+        tofu.xadvance = 13;
+        data.missingGlyph = tofu;
+        BitmapFont.Glyph space = new BitmapFont.Glyph();
+        space.id = ' ';
+        space.xadvance = 6;
+        data.glyphs[0][' '] = space;
+
+        BitmapFont font = new BitmapFont(data, new TextureRegion(fallbackTexture), false);
         font.setUseIntegerPositions(false);
         font.getData().ascent = 0;
         font.getData().capHeight = font.getData().lineHeight;
@@ -211,10 +273,20 @@ final class PreviewScene implements Disposable {
         for (Disposable d : extras) d.dispose();
         assets.clear();
         extras.clear();
+        if (fallbackFont != null) {
+            fallbackFont.dispose();
+            fallbackFont = null;
+        }
+        if (fallbackTexture != null) {
+            fallbackTexture.dispose();
+            fallbackTexture = null;
+        }
     }
 
     private final class Loader extends ManagerUIEditor {
         private final Map<ObjectData, Node> source = new IdentityHashMap<>();
+        /** 当前正在解析的节点，用于把字体警告归到具体节点名下。 */
+        private ObjectData parsing;
 
         Loader() {
             this(new FileHandle(doc.file.toFile()), doc);
@@ -235,6 +307,16 @@ final class PreviewScene implements Disposable {
         @Override
         public Actor parseWidget(Group parent, ObjectData widget) {
             Node node = source.get(widget);
+            ObjectData outer = parsing;
+            parsing = widget;
+            try {
+                return parseWidgetBody(parent, widget, node);
+            } finally {
+                parsing = outer;
+            }
+        }
+
+        private Actor parseWidgetBody(Group parent, ObjectData widget, Node node) {
             Actor actor;
             try {
                 actor = super.parseWidget(parent, widget);
@@ -285,8 +367,32 @@ final class PreviewScene implements Disposable {
 
         @Override
         public BitmapFont findBitmapFont(FileData f) {
-            Path file = base.resolve(f.Path).normalize();
-            return font(file);
+            String path = f == null || f.Path == null ? "" : f.Path.trim();
+            String owner = parsing == null || parsing.Name == null || parsing.Name.isEmpty() ? "" : parsing.Name + "  ";
+            if (path.isEmpty()) {
+                warnings.add(owner + "位图字体没有设置路径，已用默认字体显示；选中该文字后在属性面板「字体」中重新选择");
+                missingFonts.add("");
+                return fallbackFont();
+            }
+            Path file = base.resolve(path).normalize();
+            try {
+                return font(file);
+            } catch (RuntimeException ex) {
+                String reason = java.nio.file.Files.isRegularFile(file) ? "字体贴图缺失或无法解析" : "字体文件不存在";
+                warnings.add(owner + path + "  " + reason + "，已用默认字体显示；选中该文字后在属性面板「字体」中更换");
+                missingFonts.add(path);
+                return fallbackFont();
+            }
+        }
+
+        /** 普通文本（TTF FontResource）预览：替换掉依赖 classpath 默认字体的 new BitmapFont()。 */
+        @Override
+        public TTFLabelStyle createLabelStyle(ObjectData option, String text, Color color) {
+            BitmapFont font = fallbackFont();
+            font.setUseIntegerPositions(false);
+            font.getData().ascent = 0;
+            font.getData().capHeight = font.getData().lineHeight;
+            return new TTFLabelStyle(new Label.LabelStyle(font, color), null, option.FontSize);
         }
     }
 }

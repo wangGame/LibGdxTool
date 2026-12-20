@@ -141,7 +141,7 @@
 									"FileData": {
 										"Type": "MarkedSubImage",
 										"Path": "gameasset/popups_bg.png",
-										"Plist": "gameplist.plist"
+										"Plist": "cocos/gameplist.plist"
 									},
 									"Scale9Enable": true,
 									"Scale9OriginX": 90,
@@ -151,10 +151,6 @@
 									"AnchorPoint": {
 										"ScaleX": 0.5,
 										"ScaleY": 0.5
-									},
-									"Position": {
-										"X": 333.0,
-										"Y": 257.0
 									},
 									"Scale": {
 										"ScaleX": 1.0,
@@ -177,13 +173,17 @@
 										"Y": 514.0
 									},
 									"Name": "nointernet_bg",
-									"ctype": "ImageViewObjectData"
+									"ctype": "ImageViewObjectData",
+									"Position": {
+										"X": 333.0,
+										"Y": 298.8
+									}
 								},
 								{
 									"FileData": {
 										"Type": "MarkedSubImage",
 										"Path": "gameasset/title.png",
-										"Plist": "gameplist.plist"
+										"Plist": "cocos/gameplist.plist"
 									},
 									"BlendFunc": {
 										"Src": 1,
@@ -192,10 +192,6 @@
 									"AnchorPoint": {
 										"ScaleX": 0.5,
 										"ScaleY": 0.5
-									},
-									"Position": {
-										"X": 333.0,
-										"Y": 418.0
 									},
 									"Scale": {
 										"ScaleX": 1.0,
@@ -222,13 +218,17 @@
 										"Y": 28.0
 									},
 									"Name": "notiternet_title",
-									"ctype": "SpriteObjectData"
+									"ctype": "SpriteObjectData",
+									"Position": {
+										"X": 549.87,
+										"Y": 541.8
+									}
 								},
 								{
 									"FileData": {
 										"Type": "MarkedSubImage",
 										"Path": "gameasset/rateok.png",
-										"Plist": "gameplist.plist"
+										"Plist": "cocos/gameplist.plist"
 									},
 									"Scale9OriginX": 33,
 									"Scale9OriginY": 31,
@@ -258,8 +258,8 @@
 									"Name": "nointernet_button_bg",
 									"ctype": "ImageViewObjectData",
 									"Position": {
-										"X": 123.0,
-										"Y": 107.0
+										"X": 91.05,
+										"Y": 467.8
 									}
 								}
 							]
@@ -268,7 +268,7 @@
 							"FileData": {
 								"Type": "MarkedSubImage",
 								"Path": "gameasset/title_line.png",
-								"Plist": "gameplist.plist"
+								"Plist": "cocos/gameplist.plist"
 							},
 							"Scale9Enable": true,
 							"Scale9OriginX": 3,
@@ -318,7 +318,7 @@
 							"FileData": {
 								"Type": "MarkedSubImage",
 								"Path": "gameasset/netconnection.png",
-								"Plist": "gameplist.plist"
+								"Plist": "cocos/gameplist.plist"
 							},
 							"BlendFunc": {
 								"Src": 1,
@@ -361,10 +361,6 @@
 						{
 							"Name": "Group2",
 							"ctype": "SingleNodeObjectData",
-							"Position": {
-								"X": 333.0,
-								"Y": 257.0
-							},
 							"Size": {
 								"X": 240.0,
 								"Y": 160.0
@@ -373,15 +369,15 @@
 								"ScaleX": 0.5,
 								"ScaleY": 0.5
 							},
-							"ZOrder": 0
+							"ZOrder": 0,
+							"Position": {
+								"X": 333.0,
+								"Y": -38.2
+							}
 						},
 						{
 							"Name": "Group3",
 							"ctype": "SingleNodeObjectData",
-							"Position": {
-								"X": 333.0,
-								"Y": 257.0
-							},
 							"Size": {
 								"X": 240.0,
 								"Y": 160.0
@@ -390,7 +386,11 @@
 								"ScaleX": 0.5,
 								"ScaleY": 0.5
 							},
-							"ZOrder": 0
+							"ZOrder": 0,
+							"Position": {
+								"X": 317.7,
+								"Y": 121.8
+							}
 						}
 					]
 				}
@@ -403,11 +403,12 @@
 			"ctype": "SingleNodeObjectData"
 		},
 		"UsedResources": [
-			"gameplist.plist",
-			"gameplist.png"
+			"cocos/gameplist.plist",
+			"cocos/gameplist.png"
 		],
 		"ctype": "GameFileData"
 	}
 },
-"Type": "Scene"
+"Type": "Scene",
+"ResourceRoot": "assets"
 }

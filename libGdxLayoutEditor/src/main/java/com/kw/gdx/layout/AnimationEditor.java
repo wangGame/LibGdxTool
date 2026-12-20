@@ -44,7 +44,6 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -412,8 +411,7 @@ final class AnimationEditor extends JPanel {
         clipAdd.addActionListener(e -> addClip());
         clipRename.addActionListener(e -> {
             if (clip == null) return;
-            String value = (String) JOptionPane.showInputDialog(this, "动画方案名称", "重命名方案",
-                    JOptionPane.PLAIN_MESSAGE, null, null, clip.name);
+            String value = Dialogs.input(this, "重命名方案", "动画方案名称", clip.name);
             if (value != null) renameClip(value);
         });
         clipRemove.addActionListener(e -> removeClip());

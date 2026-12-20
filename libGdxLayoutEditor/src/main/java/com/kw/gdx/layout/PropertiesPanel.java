@@ -112,6 +112,9 @@ final class PropertiesPanel extends JPanel {
     private boolean dropActive;
     private boolean textureDropActive;
     private String fontSignature;
+    /** 当前项目里可正常加载的字体路径（相对 base），用于在字体下拉中标出缺失项。 */
+    private java.util.Set<String> fontValid = java.util.Collections.emptySet();
+    private String fontPlaceholder = "默认字体";
 
     PropertiesPanel(Board board, Consumer<String> warn) {
         super(new BorderLayout(0, 7));
@@ -214,13 +217,23 @@ final class PropertiesPanel extends JPanel {
             pending = true;
             apply();
         });
-        // 仅显示字体文件名，完整相对路径仍作为选项值传给回调
+        // 仅显示字体文件名，完整相对路径仍作为选项值传给回调；缺失/无法加载的字体用金色「缺失」标出
         font.setRenderer((JList<? extends String> list, String value, int index, boolean selected, boolean focus) -> {
-            String name = value == null ? "" : value;
-            int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
-            if (slash >= 0) name = name.substring(slash + 1);
+            String raw = value == null ? "" : value;
+            String name = raw;
+            boolean missing = false;
+            if (raw.isEmpty()) {
+                name = fontPlaceholder;
+            } else {
+                int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+                if (slash >= 0) name = name.substring(slash + 1);
+                missing = !fontValid.contains(raw);
+                if (missing) name = name + "（缺失）";
+            }
             JLabel cell = Style.comboCell(name, SMALL, selected, font.isEnabled());
-            cell.setToolTipText(value);
+            if (missing) cell.setForeground(GOLD);
+            cell.setToolTipText(raw.isEmpty() ? fontPlaceholder
+                    : raw + (missing ? "    ·    字体文件不存在或无法加载，请重新选择其他 .fnt" : ""));
             return cell;
         });
         font.addActionListener(e -> {
@@ -473,22 +486,41 @@ final class PropertiesPanel extends JPanel {
         try {
             com.badlogic.gdx.utils.JsonValue ref = labelNode.data.get("LabelBMFontFile_CNB");
             String current = ref == null ? "" : ref.getString("Path", "");
+            if (current == null) current = "";
+            current = current.trim();
             java.util.List<String> sources = fontSources.get();
+            java.util.LinkedHashSet<String> valid = new java.util.LinkedHashSet<>();
+            if (sources != null) for (String s : sources) if (s != null && !s.isEmpty()) valid.add(s.replace('\\', '/'));
+            fontValid = valid;
             java.util.LinkedHashSet<String> items = new java.util.LinkedHashSet<>();
-            if (current != null && !current.isEmpty()) items.add(current);
-            if (sources != null) for (String s : sources) if (s != null && !s.isEmpty()) items.add(s.replace('\\', '/'));
+            if (ref == null) {
+                // TTF 文本（FontResource）：编辑器预览统一用默认字体，不支持在这里换成位图字体
+                fontPlaceholder = "默认字体（TTF 文本）";
+                items.add("");
+            } else if (current.isEmpty()) {
+                fontPlaceholder = "（未设置字体）";
+                items.add("");
+            } else {
+                items.add(current);
+            }
+            items.addAll(valid);
             // 检测列表或当前字体变化才重建，避免拖动时刷新打断下拉框
-            String signature = current + "\u0000" + String.join("\u0000", items);
+            String signature = (ref == null ? "ttf" : "bmp") + "\u0000" + current + "\u0000" + String.join("\u0000", items);
             if (!signature.equals(fontSignature)) {
                 fontSignature = signature;
                 font.removeAllItems();
                 for (String item : items) font.addItem(item);
             }
-            String select = current != null && items.contains(current) ? current : null;
+            String select = items.contains(current) ? current : null;
             if (select != null && !select.equals(font.getSelectedItem())) font.setSelectedItem(select);
-            font.setEnabled(editableFont(labelNode));
-            font.setToolTipText(" " + (current == null || current.isEmpty() ? "位图字体 .fnt" : current)
-                    + "    ·    下拉选择，或把资源库的 .fnt 拖到这里即时切换");
+            boolean bitmap = ref != null;
+            font.setEnabled(bitmap && editableFont(labelNode));
+            boolean missing = bitmap && !current.isEmpty() && !valid.contains(current);
+            font.setToolTipText(bitmap
+                    ? " " + (current.isEmpty() ? "位图字体 .fnt" : current) + (missing
+                    ? "    ·    字体文件不存在或无法加载，请下拉选择其他字体，或把资源库的 .fnt 拖到这里"
+                    : "    ·    下拉选择，或把资源库的 .fnt 拖到这里即时切换")
+                    : " 该文本使用 TTF 字体（FontResource），编辑器预览为默认字体，不支持更换位图字体");
         } finally {
             updating = wasUpdating;
         }

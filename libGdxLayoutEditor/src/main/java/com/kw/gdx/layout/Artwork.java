@@ -1,5 +1,6 @@
 package com.kw.gdx.layout;
 
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -19,10 +20,11 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -65,14 +67,25 @@ final class Artwork {
      * @param file
      */
     static void replaceFont(PreviewScene scene, History h, Node n, Path file) {
+        if (scene == null || n == null) throw new IllegalArgumentException("请先选中一个文字节点");
+        if (!(scene.actors.get(n) instanceof Label)) throw new IllegalArgumentException("请选择一个文字节点");
+        JsonValue ref = n.data.get("LabelBMFontFile_CNB");
+        if (ref == null || !ref.isObject())
+            throw new IllegalArgumentException("该文字使用 TTF 字体（FontResource），不支持直接更换为位图字体 .fnt");
+        if (file == null || !java.nio.file.Files.isRegularFile(file))
+            throw new IllegalArgumentException("请选择存在的 .fnt 字体文件");
         Label label = (Label) scene.actors.get(n);
+        BitmapFont font = scene.font(file); // 先加载新字体，缺失或损坏时抛出错误且不改动节点
+        String original = ref.getString("Path", "");
+        String path = scene.base.relativize(file).toString().replace('\\', '/');
         Label.LabelStyle before = label.getStyle();
         Label.LabelStyle after = new Label.LabelStyle(before);
-        after.font = scene.font(file);
-        JsonValue ref = n.data.get("LabelBMFontFile_CNB");
-        String original = ref.getString("Path");
-        String path = scene.base.relativize(file).toString().replace('\\', '/');
-        if (original.equals(path)) return;
+        after.font = font;
+        if (original.equals(path)) {
+            // 字体文件之前缺失（占位字体）现在补齐了：只刷新预览，JSON 无需改动
+            if (before.font != font) label.setStyle(after);
+            return;
+        }
         Runnable redo = () -> {
             ref.get("Path").set(path);
             label.setStyle(after);
@@ -234,17 +247,12 @@ final class Artwork {
         int x = enabled ? node.data.getInt("Scale9OriginX", 0) : w / 3;
         int y = enabled ? node.data.getInt("Scale9OriginY", 0) : h / 3;
         int[] values = {x, enabled ? w - x - node.data.getInt("Scale9Width", w) : w / 3, y, enabled ? h - y - node.data.getInt("Scale9Height", h) : h / 3};
-        JCheckBox use = new JCheckBox("启用九宫格    " + w + " × " + h + " px", true);
-        JPanel panel = new JPanel(new BorderLayout(8, 10));
-        JPanel fields = new JPanel(new GridLayout(2, 4, 6, 6));
+        JCheckBox use = Style.check("启用九宫格    " + w + " × " + h + " px", true);
+        JPanel fields = new JPanel(new GridLayout(2, 2, 8, 6));
+        fields.setOpaque(false);
         String[] names = {"左", "右", "上", "下"};
         JSpinner[] inputs = new JSpinner[4];
-        JLabel status = new JLabel();
-        panel.add(use, BorderLayout.NORTH);
-        JPanel body = new JPanel(new BorderLayout(0, 10));
-        body.add(fields, BorderLayout.SOUTH);
-        panel.add(body);
-        panel.add(status, BorderLayout.SOUTH);
+        JLabel status = Style.label(" ", Style.SMALL, Style.DIM);
         Drawable normal = region instanceof TextureAtlas.AtlasRegion ? new SpriteDrawable(new TextureAtlas.AtlasSprite((TextureAtlas.AtlasRegion) region)) : new TextureRegionDrawable(region);
         Runnable preview = () -> {
             try {
@@ -256,48 +264,71 @@ final class Artwork {
                     image.setDrawable(normal);
                     status.setText("恢复普通图片");
                 }
+                status.setForeground(Style.DIM);
             } catch (IllegalArgumentException e) {
                 status.setText(e.getMessage());
+                status.setForeground(Style.GOLD);
             }
         };
         for (int i = 0; i < 4; i++) {
             final int k = i;
             int max = i < 2 ? w : h;
             values[i] = Math.max(0, Math.min(max, values[i]));
-            inputs[i] = new JSpinner(new SpinnerNumberModel(values[i], 0, max, 1));
+            inputs[i] = Style.spinner(new SpinnerNumberModel(values[i], 0, max, 1));
+            inputs[i].setPreferredSize(new java.awt.Dimension(96, 30));
             ((JSpinner.DefaultEditor) inputs[i].getEditor()).getTextField().enableInputMethods(false);
             inputs[i].addChangeListener(e -> {
                 values[k] = (int) inputs[k].getValue();
                 preview.run();
             });
-            fields.add(new JLabel(names[i]));
-            fields.add(inputs[i]);
+            JPanel cell = new JPanel(new BorderLayout(6, 0));
+            cell.setOpaque(false);
+            cell.add(Style.label(names[i], Style.SMALL, Style.DIM), BorderLayout.WEST);
+            cell.add(inputs[i], BorderLayout.CENTER);
+            fields.add(cell);
         }
         SlicePreview guides = new SlicePreview(region, values, inputs);
-        body.add(guides);
+        guides.setBorder(BorderFactory.createLineBorder(Style.LINE, 1, true));
         for (JSpinner input : inputs) input.addChangeListener(e -> guides.repaint());
         use.addActionListener(e -> preview.run());
         preview.run();
-        boolean accepted = false;
-        try {
-            while (JOptionPane.showConfirmDialog(owner, panel, "九宫格  ·  " + node, JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
-                try {
-                    for (JSpinner input : inputs) input.commitEdit();
-                    Map<String, JsonValue> next = patch(use.isSelected(), w, h, values[0], values[1], values[2], values[3]);
-                    Map<String, JsonValue> previous = new LinkedHashMap<>();
-                    for (String key : next.keySet()) previous.put(key, node.data.get(key));
-                    Drawable result = image.getDrawable();
-                    Runnable redo = () -> apply(node, image, result, next);
-                    redo.run();
-                    history.record(node, false, () -> apply(node, image, original, previous), redo);
-                    accepted = true;
-                    break;
-                } catch (java.text.ParseException | IllegalArgumentException ex) {
-                    status.setText("请检查边距，拉伸区必须大于零");
-                }
+
+        JPanel panel = new JPanel(new BorderLayout(0, 10));
+        panel.setOpaque(false);
+        panel.add(use, BorderLayout.NORTH);
+        panel.add(guides, BorderLayout.CENTER);
+        JPanel south = new JPanel(new BorderLayout(0, 8));
+        south.setOpaque(false);
+        south.add(Style.label("拖动预览上的辅助线可调整边距", Style.SMALL, Style.DIM), BorderLayout.NORTH);
+        south.add(fields, BorderLayout.CENTER);
+        south.add(status, BorderLayout.SOUTH);
+        panel.add(south, BorderLayout.SOUTH);
+
+        Dialogs.Sheet sheet = new Dialogs.Sheet(owner, "九宫格", String.valueOf(node));
+        sheet.content(panel);
+        boolean[] accepted = {false};
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton apply = Style.primary("应用", () -> {
+            try {
+                for (JSpinner input : inputs) input.commitEdit();
+                for (int i = 0; i < 4; i++) values[i] = (Integer) inputs[i].getValue();
+                Map<String, JsonValue> next = patch(use.isSelected(), w, h, values[0], values[1], values[2], values[3]);
+                Map<String, JsonValue> previous = new LinkedHashMap<>();
+                for (String key : next.keySet()) previous.put(key, node.data.get(key));
+                Drawable result = image.getDrawable();
+                Runnable redo = () -> apply(node, image, result, next);
+                redo.run();
+                history.record(node, false, () -> apply(node, image, original, previous), redo);
+                accepted[0] = true;
+                sheet.close();
+            } catch (java.text.ParseException | IllegalArgumentException ex) {
+                status.setText(ex instanceof IllegalArgumentException ? ex.getMessage() : "请检查边距，拉伸区必须大于零");
+                status.setForeground(Style.GOLD);
             }
-        } finally {
-            if (!accepted) image.setDrawable(original);
-        }
+        });
+        sheet.buttons(cancel, apply);
+        sheet.defaultButton(apply);
+        sheet.show();
+        if (!accepted[0]) image.setDrawable(original);
     }
 }

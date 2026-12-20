@@ -36,7 +36,6 @@ import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
@@ -272,8 +271,8 @@ final class RuntimePanel extends JDialog {
             return;
         }
         if (diff.runtimeMatch() != diff.live.selected || diff.layoutMatch() != diff.node || diff.score() < 2) {
-            if (JOptionPane.showConfirmDialog(this, "父级路径不同或名称无法唯一匹配，确认同步当前两个节点？\n" +
-                    left.getText() + "\n" + right.getText(), "手动匹配", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION)
+            if (!Dialogs.confirm(this, "手动匹配", "父级路径不同或名称无法唯一匹配，确认同步当前两个节点？\n" +
+                    left.getText() + "\n" + right.getText(), "同步", true))
                 return;
         }
         try {

@@ -87,10 +87,15 @@ final class AuditReport {
         text.setFont(BODY);
         text.setForeground(TEXT);
         text.setBackground(BACK);
+        text.setCaretColor(Style.MINT);
+        text.setSelectionColor(Style.ACTIVE);
+        text.setSelectedTextColor(Style.MINT);
         text.setEditable(false);
         text.setCaretPosition(0);
         text.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        return scroll(text);
+        JScrollPane scroll = scroll(text);
+        scroll.setBorder(BorderFactory.createLineBorder(Style.LINE, 1, true));
+        return scroll;
     }
 
     JTabbedPane tabs() {
@@ -101,6 +106,8 @@ final class AuditReport {
         tabs.addTab("项目中未找到的名称", page(other));
         tabs.addTab("其他布局资源  ·  " + resources.size(), page(resources.isEmpty() ?
                 Collections.singletonList("其他已索引布局中未发现资源问题。") : resources));
+        Style.tabs(tabs);
+        tabs.setPreferredSize(new java.awt.Dimension(800, 470));
         return tabs;
     }
 }
