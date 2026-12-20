@@ -10,6 +10,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Original Cocos fields plus a tree that can be traversed without Swing, Gdx.app or OpenGL.
@@ -25,6 +28,19 @@ public final class LayoutDocument {
     public final Node root;
     public float width, height;
     byte[] source;
+    final Set<String> originalResources = new HashSet<>();
+
+    // 图集的 Path 是子图名，只有 Plist 参与路径转换和资源复制。
+    static void resourcePaths(JsonValue data, Consumer<JsonValue> visit) {
+        for (String field : RESOURCE_FIELDS) {
+            JsonValue file = data.get(field);
+            if (file == null || !file.isObject()) continue;
+            String key = file.getString("Plist", "").isEmpty() ? "Path" : "Plist";
+            if (!file.getString(key, "").isEmpty()) visit.accept(file.get(key));
+        }
+        JsonValue children = data.get("Children");
+        if (children != null) for (JsonValue child : children) resourcePaths(child, visit);
+    }
 
     LayoutDocument(Path file, JsonValue json) {
         this.file = file;
@@ -37,6 +53,8 @@ public final class LayoutDocument {
             throw new IllegalArgumentException("找不到 Cocos 的 Content.Content.ObjectData");
         }
         root = new Node(content.get("ObjectData"), null);
+        if (content.has("UsedResources"))
+            resourcePaths(root.data, item -> originalResources.add(item.asString().replace('\\', '/')));
         JsonValue size = root.data.get("Size");
         width = size == null ? 0 : size.getFloat("X", 0);
         height = size == null ? 0 : size.getFloat("Y", 0);
@@ -143,7 +161,6 @@ public final class LayoutDocument {
         for (Node sibling : parent.children) z = Math.max(z, sibling.data.getInt("ZOrder", 0));
         child.addChild("ZOrder", new JsonValue(z));
         Node node = new Node(child, parent);
-        node.inserted = true;
         parent.nodes.add(node);
         return node;
     }
@@ -163,20 +180,16 @@ public final class LayoutDocument {
     public static final class Node {
         public final JsonValue data;
         public final String type;
-        final String originalFont;
         final String originalName;
         private final List<Node> nodes = new ArrayList<>();
         public final List<Node> children = Collections.unmodifiableList(nodes);
         public String name;
         public Node parent;
-        boolean inserted;
 
         private Node(JsonValue data, Node parent) {
             this.data = data;
             this.parent = parent;
             type = data.getString("ctype", "");
-            JsonValue font = data.get("LabelBMFontFile_CNB");
-            originalFont = font == null ? "" : font.getString("Path", "");
             originalName = name = data.getString("Name", "");
             JsonValue list = data.get("Children");
             if (list != null) for (JsonValue child : list) nodes.add(new Node(child, this));

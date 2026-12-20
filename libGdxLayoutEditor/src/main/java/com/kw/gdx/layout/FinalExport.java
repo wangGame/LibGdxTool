@@ -38,66 +38,116 @@ final class FinalExport {
         }
     }
 
-    /** 导出 AssetIndex 中登记的所有布局。 */
-    static Result export(AssetIndex index, Path destination) throws IOException {
-        List<Path> layouts = new ArrayList<>();
-        for (Path relative : index.layouts) layouts.add(index.root.resolve(relative).normalize());
-        return export(layouts, index.root, destination);
-    }
+    /** 预检只读，确认后按同一份清单复制。 */
+    static final class Plan {
+        final Path out;
+        final Map<Path, Path> layouts = new LinkedHashMap<>(), resources = new LinkedHashMap<>();
+        final Set<String> missing = new LinkedHashSet<>();
+        final Set<String> overwrite = new LinkedHashSet<>();
+        long bytes;
 
-    /**
-     * @param layouts 要导出的布局 JSON
-     * @param root    资源根路径，输出目录里保持 Relative to root 的目录结构
-     */
-    static Result export(Collection<Path> layouts, Path root, Path destination) throws IOException {
-        Path base = root.toAbsolutePath().normalize();
-        Path out = destination.toAbsolutePath().normalize();
-        if (out.startsWith(base))
-            throw new IOException("输出目录不能放在项目目录内部    " + out);
-        Files.createDirectories(out);
+        Plan(Path out) { this.out = out; }
 
-        Map<Path, Path> resources = new LinkedHashMap<>();
-        Set<String> missing = new LinkedHashSet<>();
-        for (Path layout : layouts) {
-            try {
-                LayoutDocument doc = LayoutDocument.read(layout);
-                Path resourceBase = doc.resourceBase();
-                Prefab.walk(doc.root, node -> {
-                    for (String key : LayoutDocument.RESOURCE_FIELDS) {
-                        JsonValue field = node.data.get(key);
-                        if (field == null) continue;
-                        String pack = field.getString("Plist", "");
-                        String path = field.getString("Path", "");
-                        if (!pack.isEmpty()) collect(resourceBase.resolve(pack), base, resources, missing);
-                        else if (!path.isEmpty()) collect(resourceBase.resolve(path), base, resources, missing);
-                    }
-                });
-                JsonValue used = doc.json.get("Content").get("Content").get("UsedResources");
-                if (used != null) for (JsonValue item : used)
-                    collect(resourceBase.resolve(item.asString()), base, resources, missing);
-            } catch (Exception ex) {
-                missing.add(layout.getFileName() + "    读取失败    " + ex.getMessage());
+        private void inspect(Map<Path, Path> files) throws IOException {
+            for (Map.Entry<Path, Path> entry : files.entrySet()) {
+                Path relative = entry.getValue();
+                Path target = target(relative);
+                if (Files.exists(target)) overwrite.add(relative.toString());
+                bytes += Files.size(entry.getKey());
             }
         }
 
-        int written = 0;
+        private Path target(Path relative) throws IOException {
+            Path target = out.resolve(relative);
+            for (Path p = target; !p.equals(out); p = p.getParent()) {
+                if (Files.isSymbolicLink(p) || (Files.exists(p) &&
+                        !(p.equals(target) ? Files.isRegularFile(p) : Files.isDirectory(p))))
+                    throw new IOException("输出路径冲突    " + p);
+            }
+            return target;
+        }
+
+        private void copy(Map<Path, Path> files) throws IOException {
+            for (Map.Entry<Path, Path> entry : files.entrySet()) {
+                Path target = target(entry.getValue());
+                Files.createDirectories(target.getParent());
+                if (overwrite.contains(entry.getValue().toString()))
+                    Files.copy(entry.getKey(), target, StandardCopyOption.REPLACE_EXISTING);
+                else Files.copy(entry.getKey(), target);
+            }
+        }
+
+        Result write() throws IOException {
+            copy(resources);
+            copy(layouts);
+            return new Result(layouts.size(), resources.size(), missing);
+        }
+    }
+
+    static Result export(AssetIndex index, Path destination) throws IOException {
+        return plan(index, destination).write();
+    }
+
+    static Plan plan(AssetIndex index, Path destination) throws IOException {
+        List<Path> layouts = new ArrayList<>();
+        for (Path relative : index.layouts) layouts.add(index.root.resolve(relative).normalize());
+        return plan(layouts, index.root, destination);
+    }
+
+    static Result export(Collection<Path> layouts, Path root, Path destination) throws IOException {
+        return plan(layouts, root, destination).write();
+    }
+
+    static Plan plan(Collection<Path> layouts, Path root, Path destination) throws IOException {
+        Path base = root.toAbsolutePath().normalize();
+        Path out = destination.toAbsolutePath().normalize();
+        Path ancestor = out;
+        while (ancestor != null && !Files.exists(ancestor)) ancestor = ancestor.getParent();
+        if (ancestor == null || !Files.isDirectory(ancestor)) throw new IOException("输出目录不可用    " + out);
+        if (out.startsWith(base) || realPath(ancestor).startsWith(realPath(base)))
+            throw new IOException("输出目录不能放在项目目录内部    " + out);
+
+        Plan plan = new Plan(out);
+        Set<Path> dependencies = new LinkedHashSet<>();
         for (Path layout : layouts) {
-            Path target = out.resolve(relative(base, layout, missing));
-            if (target == null) continue;
-            Files.createDirectories(target.getParent());
-            Files.copy(layout, target, StandardCopyOption.REPLACE_EXISTING);
-            written++;
+            Path rel = relative(base, layout, plan.missing);
+            if (rel == null) continue;
+            try {
+                LayoutDocument doc = LayoutDocument.read(layout);
+                Path resourceBase = doc.resourceBase();
+                Set<Path> refs = new LinkedHashSet<>();
+                LayoutDocument.resourcePaths(doc.root.data,
+                        item -> refs.add(resourceBase.resolve(item.asString().replace('\\', '/')).normalize()));
+                JsonValue used = doc.json.get("Content").get("Content").get("UsedResources");
+                if (used != null) for (JsonValue item : used)
+                    if (!item.asString().isEmpty()) refs.add(resourceBase.resolve(item.asString().replace('\\', '/')).normalize());
+                dependencies.addAll(refs);
+                plan.layouts.put(layout.toAbsolutePath().normalize(), rel);
+            } catch (Exception ex) {
+                plan.missing.add(rel + "    读取失败    " + ex.getMessage());
+            }
         }
-        for (Map.Entry<Path, Path> item : resources.entrySet()) {
-            Path target = out.resolve(item.getValue());
-            Files.createDirectories(target.getParent());
-            Files.copy(item.getKey(), target, StandardCopyOption.REPLACE_EXISTING);
+        // 多个布局共享的合图和字体只解析一次。
+        for (Path file : dependencies) collect(file, base, plan.resources, plan.missing);
+        plan.resources.keySet().removeAll(plan.layouts.keySet());
+        plan.inspect(plan.resources);
+        plan.inspect(plan.layouts);
+        return plan;
+    }
+
+
+    private static Path realPath(Path path) throws IOException {
+        try {
+            return path.toRealPath();
+        } catch (java.nio.file.AccessDeniedException denied) {
+            // Windows 允许读写自己的临时目录，但可能不允许枚举其父目录。
+            return path.toFile().getCanonicalFile().toPath();
         }
-        return new Result(written, resources.size(), missing);
     }
 
     private static void collect(Path candidate, Path base, Map<Path, Path> resources, Set<String> missing) {
         Path file = candidate.toAbsolutePath().normalize();
+        if (relative(base, file, missing) == null) return;
         if (!Files.isRegularFile(file)) {
             missing.add(display(base, candidate));
             return;
@@ -105,7 +155,14 @@ final class FinalExport {
         String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
         if (AtlasManifest.isManifest(file)) {
             addFile(file, base, resources, missing);
-            for (Path output : AtlasManifest.outputs(file)) addFile(output, base, resources, missing);
+            try {
+                AtlasManifest.Atlas atlas = AtlasManifest.read(file);
+                addFile(atlas.plist, base, resources, missing);
+                addFile(atlas.page, base, resources, missing);
+            } catch (IOException | RuntimeException ex) {
+                missing.add(display(base, file) + "    合图清单读取失败    " + ex.getMessage());
+                return;
+            }
             for (AssetIndex.Art art : regions(file, base, resources, missing)) addFile(art.page, base, resources, missing);
             return;
         }
@@ -143,7 +200,9 @@ final class FinalExport {
 
     private static void addFile(Path file, Path base, Map<Path, Path> resources, Set<String> missing) {
         Path rel = relative(base, file, missing);
-        if (rel != null) resources.put(file.toAbsolutePath().normalize(), rel);
+        if (rel == null) return;
+        if (!Files.isRegularFile(file)) missing.add(rel.toString());
+        else resources.put(file.toAbsolutePath().normalize(), rel);
     }
 
     private static Path relative(Path base, Path file, Set<String> missing) {

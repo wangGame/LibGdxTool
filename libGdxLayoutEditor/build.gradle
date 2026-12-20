@@ -2,6 +2,10 @@ apply plugin: 'application'
 
 sourceCompatibility = 1.8
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+// PSD 依赖包同时包含 class 和非 UTF-8 源码。只解析编辑器自身的源文件。
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('sourcepath', sourceSets.main.java.srcDirs.join(File.pathSeparator))
+}
 
 application {
     mainClass = 'com.kw.gdx.layout.LayoutStudio'
@@ -10,7 +14,6 @@ application {
 dependencies {
     implementation project(':libGdxInspectorProtocol')
     implementation project(':libGdx')
-    implementation project(':libGdxInspectorProtocol')
     implementation project(':libGdxLib')
     implementation('com.badlogicgames.gdx:gdx-backend-lwjgl:1.13.1') {
         exclude group: 'com.badlogicgames.gdx', module: 'gdx'

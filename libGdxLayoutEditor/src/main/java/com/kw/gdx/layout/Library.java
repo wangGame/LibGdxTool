@@ -854,11 +854,26 @@ final class Library extends JPanel {
     }
 
     /** 资源列表右键：新建文件夹、在系统文件管理器中定位、复制完整路径；可编辑合图可移除子图。 */
+    BiConsumer<Path, String> findReferences;
+
+    private void references(Object value) {
+        if (findReferences == null) return;
+        if (value instanceof AssetIndex.Art) {
+            AssetIndex.Art art = (AssetIndex.Art) value;
+            findReferences.accept(art.file, art.region);
+        } else {
+            Path file = resourceFile(index, value);
+            if (file != null) findReferences.accept(file, null);
+        }
+    }
+
     private void bindListPopup() {
         JPopupMenu menu = new JPopupMenu();
         menu.setLightWeightPopupEnabled(false);
         JMenuItem reveal = new JMenuItem("在资源管理器中显示");
         JMenuItem copy = new JMenuItem("复制路径");
+        JMenuItem references = new JMenuItem("查找资源引用…");
+        references.addActionListener(e -> references(list.getSelectedValue()));
         JMenuItem newFolderItem = new JMenuItem("新建文件夹");
         newFolderItem.setToolTipText("在当前目录新建文件夹，可把图片拖入其中按页面分类管理");
         JMenuItem removeRegion = new JMenuItem("从合图移除");
@@ -869,6 +884,7 @@ final class Library extends JPanel {
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
         menu.add(copy);
+        menu.add(references);
         menu.add(newFolderItem);
         menu.add(deleteFileItem);
         menu.add(ninePatchItem);
@@ -882,6 +898,7 @@ final class Library extends JPanel {
                 Path file = resourceFile(index, value);
                 reveal.setEnabled(file != null);
                 copy.setEnabled(file != null);
+                references.setVisible(findReferences != null && file != null && !Files.isDirectory(file));
                 reveal.setText(file == null || !Files.isDirectory(file) ? "在资源管理器中显示" : "在资源管理器中打开");
                 newFolderItem.setEnabled(index != null);
                 String why = AssetFiles.reject(index, file);
@@ -946,6 +963,9 @@ final class Library extends JPanel {
         JMenuItem reveal = new JMenuItem("在资源管理器中显示");
         JMenuItem newFolderItem = new JMenuItem("新建文件夹");
         JMenuItem renameFolderItem = new JMenuItem("重命名目录  F2");
+        JMenuItem references = new JMenuItem("查找资源引用…");
+        references.addActionListener(e -> references(treeKey()));
+        menu.add(references);
         JMenuItem removeFolderItem = new JMenuItem("删除空文件夹");
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
@@ -959,6 +979,7 @@ final class Library extends JPanel {
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
                 Object key = treeKey();
                 Path file = resourceFile(index, key);
+                references.setVisible(findReferences != null && file != null && !Files.isDirectory(file));
                 reveal.setEnabled(file != null);
                 if (file == null) reveal.setText("在资源管理器中显示");
                 else if (key == ResourceTree.Category.ALL) reveal.setText("在资源管理器中打开资源目录");

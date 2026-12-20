@@ -34,6 +34,35 @@ public class FinalExportTest {
     }
 
     @Test
+    public void previewReportsConflictsMissingPagesAndBrokenLayoutsWithoutWriting() throws Exception {
+        Path root = Files.createTempDirectory("layout-preview");
+        Path out = Files.createTempDirectory("layout-preview-out");
+        Path good = root.resolve("cocos/page.json"), bad = root.resolve("broken.json");
+        Path bg = root.resolve("images/bg.png");
+        png(bg);
+        Path manifest = Files.createDirectories(root.resolve("atlas")).resolve("ui.atlas.json");
+        AtlasManifest.create(manifest);
+        Files.delete(manifest.resolveSibling("ui.png"));
+        layout(good, ",{\"Name\":\"icon\",\"FileData\":{\"Path\":\"icon\",\"Plist\":\"../atlas/ui.atlas.json\"}}");
+        Files.write(bad, new byte[0]);
+        Path existing = Files.createDirectories(out.resolve("images")).resolve("bg.png");
+        Files.write(existing, new byte[]{42});
+        Path external = out.resolve("external.json");
+        layout(external, "");
+        FinalExport.Plan plan = FinalExport.plan(java.util.Arrays.asList(good,bad,external), root, out);
+        assertTrue(plan.overwrite.contains(root.relativize(bg).toString()));
+        assertTrue(plan.missing.stream().anyMatch(s -> s.contains("ui.png")));
+        assertTrue(plan.missing.stream().anyMatch(s -> s.contains("broken.json")));
+        assertTrue(plan.missing.stream().anyMatch(s -> s.contains("external.json")));
+        assertFalse(Files.exists(out.resolve("cocos")));
+        assertTrue(Files.size(existing) == 1);
+        FinalExport.Result result = plan.write();
+        assertTrue(result.layouts == 1);
+        assertTrue(Files.size(existing) == Files.size(bg));
+        assertFalse(Files.exists(out.resolve("broken.json")));
+    }
+
+    @Test
     public void exportsLayoutsUsedImagesAndWholeAtlasButNotUnusedFiles() throws Exception {
         Path root = Files.createTempDirectory("final-export");
         Path images = Files.createDirectories(root.resolve("images"));

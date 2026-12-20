@@ -12,6 +12,36 @@ import static org.junit.Assert.*;
 public class ResourceRootTest {
     @Rule public TemporaryFolder temp=new TemporaryFolder();
 
+    @Test public void replaceAndDeleteKeepSharedAndManualResources() throws Exception {
+        Path base=temp.newFolder("assets").toPath(), path=base.resolve("scene.json");
+        LayoutDocument doc=LayoutDocument.blank();
+        doc.insert(doc.root,"a","old.png","",0,0,10,10);
+        doc.insert(doc.root,"b","old.png","",0,0,10,10);
+        doc.json.get("Content").get("Content").get("UsedResources")
+                .addChild(new com.badlogic.gdx.utils.JsonValue("manual.png"));
+        new LayoutFile(doc,base).save(path,false);
+        doc=LayoutDocument.read(path);
+        LayoutFile live=new LayoutFile(doc,base);
+        doc.root.children.get(0).data.get("FileData").get("Path").set("new.png");
+        live.save(path,true);
+        assertEquals(Arrays.asList("manual.png","old.png","new.png"),
+                new ManagerUIEditor(new FileHandle(path.toFile())).getResources());
+        doc.detach(doc.root.children.get(1));
+        live.save(path,true);
+        assertEquals(Arrays.asList("manual.png","new.png"),
+                new ManagerUIEditor(new FileHandle(path.toFile())).getResources());
+    }
+
+    @Test public void nestedRootedPrefabUsesAssetsBase() throws Exception {
+        Path root=temp.newFolder("assets").toPath();
+        Path target=Files.createDirectories(root.resolve("widgets/buttons")).resolve("button.json");
+        LayoutDocument doc=LayoutDocument.blank();
+        LayoutDocument.Node icon=doc.insert(doc.root,"icon","images/icon.png","",0,0,10,10);
+        Prefab.save(icon,root,target,false);
+        LayoutDocument copy=Prefab.load(target,doc,root.resolve("screens"),doc.root);
+        assertEquals("../images/icon.png",copy.root.children.get(0).resource());
+    }
+
     @Test public void migrateMoveAndReopen() throws Exception {
         Path root=temp.newFolder("assets").toPath();
         Path from=Files.createDirectories(root.resolve("cocos/game"));

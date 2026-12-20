@@ -59,8 +59,9 @@ final class AssetRename {
                     for (String key : LayoutDocument.RESOURCE_FIELDS) {
                         JsonValue field = node.data.get(key);
                         if (field == null || !field.isObject()) continue;
-                        rewriteField(field, "Path", base, newBase, oldDir, newDir, result, changed);
-                        rewriteField(field, "Plist", base, newBase, oldDir, newDir, result, changed);
+                        // 图集子图名即使含有目录前缀，也不能跟随磁盘目录改名。
+                        String pathKey = field.getString("Plist", "").isEmpty() ? "Path" : "Plist";
+                        rewriteField(field, pathKey, base, newBase, oldDir, newDir, result, changed);
                     }
                 });
                 JsonValue content = doc.json.get("Content");

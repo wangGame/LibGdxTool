@@ -58,6 +58,8 @@ final class Board extends ApplicationAdapter {
     private float scale = 1, cx, cy;
     private boolean fitted = true;
     private Gesture gesture;
+
+    boolean dragging() { return gesture != null; }
     private Pose preview;
     private int pressX, pressY;
     /** 分组保持选中时按下的子节点：拖动则移动分组，未拖动直接松开才改为选中该子节点。 */

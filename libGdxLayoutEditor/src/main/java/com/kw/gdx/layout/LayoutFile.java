@@ -3,7 +3,6 @@ package com.kw.gdx.layout;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.JsonWriter.OutputType;
-import com.kw.gdx.layout.LayoutDocument.Node;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +13,9 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
 
@@ -70,24 +71,6 @@ final class LayoutFile {
         return relative.toString().replace('\\', '/');
     }
 
-    private void resources(Node node, JsonValue data, Path directory, JsonValue used, Set<String> known) {
-        for (String field : LayoutDocument.RESOURCE_FIELDS) {
-            JsonValue file = data.get(field);
-            if (file == null || !file.isObject()) continue;
-            String key = file.getString("Plist", "").isEmpty() ? "Path" : "Plist";
-            String original = file.getString(key, "");
-            if (original.isEmpty()) continue;
-            String name = relative(directory, original);
-            file.get(key).set(name);
-            if ((node.inserted || (field.equals("LabelBMFontFile_CNB") && !original.equals(node.originalFont))) && known.add(name))
-                used.addChild(new JsonValue(name));
-        }
-        JsonValue children = data.get("Children");
-        int i = 0;
-        if (children != null) for (JsonValue child : children)
-            resources(node.children.get(i++), child, directory, used, known);
-    }
-
     byte[] encode(Path directory) {
         return encode(directory, false);
     }
@@ -97,16 +80,24 @@ final class LayoutFile {
         copy.remove("ResourceRoot");
         if (rooted) copy.addChild("ResourceRoot", new JsonValue("assets"));
         JsonValue content = copy.get("Content").get("Content");
-        if (!content.has("UsedResources"))
-            content.addChild("UsedResources", new JsonValue(JsonValue.ValueType.array));
-        JsonValue used = content.get("UsedResources");
-        Set<String> known = new HashSet<>();
-        for (JsonValue item : used) {
-            String name = relative(directory, item.asString());
-            item.set(name);
-            known.add(name);
+        Map<String, String> current = new LinkedHashMap<>();
+        LayoutDocument.resourcePaths(content.get("ObjectData"), item -> {
+            String path = item.asString().replace('\\', '/');
+            item.set(current.computeIfAbsent(path, key -> relative(directory, key)));
+        });
+        // 保留无法从节点推导的手工依赖。已换图或删除的节点由当前引用重新生成。
+        Set<String> names = new LinkedHashSet<>();
+        JsonValue old = content.remove("UsedResources");
+        if (old != null) for (JsonValue item : old) {
+            String path = item.asString().replace('\\', '/');
+            if (path.isEmpty()) continue;
+            if (current.containsKey(path)) names.add(current.get(path));
+            else if (!doc.originalResources.contains(path)) names.add(relative(directory, path));
         }
-        resources(doc.root, content.get("ObjectData"), directory, used, known);
+        names.addAll(current.values());
+        JsonValue used = new JsonValue(JsonValue.ValueType.array);
+        for (String name : names) used.addChild(new JsonValue(name));
+        content.addChild("UsedResources", used);
         return (copy.prettyPrint(OutputType.json, 0) + "\n").getBytes(StandardCharsets.UTF_8);
     }
 

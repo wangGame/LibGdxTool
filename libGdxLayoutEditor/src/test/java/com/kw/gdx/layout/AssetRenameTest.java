@@ -56,6 +56,16 @@ public class AssetRenameTest {
         return file;
     }
 
+    @Test public void atlasRegionNameDoesNotFollowFolderRename() throws Exception {
+        Path root = temp.newFolder("assets").toPath();
+        Path icons = Files.createDirectory(root.resolve("icons"));
+        Path file = layout(root.resolve("page.json"), "icons/bg.png", "icons/ui.plist");
+        AssetFolders.rename(new AssetIndex(root), icons, "buttons");
+        JsonValue field = LayoutDocument.read(file).root.children.get(0).data.get("FileData");
+        assertEquals("icons/bg.png", field.getString("Path"));
+        assertEquals("buttons/ui.plist", field.getString("Plist"));
+    }
+
     @Test
     public void renamesFolderAndRewritesLayoutAndAtlasReferences() throws Exception {
         Path root = Files.createDirectories(temp.newFolder("proj").toPath().resolve("assets"));

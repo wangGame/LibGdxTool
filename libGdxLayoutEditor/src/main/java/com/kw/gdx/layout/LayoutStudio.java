@@ -133,6 +133,10 @@ public final class LayoutStudio extends JFrame {
     private AssetIndex index;
     private boolean loading;
     private LayoutFile file;
+    private final AutoSave autoSave = new AutoSave(RecoveryDraft.FOLDER, this::warning);
+    private final javax.swing.Timer draftTimer = new javax.swing.Timer(15000, e -> captureDraft());
+    private RecoveryDraft restoring;
+    private String restoredName;
     /** 最近打开的项目，启动时只读本机记录，不扫描任何目录。 */
     private final RecentProjects recent;
     private final CardLayout pages = new CardLayout();
@@ -242,6 +246,7 @@ public final class LayoutStudio extends JFrame {
                         dropImagesIntoFolder(files, folder);
                     }
                 }, this::deleteResourceFile, this::renameAssetFolder, this::ninePatchExport);
+        library.findReferences = this::findReferences;
 
         JPanel main = panel(BACK, 1);
 
@@ -273,7 +278,9 @@ public final class LayoutStudio extends JFrame {
         menuItem(formatMenu, "导入 CSD", "把 Cocos Studio .csd 转成当前可编辑的布局 JSON", this::importCsd);
         menuItem(formatMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
         formatMenu.addSeparator();
-        menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（有蒙版 / 透明度请用 PS 脚本切图）", this::importPsd);
+        menuItem(formatMenu, "恢复草稿…", "打开上次异常退出时自动保存的布局副本", () -> recover(false));
+        menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（纯 Java，不烘焙图层样式）", this::importPsd);
+        menuItem(formatMenu, "PS 切图（烘焙效果）", "后台调用本机 Photoshop 切图：投影 / 内阴影 / 描边等图层样式由 PS 原生烘焙进 PNG，无需手动打开 PS", this::importPsdViaPhotoshop);
         JButton formatMore = button("导入导出 ▾");
         formatMore.setToolTipText("格式互转：导入 / 导出 CSD、导入 PSD");
         formatMore.addActionListener(e -> formatMenu.show(formatMore, 0, formatMore.getHeight()));
@@ -439,10 +446,14 @@ public final class LayoutStudio extends JFrame {
         setSize(Math.min(1440, screen.width), Math.min(940, screen.height));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        draftTimer.start();
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                if (restoring != null) return;
                 if (!discard()) return;
+                draftTimer.stop();
+                autoSave.shutdown();
                 closeAnimationPreview();
                 library.dispose();
                 gl.stop();
@@ -466,6 +477,7 @@ public final class LayoutStudio extends JFrame {
             LayoutStudio studio = new LayoutStudio(RecentProjects.load());
             ImeGuard.disable(studio);
             studio.setVisible(true);
+            if (studio.recover(true)) return;
             // 不带参数且找不到仓库时停留在空白首页（不扫描目录）。
             if (launchArgs.length == 0) return;
             Path path = Paths.get(launchArgs[0]).toAbsolutePath().normalize();
@@ -1479,6 +1491,7 @@ public final class LayoutStudio extends JFrame {
         closeAnimationPreview();
         // 已保存或已确认放弃修改：留在首页时关闭窗口不再重复询问。
         board.history.markSaved();
+        autoSave.clear();
         showWelcome();
     }
 
@@ -1592,7 +1605,7 @@ public final class LayoutStudio extends JFrame {
             infoState.setText("加载中");
             infoState.setForeground(GOLD);
         } else if (board.history.dirty() || file == null || file.path == null) {
-            infoState.setText("未保存");
+            infoState.setText(autoSave.saved(board.history.revision()) ? "草稿已存" : "未保存");
             infoState.setForeground(GOLD);
         } else {
             infoState.setText("已保存");
@@ -1602,6 +1615,10 @@ public final class LayoutStudio extends JFrame {
 
     private void updateHistory() {
         boolean dirty = board.history.dirty();
+        if (!dirty) {
+            autoSave.clear();
+            infoState.setToolTipText(null);
+        }
         undo.setEnabled(board.history.canUndo());
         redo.setEnabled(board.history.canRedo());
         undo.setForeground(undo.isEnabled() ? TEXT : DIM);
@@ -1612,7 +1629,7 @@ public final class LayoutStudio extends JFrame {
             // 根节点 Size 变化（属性面板改画布尺寸或撤销 / 重做）后同步文档尺寸并重新适配视图
             boolean resized = doc.syncSize();
             if (resized && com.badlogic.gdx.Gdx.graphics != null) board.fit();
-            String name = file.path == null ? "空白画布" : file.path.getFileName().toString();
+            String name = file.path == null ? (restoredName == null ? "空白画布" : "恢复副本") : file.path.getFileName().toString();
             title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
             if (board.device != null) title.setText("预览  ·  " + board.device);
             setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
@@ -2182,6 +2199,90 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
+    /**
+     * 后台调用本机 Photoshop 切图并烘焙图层样式。
+     *
+     * <p>纯 Java 的 PsdFormat 无法渲染投影 / 描边等图层样式，本入口让 Photoshop 原生
+     * 渲染每个图层，产物直接是可打开的 .layout.json。PS 进程会短暂启动，结束后由
+     * PsBatch 负责回收；整个过程不阻塞 EDT。</p>
+     */
+    private void importPsdViaPhotoshop() {
+        if (loading) return;
+        Path start = index == null ? Paths.get(".") : index.projectRoot();
+        java.io.File picked = Dialogs.chooseDirectory(this, "PS 切图（含 .psd 的目录）", start.toFile());
+        if (picked == null) return;
+        Path dir = picked.toPath().toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) {
+            warning("目录不存在：" + dir);
+            return;
+        }
+        if (!welcomeShown && !discard()) return;
+
+        final Path base = dir;
+        board.blocked = loading = true;
+        message("正在后台启动 Photoshop 切图  " + dir);
+        new SwingWorker<PsBatch.Result, Void>() {
+            protected PsBatch.Result doInBackground() throws Exception {
+                Path psExe;
+                try {
+                    psExe = PsBatch.findPhotoshop();
+                } catch (PsBatch.NotFoundException e) {
+                    throw e;
+                }
+                List<Path> psds = new ArrayList<>();
+                try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                    paths.filter(Files::isRegularFile).filter(PsdFormat::isPsd).forEach(psds::add);
+                }
+                Collections.sort(psds);
+                if (psds.isEmpty()) throw new IOException("该目录里没有找到 .psd 文件");
+                // 每个 PSD 留出约 90 秒（大设计稿 + PS 冷启动）
+                long timeout = Math.max(120_000L, psds.size() * 90_000L);
+                return PsBatch.run(psExe, psds, timeout);
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    PsBatch.Result result = get();
+                    if (!result.ok || result.succeeded == 0) {
+                        warning("Photoshop 切图失败：" + tailLines(result.log)
+                                + "\n\n请确认：PS 可正常启动、PSD 未被占用、脚本未被安全软件拦截。"
+                                + "\n若 PS 装在非标准位置，可设置环境变量 LAYOUT_STUDIO_PS 指向 Photoshop.exe。");
+                        return;
+                    }
+                    message("Photoshop 切图完成：" + result.succeeded + " 个 PSD，"
+                            + result.images + " 张带效果的图层图片");
+                    // 切图直接产出 <名>.layout.json，扫描后打开第一个
+                    List<Path> layouts = new ArrayList<>();
+                    try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                        paths.filter(Files::isRegularFile)
+                                .filter(p -> p.getFileName().toString().endsWith(".layout.json"))
+                                .forEach(layouts::add);
+                    } catch (IOException ignored) { }
+                    Collections.sort(layouts);
+                    scanProject(base, layouts.isEmpty() ? null : layouts.get(0));
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+                    if (cause instanceof PsBatch.NotFoundException) {
+                        warning(cause.getMessage());
+                    } else {
+                        error("PS 切图失败    " + cause.getMessage());
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    /** 取日志末尾几行，便于在提示里定位失败原因。 */
+    private static String tailLines(String log) {
+        if (log == null || log.trim().isEmpty()) return "（无日志）";
+        String[] lines = log.trim().split("\\R");
+        int from = Math.max(0, lines.length - 6);
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < lines.length; i++) sb.append(lines[i]).append('\n');
+        return sb.toString().trim();
+    }
+
     /** PSD 批量导入结果。 */
     private static final class PsdImportResult {
         final List<Path> written = new ArrayList<>();
@@ -2340,7 +2441,12 @@ public final class LayoutStudio extends JFrame {
             warning("请先打开一个项目，再完成导出");
             return;
         }
-        if (!discard()) return;
+        if (!ready()) return;
+        if (board.history.dirty()) {
+            int choice = Dialogs.choose(this, "导出前保存", "当前布局有未保存的修改。导出只读取磁盘文件。",
+                    new String[]{"保存并继续", "使用磁盘版本", "取消"}, 0, true);
+            if (choice != 1 && (choice != 0 || !save(false))) return;
+        }
         java.io.File picked = Dialogs.chooseDirectory(this, "完成导出：选择输出目录（建议空目录）",
                 index.projectRoot().toFile());
         if (picked == null) return;
@@ -2350,10 +2456,51 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         board.blocked = loading = true;
+        message("正在检查布局、合图和字体依赖…");
+        new SwingWorker<FinalExport.Plan, Void>() {
+            protected FinalExport.Plan doInBackground() throws Exception {
+                return FinalExport.plan(index, out);
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    FinalExport.Plan plan = get();
+                    List<String> lines = new ArrayList<>();
+                    lines.add("输出目录    " + out);
+                    for (String issue : plan.missing) lines.add("缺失或异常    " + issue);
+                    for (String path : plan.overwrite) lines.add("将覆盖    " + path);
+                    for (Path path : plan.layouts.values()) lines.add("布局    " + path);
+                    for (Path path : plan.resources.values()) lines.add("资源    " + path);
+                    if (plan.layouts.isEmpty()) {
+                        Dialogs.showContent(LayoutStudio.this, "没有可导出的布局", "请检查布局文件",
+                                AuditReport.page(lines), "关闭");
+                        message("未导出文件");
+                        return;
+                    }
+                    String summary = String.format(Locale.ROOT, "%d 个布局  /  %d 个资源  /  %.2f MB  /  %d 个问题  /  覆盖 %d 项",
+                            plan.layouts.size(), plan.resources.size(), plan.bytes / 1048576.0,
+                            plan.missing.size(), plan.overwrite.size());
+                    String action = plan.missing.isEmpty() ? "确认导出" : "仍导出可用文件";
+                    int choice = Dialogs.choose(LayoutStudio.this, "导出前检查", summary,
+                            AuditReport.page(lines), new String[]{action, "取消"},
+                            plan.missing.isEmpty() && plan.overwrite.isEmpty() ? 0 : 1);
+                    if (choice == 0) writeExport(plan);
+                    else message("已取消导出，未写入文件");
+                } catch (Exception ex) {
+                    error("导出检查失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void writeExport(FinalExport.Plan plan) {
+        Path out = plan.out;
+        board.blocked = loading = true;
         message("正在完成导出  " + out);
         new SwingWorker<FinalExport.Result, Void>() {
             protected FinalExport.Result doInBackground() throws Exception {
-                return FinalExport.export(index, out);
+                return plan.write();
             }
 
             protected void done() {
@@ -2411,6 +2558,77 @@ public final class LayoutStudio extends JFrame {
     }
 
     // 保存布局：as=true 时另存为新文件；保存后重新登记资源索引并刷新标题。
+    private void captureDraft() {
+        if (loading || welcomeShown || index == null || file == null || board.dragging()) return;
+        if (!board.history.dirty()) {
+            autoSave.clear();
+            return;
+        }
+        try {
+            autoSave.capture(index.root, board.scene.base, file.path, board.scene.doc, board.history.revision(),
+                    () -> {
+                        infoState.setToolTipText("草稿已自动保存    " + java.time.LocalTime.now().withNano(0));
+                        refreshInfo();
+                    });
+        } catch (RuntimeException ex) {
+            warning("自动保存失败    " + ex.getMessage());
+        }
+    }
+
+    private static JScrollPane resultList(javax.swing.JList<?> list) {
+        Style.list(list);
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setSelectedIndex(0);
+        JScrollPane pane = scroll(list);
+        pane.setPreferredSize(new Dimension(740, 310));
+        return pane;
+    }
+
+    private boolean recover(boolean startup) {
+        if (loading || restoring != null) return false;
+        try {
+            while (true) {
+                List<RecoveryDraft> drafts = RecoveryDraft.available(RecoveryDraft.FOLDER);
+                if (drafts.isEmpty()) {
+                    if (!startup) message("没有可恢复的草稿");
+                    return false;
+                }
+                javax.swing.JList<RecoveryDraft> list = new javax.swing.JList<>(drafts.toArray(new RecoveryDraft[0]));
+                int choice = Dialogs.choose(this, "恢复草稿", "按保存时间排列。恢复后以未保存副本打开，原文件保持不变。",
+                        resultList(list), new String[]{"恢复所选", "稍后处理", "删除所选草稿"}, 0);
+                RecoveryDraft draft = list.getSelectedValue();
+                if (draft == null || choice < 0 || choice == 1) return false;
+                if (choice == 2) {
+                    if (Dialogs.confirm(this, "删除草稿", "确认删除此恢复副本？\n" + draft, "删除", true))
+                        draft.delete();
+                    continue;
+                }
+                if (!welcomeShown && !discard()) return false;
+                if (!draft.claim()) throw new java.io.IOException("该草稿正在其他编辑器中使用");
+                restoring = draft;
+                closeAnimationPreview();
+                board.blocked = loading = true;
+                new SwingWorker<AssetIndex, Void>() {
+                    RecoveryDraft.Snapshot snapshot;
+                    protected AssetIndex doInBackground() throws Exception {
+                        snapshot = draft.read();
+                        if (!Files.isDirectory(snapshot.root))
+                            throw new java.io.IOException("项目目录不存在，草稿已保留    " + snapshot.root);
+                        return new AssetIndex(snapshot.root);
+                    }
+                    protected void done() {
+                        try { load(null, get(), null, snapshot, null); }
+                        catch (Exception ex) { error("恢复失败，草稿已保留    " + ex.getMessage()); }
+                    }
+                }.execute();
+                return true;
+            }
+        } catch (Exception ex) {
+            error("无法读取恢复草稿    " + ex.getMessage());
+            return false;
+        }
+    }
+
     private boolean save(boolean as) {
         if (loading || file == null) return false;
         board.finish(true);
@@ -2559,9 +2777,14 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void load(Path file, AssetIndex next, Path newDirectory) {
+        load(file, next, newDirectory, null, null);
+    }
+
+    private void load(Path file, AssetIndex next, Path newDirectory, RecoveryDraft.Snapshot draft,
+                      ResourceReferences.Hit hit) {
         try {
-            LayoutDocument doc = file == null ? LayoutDocument.blank() : LayoutDocument.read(file);
-            Path base = file == null ? (next == null ? Paths.get(".").toAbsolutePath() :
+            LayoutDocument doc = draft != null ? draft.document() : file == null ? LayoutDocument.blank() : LayoutDocument.read(file);
+            Path base = draft != null ? draft.base : file == null ? (next == null ? Paths.get(".").toAbsolutePath() :
                                         Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root) : doc.resourceBase();
             message("正在加载画布…");
             board.open(doc, base, () -> {
@@ -2579,6 +2802,14 @@ public final class LayoutStudio extends JFrame {
                 if (index != null && file != null) registerLayout(file);
                 else layouts.reveal(newDirectory);
                 this.file = new LayoutFile(doc, base);
+                infoState.setToolTipText(null);
+                restoredName = draft == null ? null : draft.name;
+                if (draft == null) autoSave.clear();
+                else {
+                    autoSave.adopt(restoring, draft.name);
+                    restoring = null;
+                    board.history.touch();
+                }
                 locked.clear();
                 menuNode = null;
                 board.blocked = loading = false;
@@ -2592,6 +2823,8 @@ public final class LayoutStudio extends JFrame {
                             + " 个位图字体缺失，已用默认字体显示    ·    选中对应文字后在右侧「字体」中重新选择");
                 else
                     message((file == null ? "选中布局，或双击右侧图片放入画布" : file.toString()));
+                if (draft != null) message("已恢复    " + draft.name + "    ·    请另存为，原文件未修改");
+                if (hit != null) focusReference(hit);
             });
         } catch (Exception e) {
             error(e.toString());
@@ -2860,6 +3093,73 @@ public final class LayoutStudio extends JFrame {
             }
         } catch (IllegalArgumentException ex) {
             warning(ex.getMessage());
+        }
+    }
+
+    private void findReferences(Path resource, String region) {
+        if (index == null || resource == null || !ready()) return;
+        AssetIndex projectIndex = index;
+        History history = board.history;
+        long revision = history.revision();
+        Path current = file.path;
+        List<Path> files = new ArrayList<>(index.files);
+        List<Path> layouts = new ArrayList<>(index.layouts);
+        RecoveryDraft.Snapshot snapshot = new RecoveryDraft.Snapshot(index.root, board.scene.base, "", board.scene.doc);
+        message("正在扫描 " + layouts.size() + " 个布局的资源引用…");
+        new SwingWorker<ResourceReferences, Void>() {
+            protected ResourceReferences doInBackground() {
+                ResourceReferences refs = new ResourceReferences(projectIndex.root, resource, region, files);
+                refs.inspect(snapshot.document(), snapshot.base, current, true);
+                refs.scan(layouts, current);
+                return refs;
+            }
+
+            protected void done() {
+                if (index != projectIndex || loading || welcomeShown || board.history != history) return;
+                if (revision != history.revision() || !java.util.Objects.equals(current, file.path)) {
+                    warning("查询期间布局已修改，请重新查找引用");
+                    return;
+                }
+                try {
+                    ResourceReferences refs = get();
+                    String name = resource.getFileName() + (region == null ? "" : "  /  " + region);
+                    String summary = refs.hits.size() + " 处引用    ·    " + refs.issues.size() + " 个文件读取失败";
+                    message(name + "    " + summary);
+                    if (refs.hits.isEmpty()) {
+                        if (refs.issues.isEmpty()) Dialogs.alert(LayoutStudio.this, "查找资源引用",
+                                name + "\n当前画布和项目布局中没有找到引用。", false);
+                        else Dialogs.showContent(LayoutStudio.this, "未找到引用，部分文件未能检查",
+                                name, AuditReport.page(refs.issues), "关闭");
+                        return;
+                    }
+                    List<Object> rows = new ArrayList<>(refs.hits);
+                    for (String issue : refs.issues) rows.add("读取失败    " + issue);
+                    javax.swing.JList<Object> list = new javax.swing.JList<>(rows.toArray());
+                    int choice = Dialogs.choose(LayoutStudio.this, "资源引用    " + name, summary,
+                            resultList(list), new String[]{"打开并定位", "关闭"}, 0);
+                    if (choice != 0 || !(list.getSelectedValue() instanceof ResourceReferences.Hit)) return;
+                    ResourceReferences.Hit hit = (ResourceReferences.Hit) list.getSelectedValue();
+                    if (hit.live) focusReference(hit);
+                    else if (discard()) {
+                        board.blocked = loading = true;
+                        load(hit.file, index, null, null, hit);
+                    }
+                } catch (Exception ex) {
+                    warning("查找引用失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void focusReference(ResourceReferences.Hit hit) {
+        Node node = hit.locate(board.scene.doc);
+        if (hit.address == null) message("仅资源清单中存在此引用，没有对应节点");
+        else if (node == null) warning("布局已发生变化，请重新查找引用");
+        else if (locked.contains(node)) warning("目标节点已锁定    " + node.name);
+        else {
+            select(node);
+            board.focusSelection();
+            message(hit.label);
         }
     }
 
@@ -3284,6 +3584,10 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void error(String text) {
+        if (restoring != null) {
+            try { restoring.close(); } catch (java.io.IOException ignored) { }
+            restoring = null;
+        }
         board.blocked = loading = false;
         if (board.scene != null) properties.refresh();
         layouts.reveal(file == null ? null : file.path);

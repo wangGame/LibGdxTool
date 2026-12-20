@@ -33,6 +33,8 @@ final class History {
         pose.apply(node, actor);
     }
 
+    long revision() { return revision; }
+
     boolean dirty() {
         return revision != saved;
     }

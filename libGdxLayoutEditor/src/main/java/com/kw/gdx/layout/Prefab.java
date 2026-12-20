@@ -29,14 +29,13 @@ final class Prefab {
         children.addChild(new JsonReader().parse(selected.data.toJson(OutputType.json)));
         root.addChild("Children", children);
         LayoutDocument copy = new LayoutDocument(null, shell.json);
-        walk(copy.root, n -> n.inserted = true);
         new LayoutFile(copy, base).save(target, replace);
     }
 
     static LayoutDocument load(Path path, LayoutDocument scene, Path base, Node parent) throws IOException {
         LayoutDocument stored = LayoutDocument.read(path);
         if (stored.root.children.size() != 1) throw new IOException("预制体需要一个组件根节点");
-        byte[] rebased = new LayoutFile(stored, path.toAbsolutePath().getParent()).encode(base);
+        byte[] rebased = new LayoutFile(stored, stored.resourceBase()).encode(base);
         LayoutDocument copy = new LayoutDocument(null, new JsonReader().parse(new String(rebased, StandardCharsets.UTF_8)));
         Node node = copy.root.children.get(0);
         Set<String> names = new HashSet<>();
@@ -47,7 +46,6 @@ final class Prefab {
         });
         int[] next = {1};
         walk(node, n -> {
-            n.inserted = true;
             while (tags.contains(next[0])) next[0]++;
             n.data.remove("ActionTag");
             n.data.addChild("ActionTag", new JsonValue(next[0]++));
