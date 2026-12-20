@@ -184,6 +184,7 @@ final class Dialogs {
         }
 
         void show() {
+            ImeGuard.disable(dialog);
             dialog.pack();
             dialog.setLocationRelativeTo(anchor);
             dialog.setVisible(true);

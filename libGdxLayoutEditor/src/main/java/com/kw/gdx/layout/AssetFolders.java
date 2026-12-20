@@ -68,6 +68,62 @@ final class AssetFolders {
         return target;
     }
 
+    /** 目录改名结果：新路径与引用同步的报告。 */
+    static final class RenameResult {
+        final Path target;
+        final AssetRename.Result references;
+
+        RenameResult(Path target, AssetRename.Result references) {
+            this.target = target;
+            this.references = references;
+        }
+    }
+
+    /**
+     * 重命名项目资源目录（含其中所有文件与子目录），同步资源索引及布局 / 合图中
+     * 指向该目录的资源引用。名称非法、重名或移动失败时抛出带中文提示的 IllegalArgumentException。
+     */
+    static RenameResult rename(AssetIndex index, Path folder, String rawName) {
+        if (index == null) throw new IllegalArgumentException("请先打开项目");
+        if (folder == null) throw new IllegalArgumentException("请选择要重命名的文件夹");
+        Path dir = folder.toAbsolutePath().normalize();
+        if (!dir.startsWith(index.root))
+            throw new IllegalArgumentException("只能重命名项目资源目录内的文件夹  " + folder);
+        if (dir.equals(index.root))
+            throw new IllegalArgumentException("不能重命名项目资源根目录  " + folder);
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS))
+            throw new IllegalArgumentException("文件夹不存在  " + folder);
+        Path parent = dir.getParent();
+        if (parent == null || !parent.startsWith(index.root))
+            throw new IllegalArgumentException("文件夹必须位于项目资源目录内");
+
+        String name = rawName == null ? "" : rawName.trim();
+        validate(name);
+        Path target = parent.resolve(name).normalize();
+        if (!target.startsWith(index.root) || target.equals(index.root))
+            throw new IllegalArgumentException("文件夹必须位于项目资源目录内");
+        if (target.equals(dir))
+            throw new IllegalArgumentException("名称没有变化  " + name);
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS))
+            throw new IllegalArgumentException((Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)
+                    ? "文件夹已存在  " : "同名文件已存在  ") + name);
+
+        // 先在旧路径上改写引用：此时布局 / manifest 仍能被索引的相对路径找到。
+        AssetRename.Result references;
+        try {
+            references = AssetRename.rewrite(index, dir, target);
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("改写资源引用失败  " + detail(ex));
+        }
+        try {
+            Files.move(dir, target);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("重命名文件夹失败  " + name + "  " + detail(ex));
+        }
+        AssetRename.migrateIndex(index, dir, target);
+        return new RenameResult(target, references);
+    }
+
     /** 删除项目资源目录内的空文件夹（含其中没有任何文件或子目录时），并从资源索引移除。 */
     static void removeEmpty(AssetIndex index, Path folder) {
         if (index == null) throw new IllegalArgumentException("请先打开项目");

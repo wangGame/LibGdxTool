@@ -489,6 +489,7 @@ final class AnimationPreviewDialog {
     }
 
     void show(Component anchor) {
+        ImeGuard.disable(dialog);
         dialog.pack();
         dialog.setLocationRelativeTo(anchor);
         dialog.setVisible(true);

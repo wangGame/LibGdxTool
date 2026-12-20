@@ -48,6 +48,37 @@ public class ArrangeTest {
         }
     }
 
+    @Test public void singleNodeCanBeGroupedAndUndone() {
+        Vector2 before = world(b);
+        Node group = prepare(b).group(h);
+        assertEquals(Arrays.asList(a, group, c), root.children);
+        assertEquals(Collections.singletonList(b), group.children);
+        assertTrue(before.epsilonEquals(world(b), .001f));
+        Pose gp = new Pose(group, scene.actors.get(group));
+        assertEquals(295f, gp.x, .01f);
+        assertEquals(170f, gp.y, .01f);
+        assertEquals(240f, gp.w, .01f);
+        assertEquals(160f, gp.h, .01f);
+
+        h.step(false);
+        assertEquals(Arrays.asList(a, b, c), root.children);
+        assertSame(root, b.parent);
+        assertTrue(before.epsilonEquals(world(b), .001f));
+        h.step(true);
+        assertSame(group, b.parent);
+        assertTrue(before.epsilonEquals(world(b), .001f));
+    }
+
+    @Test public void alignmentStillRequiresTwoNodes() {
+        try {
+            prepare(a).align(h, 0);
+            fail("单个节点不应执行对齐");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("至少"));
+        }
+        assertFalse(h.canUndo());
+    }
+
     @Test public void distributionAndAlignmentAreSingleSteps() {
         Vector2 before=world(b);
         prepare(a,b,c).align(h,6);

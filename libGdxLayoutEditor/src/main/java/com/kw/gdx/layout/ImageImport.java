@@ -49,6 +49,29 @@ final class ImageImport {
         return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg");
     }
 
+    /**
+     * 把拖入路径里的目录递归展开为其中的图片文件（合图拖整个目录时使用）；
+     * 非目录项原样保留。展开只发生在合图导入路径，不影响画布 / 文件夹拖放。
+     */
+    static List<Path> expandDirectories(List<Path> sources) {
+        List<Path> expanded = new ArrayList<>();
+        if (sources == null) return expanded;
+        for (Path raw : sources) {
+            if (raw == null) continue;
+            Path source = raw.toAbsolutePath().normalize();
+            if (!Files.isDirectory(source)) {
+                expanded.add(raw);
+                continue;
+            }
+            try (java.util.stream.Stream<Path> walk = Files.walk(source)) {
+                walk.filter(Files::isRegularFile).filter(ImageImport::image)
+                        .sorted().forEach(expanded::add);
+            } catch (IOException ignored) {
+            }
+        }
+        return expanded;
+    }
+
     static Result importImages(AssetIndex index, List<Path> sources, Path folder) {
         if (index == null) throw new IllegalArgumentException("请先打开项目");
         Path dest = (folder == null ? index.root : folder.toAbsolutePath().normalize());

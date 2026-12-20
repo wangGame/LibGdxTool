@@ -21,7 +21,7 @@ public class PropertyWheelTest {
         return result;
     }
 
-    @Test public void switchingFromRootToActorKeepsNumericFieldsOutOfIme() throws Exception {
+    @Test public void switchingFromRootToActorKeepsAllFieldsOutOfIme() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             Board board=new Board(n -> {},s -> fail(s),s -> {});
             board.scene=new PreviewScene(LayoutDocument.blank(),Paths.get("."));
@@ -44,8 +44,8 @@ public class PropertyWheelTest {
                 field.dispatchEvent(new java.awt.event.MouseEvent(field,java.awt.event.MouseEvent.MOUSE_MOVED,
                     System.currentTimeMillis(),0,1,1,0,false));
             }
-            assertTrue(imeClients.contains(fields.get(0)));
-            for(JTextField field:fields.subList(1,fields.size())) assertFalse(imeClients.contains(field));
+            // 所有字段（含 name/text）都必须禁用输入法，避免焦点切换触发 native IME 挂起
+            for(JTextField field:fields) assertFalse(imeClients.contains(field));
         });
     }
 

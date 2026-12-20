@@ -70,13 +70,16 @@ final class PropertiesPanel extends JPanel {
             ay = compactField(),
             tint = compactField();
     private final JCheckBox visible = check("可见"), touch = check("触摸");
+    /** 代码生成标记按钮：切换当前节点是否生成动画调用 / 空点击回调。 */
+    final JButton genAnim = button("加动画调用"), genListen = button("加点击监听");
     private final JButton[] pivots = new JButton[9];
     private final JTextField[] inputs = {name, x, y, w, h, sx, sy, angle, ax, ay, tint, text};
     private final JPanel words = line("文字", text);
     private final JComboBox<String> font = combo();
     private final JPanel fontLine = line("字体", font);
     private final JComboBox<String> texture = combo();
-    private final JPanel textureLine = line("纹理", texture);
+    private final JButton locate = button("定位", this::locateTexture);
+    private final JPanel textureLine = line("纹理", texture, locate);
     private final List<AssetIndex.Art> textureItems = new ArrayList<>();
     private List<AssetIndex.Art> textureCacheSource;
     private Path textureCacheBase;
@@ -103,6 +106,10 @@ final class PropertiesPanel extends JPanel {
     java.util.function.Consumer<AssetIndex.Art> textureChange = art -> { };
     /** 从资源库拖入纹理到纹理行的回调。 */
     java.util.function.Consumer<AssetIndex.Art> textureDrop = art -> { };
+    /** 「定位」按钮：把当前图片节点的纹理定位到资源面板。由外部注入（需要 AssetIndex）。 */
+    java.util.function.Consumer<Node> textureLocate = node -> { };
+    /** 代码生成标记切换回调，参数为当前节点与标记类型（CodeGenMarks.ANIMATION / LISTENER）。 */
+    java.util.function.BiConsumer<Node, String> codeGenToggle = (n, kind) -> { };
     private BigDecimal step;
     private JTextField wheelTarget;
     private double remainder;
@@ -186,6 +193,14 @@ final class PropertiesPanel extends JPanel {
         actions.add(row(visible, touch));
         actions.add(commit, BorderLayout.EAST);
         lines.add(actions);
+        // 代码生成标记：只影响「生成代码」输出，不改动节点外观 / 运行时。
+        JPanel codeGen = panel(PANEL, 2);
+        genAnim.setToolTipText("标记当前节点：生成代码时输出该节点动画的 addAction 调用（需在动画面板配置动画）");
+        genListen.setToolTipText("标记当前节点：生成代码时输出空的点击事件回调，业务在 TODO 处补充");
+        genAnim.addActionListener(e -> codeGenToggle.accept(node, CodeGenMarks.ANIMATION));
+        genListen.addActionListener(e -> codeGenToggle.accept(node, CodeGenMarks.LISTENER));
+        codeGen.add(row(label("生成代码", SMALL, DIM), genAnim, genListen));
+        lines.add(codeGen);
         add(lines);
         for (JTextField field : inputs) {
             field.addActionListener(e -> apply());
@@ -273,6 +288,12 @@ final class PropertiesPanel extends JPanel {
         font.setTransferHandler(fontDropHandler());
         attachExit(fontLine, () -> highlight(false, false));
         attachExit(font, () -> highlight(false, false));
+    }
+
+    /** 纹理行的「定位」按钮：把当前节点的纹理在资源面板里展开并选中。 */
+    private void locateTexture() {
+        if (node == null || board.blocked) return;
+        textureLocate.accept(node);
     }
 
     /** 纹理行接受从资源库拖上来的图片 / 合图子图：悬停高亮，松手交给外部切换。 */
@@ -636,6 +657,7 @@ final class PropertiesPanel extends JPanel {
         colorPicker.setColor(current);
         positionColorDialog();
         colorNode = node;
+        ImeGuard.disable(colorDialog);
         colorDialog.setVisible(true);
         swatch.setActive(true);
     }
@@ -693,6 +715,8 @@ final class PropertiesPanel extends JPanel {
             lines.revalidate();
         }
         if (textureNode) refreshTextures(node);
+        locate.setEnabled(textureNode && !board.blocked && node.parent != null);
+        locate.setToolTipText("在资源面板展开并选中这张纹理所在的图片 / 合图子图");
         boolean root = node.parent == null;
         boolean editable = !root && !board.blocked;
         // 根节点只开放画布宽高：每个布局 JSON 单独保存自己的根节点 Size，其余几何属性仍锁定
@@ -735,6 +759,14 @@ final class PropertiesPanel extends JPanel {
         touch.setSelected(p.touch);
         visible.setEnabled(editable);
         touch.setEnabled(editable);
+        // 代码生成标记：选中态高亮，仅对非根节点可切换；跟随节点 data 持久化
+        boolean markedAnim = CodeGenMarks.animation(node), markedListen = CodeGenMarks.listener(node);
+        genAnim.setEnabled(editable);
+        genListen.setEnabled(editable);
+        genAnim.setForeground(markedAnim ? GOLD : DIM);
+        genListen.setForeground(markedListen ? GOLD : DIM);
+        genAnim.setToolTipText((markedAnim ? "已标记 · " : "") + "生成代码时输出该节点动画的 addAction 调用（需在动画面板配置动画）");
+        genListen.setToolTipText((markedListen ? "已标记 · " : "") + "生成代码时输出空的点击事件回调，业务在 TODO 处补充");
         String packed = ColorPicker.parseRgba("#" + p.rgba);
         swatch.setArgb(packed == null ? 0xFFFFFFFF : ColorPicker.argb(packed));
         swatch.setEnabled(editable);
@@ -790,7 +822,7 @@ final class PropertiesPanel extends JPanel {
             if (!p.name.equals(old.name) && (p.name.isEmpty() || board.scene.root.findActor(p.name) != null))
                 return invalid("请输入未使用的节点名称");
             // 位置栏显示锚点位置（x + ax*w, y + ay*h），与布局 JSON 的 Position 一致。
-            // 框被改动时按新的锚点位置反算 scene2d 左下角；未改动时保留原有几何行为。
+            // 改尺寸 / 缩放 / 锚点时保持锚点位置不动，只有位置框被显式改动才按输入值重新定位。
             float oldAnchorX = old.x + old.ax * old.w, oldAnchorY = old.y + old.ay * old.h;
             boolean moveX = !x.getText().trim().equals(number(oldAnchorX));
             boolean moveY = !y.getText().trim().equals(number(oldAnchorY));
@@ -801,17 +833,16 @@ final class PropertiesPanel extends JPanel {
             p.rotation = edited(angle, old.rotation);
             p.scaleFrom(old, board.linkedScale, driveY);
             if (p.rotation != old.rotation) p.transform = true;
-            float u = edited(ax, old.ax), v = edited(ay, old.ay);
-            if (u != p.ax || v != p.ay) {
-                // 改锚点保持锚点位置不动（与 JSON Position / Cocos 语义一致），左下角随之调整。
-                float anchorX = p.x + p.ax * p.w, anchorY = p.y + p.ay * p.h;
-                p.ax = u;
-                p.ay = v;
+            p.ax = edited(ax, old.ax);
+            p.ay = edited(ay, old.ay);
+            // 没有任何几何变化时不重算，避免浮点往返产生虚假的 Position 差异。
+            if (moveX || moveY || p.w != old.w || p.h != old.h || p.sx != old.sx || p.sy != old.sy
+                    || p.ax != old.ax || p.ay != old.ay) {
+                float anchorX = moveX ? value(x) : oldAnchorX;
+                float anchorY = moveY ? value(y) : oldAnchorY;
                 p.x = anchorX - p.ax * p.w;
                 p.y = anchorY - p.ay * p.h;
             }
-            if (moveX) p.x = value(x) - p.ax * p.w;
-            if (moveY) p.y = value(y) - p.ay * p.h;
             String parsedColor = ColorPicker.parseRgba(tint.getText());
             if (parsedColor == null)
                 return invalid("颜色格式无效：请输入 rgba(r,g,b,a)、#RRGGBB 或 #RRGGBBAA");

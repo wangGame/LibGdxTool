@@ -41,6 +41,9 @@ public class LayoutBrowserTest {
             assertEquals(4,browser.tree.getRowCount());
             assertNull(opened.get());
             browser.tree.setSelectionRow(3);
+            // 单击只登记待打开；拖拽期间会取消，避免 load() 重建树打断拖动
+            assertNull("延迟打开前不应触发",opened.get());
+            browser.flushOpen();
             assertEquals(scene,opened.get());
             assertEquals(dir,browser.directory());
             browser.refresh(index,"");
@@ -87,5 +90,25 @@ public class LayoutBrowserTest {
             try { LayoutBrowser.destination(tmp.getRoot().toPath(),name,true); fail(name); }
             catch(IllegalArgumentException expected) { assertNotNull(expected.getMessage()); }
         }
+    }
+
+    @Test public void dropFolderResolvesDirectoryFileAndEmptyTarget() throws Exception {
+        Path project=tmp.getRoot().toPath();
+        Path root=Files.createDirectories(project.resolve("assets/cocos"));
+        Path folder=Files.createDirectories(root.resolve("页面"));
+        Path scene=LayoutBrowser.destination(folder,"s.json",true);
+        LayoutBrowser.createScene(scene,720,1280);
+        AssetIndex index=new AssetIndex(project);
+
+        javax.swing.tree.DefaultMutableTreeNode dirNode=
+            new javax.swing.tree.DefaultMutableTreeNode(folder,true);
+        javax.swing.tree.DefaultMutableTreeNode fileNode=
+            new javax.swing.tree.DefaultMutableTreeNode(scene,false);
+        assertEquals("拖到目录节点→该目录",folder,
+            LayoutBrowser.dropFolder(index,new javax.swing.tree.TreePath(dirNode)));
+        assertEquals("拖到文件节点→其所在目录",folder,
+            LayoutBrowser.dropFolder(index,new javax.swing.tree.TreePath(fileNode)));
+        assertEquals("拖到树外空白→布局根",root,
+            LayoutBrowser.dropFolder(index,null));
     }
 }

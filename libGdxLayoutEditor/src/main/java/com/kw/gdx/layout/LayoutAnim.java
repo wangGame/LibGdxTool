@@ -923,6 +923,23 @@ final class LayoutAnim {
     }
 
     /**
+     * 生成可嵌入现有 Actor 变量的 addAction 表达式（形如 {@code Actions.sequence(...)}），
+     * 供 Dialog 的 {@code initView()} 里 {@code 变量.addAction(...)} 使用。多个方案合并为一个
+     * sequence。节点没有有效动画（全部空方案）时返回 null，调用方据此输出 TODO 占位。
+     */
+    static String actionExpr(List<Clip> clips, Initial initial, int indent) {
+        if (clips == null || clips.isEmpty()) return null;
+        List<Act> acts = new ArrayList<>();
+        for (Clip clip : clips) {
+            if (leaves(clip.root) == 0) continue;
+            acts.add(clipTree(clip, initial));
+        }
+        if (acts.isEmpty()) return null;
+        Act merged = acts.size() == 1 ? acts.get(0) : group("sequence", acts);
+        return render(merged, indent);
+    }
+
+    /**
      * 生成可直接粘贴到 libGDX 项目的 Java 方法：每个方案一个 {@code play_节点_序号(Stage)} 方法，
      * 思路是 {@code stage.getRoot().findActor("节点名")} 后 {@code addAction(...)}。
      */

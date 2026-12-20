@@ -69,7 +69,11 @@ final class AssetIndex {
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
                 boolean manifest = AtlasManifest.isManifest(file);
                 if (name.endsWith(".fnt")) checkFont(file, rel);
-                if (name.endsWith(".json") && !manifest && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
+                // Photoshop 切图脚本产出的 Spine 描述 JSON 只是中间产物，布局列表里只展示可打开的布局。
+                boolean slicedSource = name.endsWith(".json") && !name.endsWith(".layout.json")
+                        && SlicedImportFormat.isSlicedJson(file);
+                if (name.endsWith(".json") && !manifest && !slicedSource
+                        && (!cocos || rel.startsWith("cocos"))) layouts.add(rel);
                 if (manifest || name.endsWith(".fnt") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".atlas") || name.endsWith(".plist"))
                     files.add(rel);
             });
@@ -130,6 +134,15 @@ final class AssetIndex {
         if (!abs.startsWith(root) || abs.equals(root)) return;
         Path rel = root.relativize(abs);
         folders.removeIf(item -> item.equals(rel) || item.startsWith(rel));
+    }
+
+    /** 删除图片 / 字体文件后从索引移除，并清掉纹理与字体缓存。 */
+    void unregisterFile(Path relative) {
+        if (relative == null) return;
+        files.remove(relative);
+        generated.remove(relative);
+        invalidFonts.remove(relative);
+        textures = null;
     }
 
     /** 合图内容重新打包后清掉纹理缓存，让纹理选择器读到新的子图。 */

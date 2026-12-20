@@ -31,8 +31,8 @@ final class Arrange {
     Arrange(PreviewScene scene, Collection<Node> selection) {
         this.scene = scene;
         nodes = new ArrayList<>(selection);
-        if (nodes.size() < 2) {
-            throw new IllegalArgumentException("请先选择两个或更多同级节点");
+        if (nodes.isEmpty()) {
+            throw new IllegalArgumentException("请先选择要操作的节点");
         }
         parent = nodes.get(0).parent;
         for (Node n : nodes) {
@@ -81,6 +81,9 @@ final class Arrange {
      * @param mode
      */
     void align(History h, int mode) {
+        if (nodes.size() < 2) {
+            throw new IllegalArgumentException("对齐至少需要两个节点，单个节点可以直接分组");
+        }
         if (mode >= 6 && nodes.size() < 3) {
             throw new IllegalArgumentException("等间距至少需要三个节点");
         }
@@ -108,6 +111,7 @@ final class Arrange {
         });
     }
 
+    /** 把选中节点（单个也可以）包进一个新的 Group，原节点在画布上的位置保持不变。 */
     Node group(History h) {
         if (!parent.kind().equals("Group"))
             throw new IllegalArgumentException("请在 Group 容器内分组");
@@ -155,8 +159,9 @@ final class Arrange {
      * 让选中的分组重新包裹其全部子节点：收紧分组的位置与尺寸到子节点所占范围，子节点在画布上的位置保持不变。
      * 选中的文本节点（TTF 文本 / 位图字体文本）则收紧自身尺寸，使其贴合文字实际渲染大小，锚点位置保持不变。
      * <p>
-     * 仅处理 Group 与文本类型的选中节点（根节点、图片等忽略）；嵌套分组从最深层开始包裹（若同时选中分组与其中的文本，
-     * 文本先贴合再参与外层分组包裹），全部调整合并为一次撤销步骤；已经紧贴的节点不会产生历史记录。
+     * 仅处理 Group 与文本类型的选中节点（根节点、图片等忽略）；可见=false 的节点（包含其整棵子树）不参与包裹。
+     * 嵌套分组从最深层开始包裹（若同时选中分组与其中的文本，文本先贴合再参与外层分组包裹），全部调整合并为一次撤销步骤；
+     * 已经紧贴的节点不会产生历史记录。
      *
      * @return 实际发生调整的节点（按包裹顺序）
      */
@@ -165,7 +170,7 @@ final class Arrange {
         for (Node n : selection) {
             if (n == null || n.parent == null) continue;
             Actor actor = scene.actors.get(n);
-            if (actor == null) continue;
+            if (actor == null || !actor.isVisible()) continue; // 隐藏节点取消包裹
             if ("Group".equals(n.kind()) || isText(n, actor)) targets.add(n);
         }
         if (targets.isEmpty()) throw new IllegalArgumentException("请先选中要包裹的分组或文本节点");
@@ -207,12 +212,22 @@ final class Arrange {
         return rounded == 0f ? 0f : rounded;
     }
 
+    /** 节点自身或其任一祖先（到 stop 为止）隐藏时，整棵子树都不参与包裹边界。 */
+    private static boolean visibleIn(Node node, Node stop, PreviewScene scene) {
+        for (Node n = node; n != null && n != stop; n = n.parent) {
+            Actor a = scene.actors.get(n);
+            if (a == null || !a.isVisible()) return false;
+        }
+        return true;
+    }
+
     private static boolean wrapOne(PreviewScene scene, History h, Node group) {
         Actor actor = scene.actors.get(group);
         if (!(actor instanceof Group)) return false;
         Box local = new Box();
         boolean any = false;
         for (Node child : group.children) {
+            if (!visibleIn(child, group, scene)) continue; // 隐藏的子树不撑大分组
             Actor a = scene.actors.get(child);
             if (a == null) continue;
             Pose pose = new Pose(child, a);
@@ -222,7 +237,10 @@ final class Arrange {
             }
             any = true;
         }
-        if (!any) throw new IllegalArgumentException("分组 " + group + " 没有可包裹的子节点");
+        if (!any) {
+            if (group.children.isEmpty()) throw new IllegalArgumentException("分组 " + group + " 没有子节点，无法包裹");
+            return false; // 子节点全部隐藏：取消本次包裹
+        }
         // 按编辑器保存精度（两位小数）规整边界，避免浮点噪声让「包裹」反复产生细碎改动。
         float l = round(local.l), b = round(local.b), r = round(local.r), t = round(local.t);
         if (!(Float.isFinite(l) && Float.isFinite(b) && Float.isFinite(r) && Float.isFinite(t)))
@@ -269,7 +287,7 @@ final class Arrange {
     /** 文本节点包裹：把 Size 收紧到文字当前字体 / 字号缩放下的实际渲染宽高，锚点（Position）在画布上保持不动。 */
     private static boolean wrapText(PreviewScene scene, History h, Node node) {
         Actor actor = scene.actors.get(node);
-        if (!(actor instanceof Label)) return false;
+        if (!(actor instanceof Label) || !actor.isVisible()) return false; // 隐藏文本不包裹
         Label label = (Label) actor;
         if (label.getText().length() == 0) throw new IllegalArgumentException("文本 " + node + " 没有文字，无法包裹");
         // 自动换行的标签按当前宽度折行，包裹只收紧高度；普通标签宽高都收紧到文字首选尺寸。

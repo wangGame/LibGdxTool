@@ -37,6 +37,14 @@ public class WrapTest {
         h.edit(n, a, old, next);
     }
 
+    private void visible(History h, Node n, boolean value) {
+        Actor a = scene.actors.get(n);
+        Pose old = new Pose(n, a);
+        Pose next = new Pose(old);
+        next.visible = value;
+        h.edit(n, a, old, next);
+    }
+
     private float[] corners(Node n) {
         Actor a = scene.actors.get(n);
         float[] r = new float[8];
@@ -200,6 +208,53 @@ public class WrapTest {
         assertCorners(c10, corners(c1), 0.001f);
         assertCorners(c20, corners(c2), 0.001f);
         assertEquals(rotBefore, ga.getRotation(), 0f);
+    }
+
+    @Test
+    public void hiddenChildrenDoNotAffectBoundsButStayInPlace() {
+        Node g = group(root);
+        History prep = new History();
+        place(prep, g, 0f, 0f, 100f, 100f);
+        Node shown = group(g), hidden = group(g);
+        place(prep, shown, 10f, 20f, 40f, 30f);
+        place(prep, hidden, 300f, 400f, 60f, 50f);
+        visible(prep, hidden, false);
+
+        float[] shown0 = corners(shown), hidden0 = corners(hidden);
+        History h = new History();
+        assertEquals(Collections.singletonList(g), Arrange.wrap(scene, h, Collections.singleton(g), g));
+        assertEquals(40f, scene.actors.get(g).getWidth(), 0f);
+        assertEquals(30f, scene.actors.get(g).getHeight(), 0f);
+        assertCorners(shown0, corners(shown), 0.01f);
+        assertCorners(hidden0, corners(hidden), 0.01f);
+        assertFalse(scene.actors.get(hidden).isVisible());
+    }
+
+    @Test
+    public void hiddenNodeOrAllHiddenChildrenCancelWrap() {
+        Node g = group(root);
+        History prep = new History();
+        place(prep, g, 0f, 0f, 100f, 100f);
+        Node child = group(g);
+        place(prep, child, 10f, 20f, 40f, 30f);
+
+        visible(prep, g, false);
+        History hidden = new History();
+        try {
+            Arrange.wrap(scene, hidden, Collections.singleton(g), g);
+            fail("隐藏节点不应作为包裹目标");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("请先选中"));
+        }
+        assertFalse(hidden.canUndo());
+
+        visible(prep, g, true);
+        visible(prep, child, false);
+        History allHidden = new History();
+        assertTrue(Arrange.wrap(scene, allHidden, Collections.singleton(g), g).isEmpty());
+        assertFalse(allHidden.canUndo());
+        assertEquals(100f, scene.actors.get(g).getWidth(), 0f);
+        assertEquals(100f, scene.actors.get(g).getHeight(), 0f);
     }
 
     @Test

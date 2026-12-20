@@ -46,7 +46,15 @@ final class LayoutBrowser {
     private AssetIndex project;
     private Path selection;
 
+    /** 单击文件后延迟打开：给拖拽留出取消窗口，避免 load() 重建树打断拖拽手势。 */
+    private final javax.swing.Timer openTimer;
+    private Path pendingOpen;
+    private final Consumer<Path> opener;
+
     LayoutBrowser(Consumer<Path> open) {
+        opener = open;
+        openTimer = new javax.swing.Timer(320, e -> flushOpen());
+        openTimer.setRepeats(false);
         tree.setModel(null);
         tree.setRowHeight(26);
         tree.setShowsRootHandles(true);
@@ -70,8 +78,32 @@ final class LayoutBrowser {
             DefaultMutableTreeNode n = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
             if (n == null) return;
             selection = (Path) n.getUserObject();
-            if (!n.getAllowsChildren()) open.accept(selection);
+            if (!n.getAllowsChildren()) {
+                pendingOpen = selection;
+                openTimer.restart();
+            } else cancelOpen();
         });
+        // 拖拽一旦开始就取消待打开的布局：否则 load() 会重建树模型，打断拖拽手势。
+        tree.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override
+            public void mouseDragged(java.awt.event.MouseEvent e) {
+                cancelOpen();
+            }
+        });
+    }
+
+    /** 取消延迟打开；selectAt / reveal / refresh 等程序化选中不应触发打开。 */
+    private void cancelOpen() {
+        pendingOpen = null;
+        openTimer.stop();
+    }
+
+    /** 立即提交待打开的布局（Timer 回调与测试共用）。 */
+    void flushOpen() {
+        Path target = pendingOpen;
+        pendingOpen = null;
+        openTimer.stop();
+        if (target != null && opener != null) opener.accept(target);
     }
 
     static Path destination(Path folder, String input, boolean scene) {
@@ -99,6 +131,7 @@ final class LayoutBrowser {
         Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
         if (!(value instanceof Path)) return null;
         Path target = (Path) value;
+        cancelOpen();
         boolean previous = updating;
         updating = true;
         try {
@@ -146,6 +179,18 @@ final class LayoutBrowser {
         keep.addAll(next);
     }
 
+    /** 拖拽落点解析为目录：目录节点→自身，文件节点→其所在目录，落空→布局根。可独立测试。 */
+    static Path dropFolder(AssetIndex index, TreePath path) {
+        if (index == null) return null;
+        if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode))
+            return index.layoutRoot;
+        DefaultMutableTreeNode n = (DefaultMutableTreeNode) path.getLastPathComponent();
+        Object value = n.getUserObject();
+        if (!(value instanceof Path)) return index.layoutRoot;
+        Path node = (Path) value;
+        return n.getAllowsChildren() ? node : node.getParent();
+    }
+
     void enableMove(java.util.function.BiPredicate<Path, Path> move) {
         tree.setDragEnabled(true);
         tree.setDropMode(DropMode.ON);
@@ -159,15 +204,15 @@ final class LayoutBrowser {
 
             @Override
             protected java.awt.datatransfer.Transferable createTransferable(JComponent c) {
+                cancelOpen();
                 source = selectedFile();
                 return source == null ? null : new java.awt.datatransfer.StringSelection(source.getFileName().toString());
             }
 
             private Path folder(TransferSupport support) {
+                if (!(support.getDropLocation() instanceof JTree.DropLocation)) return null;
                 TreePath path = ((JTree.DropLocation) support.getDropLocation()).getPath();
-                if (path == null) return null;
-                DefaultMutableTreeNode n = (DefaultMutableTreeNode) path.getLastPathComponent();
-                return n.getAllowsChildren() ? (Path) n.getUserObject() : null;
+                return dropFolder(project, path);
             }
 
             @Override
@@ -266,6 +311,7 @@ final class LayoutBrowser {
     }
 
     void reveal(Path path) {
+        cancelOpen();
         boolean previous = updating;
         updating = true;
         try {

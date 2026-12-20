@@ -77,6 +77,8 @@ import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
+import javax.swing.ListModel;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -96,6 +98,9 @@ final class Library extends JPanel {
      * 不要求 Art 可序列化，也不会把绝对路径暴露给外部程序。
      */
     static final DataFlavor ART_FLAVOR = new DataFlavor(AssetIndex.Art.class, "Layout asset");
+
+    /** 多选单图一起拖进合图时使用的本地对象 flavor（同一 JVM 内传递 List&lt;Art&gt;）。 */
+    static final DataFlavor ARTS_FLAVOR = new DataFlavor(java.util.List.class, "Layout assets");
 
     /** 从系统资源管理器拖入图片时的回调（由编辑器负责导入并刷新资源库）。 */
     interface ImageDrop {
@@ -130,6 +135,8 @@ final class Library extends JPanel {
     private Path pagePath;
     private AssetIndex.Art drag;
     private volatile int generation;
+    /** 「定位资源」待选中项：单图是相对 Path，合图子图是子图名；filter() 填好列表后消费。 */
+    private Object pendingSelection;
     private int hoverRow = -1;
     private int dropRow = -1;
     private final ResourceTree navigation = new ResourceTree(this::browse);
@@ -138,12 +145,39 @@ final class Library extends JPanel {
     private final BiConsumer<Path, String> removeFromAtlas;
     private final Consumer<Path> newFolder;
     private final Consumer<Path> removeFolder;
+    private final Consumer<Path> removeFile;
+    private final Consumer<Path> renameFolder;
+    private final Consumer<Path> ninePatchExport;
     private final ImageDrop imageDrop;
 
     Library(Canvas canvas, BiConsumer<AssetIndex.Art, Point> place, Consumer<String> status,
             Consumer<Path> newAtlas, BiConsumer<Path, AssetIndex.Art> addToAtlas,
             BiConsumer<Path, String> removeFromAtlas, Consumer<Path> newFolder, Consumer<Path> removeFolder,
             ImageDrop imageDrop) {
+        this(canvas, place, status, newAtlas, addToAtlas, removeFromAtlas, newFolder, removeFolder, imageDrop, null, null, null);
+    }
+
+    Library(Canvas canvas, BiConsumer<AssetIndex.Art, Point> place, Consumer<String> status,
+            Consumer<Path> newAtlas, BiConsumer<Path, AssetIndex.Art> addToAtlas,
+            BiConsumer<Path, String> removeFromAtlas, Consumer<Path> newFolder, Consumer<Path> removeFolder,
+            ImageDrop imageDrop, Consumer<Path> removeFile) {
+        this(canvas, place, status, newAtlas, addToAtlas, removeFromAtlas, newFolder, removeFolder,
+                imageDrop, removeFile, null, null);
+    }
+
+    Library(Canvas canvas, BiConsumer<AssetIndex.Art, Point> place, Consumer<String> status,
+            Consumer<Path> newAtlas, BiConsumer<Path, AssetIndex.Art> addToAtlas,
+            BiConsumer<Path, String> removeFromAtlas, Consumer<Path> newFolder, Consumer<Path> removeFolder,
+            ImageDrop imageDrop, Consumer<Path> removeFile, Consumer<Path> renameFolder) {
+        this(canvas, place, status, newAtlas, addToAtlas, removeFromAtlas, newFolder, removeFolder,
+                imageDrop, removeFile, renameFolder, null);
+    }
+
+    Library(Canvas canvas, BiConsumer<AssetIndex.Art, Point> place, Consumer<String> status,
+            Consumer<Path> newAtlas, BiConsumer<Path, AssetIndex.Art> addToAtlas,
+            BiConsumer<Path, String> removeFromAtlas, Consumer<Path> newFolder, Consumer<Path> removeFolder,
+            ImageDrop imageDrop, Consumer<Path> removeFile, Consumer<Path> renameFolder,
+            Consumer<Path> ninePatchExport) {
         super(new BorderLayout(0, 8));
         this.place = place;
         this.status = status;
@@ -152,6 +186,9 @@ final class Library extends JPanel {
         this.removeFromAtlas = removeFromAtlas;
         this.newFolder = newFolder;
         this.removeFolder = removeFolder;
+        this.removeFile = removeFile;
+        this.renameFolder = renameFolder;
+        this.ninePatchExport = ninePatchExport;
         this.imageDrop = imageDrop;
         setBackground(PANEL);
         JPanel top = panel(PANEL, 7);
@@ -181,7 +218,8 @@ final class Library extends JPanel {
         list.setFixedCellHeight(58);
         list.setFixedCellWidth(142);
         list.setSelectionBackground(PANEL);
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        // 支持 Shift / Ctrl 多选单图后一起拖进合图（画布仍按单张处理）
+        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.setCellRenderer((l, value, i, selected, focus) -> {
             JPanel item = card(selected, i == hoverRow || i == dropRow);
             JLabel icon = tile();
@@ -218,7 +256,7 @@ final class Library extends JPanel {
             item.add(labels);
             item.setToolTipText(" " + (value instanceof Path
                     ? value + (value instanceof Path && AtlasManifest.isManifest((Path) value)
-                    ? "    ·    把「单图」拖到这里合成合图；右键可移除合图图片" : "")
+                    ? "    ·    把「单图」或整个文件夹拖到这里合成合图，可 Shift 多选一起合入；右键可移除合图图片" : "")
                     : ((AssetIndex.Art) value).title()));
             return item;
         });
@@ -261,8 +299,9 @@ final class Library extends JPanel {
         list.setTransferHandler(new TransferHandler() {
             @Override
             protected Transferable createTransferable(JComponent c) {
-                drag = selectedArt();
-                return drag == null ? null : new ArtTransfer(drag);
+                List<AssetIndex.Art> arts = selectedTransferArts();
+                drag = arts.isEmpty() ? null : arts.get(0);
+                return drag == null ? null : new ArtTransfer(arts);
             }
 
             @Override
@@ -339,14 +378,14 @@ final class Library extends JPanel {
                     }
                     return;
                 }
-                AssetIndex.Art art = singleArt(transfer);
-                if (target == null || art == null) {
+                List<AssetIndex.Art> arts = droppedAtlassableArts(transfer);
+                if (target == null || arts.isEmpty()) {
                     e.rejectDrop();
                     return;
                 }
                 e.acceptDrop(DnDConstants.ACTION_COPY);
                 try {
-                    addToAtlas.accept(target, art);
+                    for (AssetIndex.Art art : arts) addToAtlas.accept(target, art);
                     e.dropComplete(true);
                 } catch (RuntimeException ex) {
                     status.accept("合入合图失败  " + ex.getMessage());
@@ -468,14 +507,14 @@ final class Library extends JPanel {
                     }
                     return;
                 }
-                AssetIndex.Art art = singleArt(transfer);
-                if (target == null || art == null) {
+                List<AssetIndex.Art> arts = droppedAtlassableArts(transfer);
+                if (target == null || arts.isEmpty()) {
                     e.rejectDrop();
                     return;
                 }
                 e.acceptDrop(DnDConstants.ACTION_COPY);
                 try {
-                    addToAtlas.accept(target, art);
+                    for (AssetIndex.Art art : arts) addToAtlas.accept(target, art);
                     e.dropComplete(true);
                 } catch (RuntimeException ex) {
                     status.accept("合入合图失败  " + ex.getMessage());
@@ -504,14 +543,21 @@ final class Library extends JPanel {
             if (index != null) createFolderIn(currentFolder());
         });
         createFolder.setToolTipText("在左侧当前选中的文件夹内新建子文件夹；不同页面可各用一个文件夹放图，拖入的图片会放进所选文件夹");
+        JButton renameDir = button("重命名", () -> {
+            if (index != null && renameFolder != null) {
+                Path dir = treeDirectory(treeKey());
+                if (dir != null && !dir.equals(index.root)) renameFolder.accept(dir);
+            }
+        });
+        renameDir.setToolTipText("重命名左侧当前选中的目录，并同步更新布局 / 合图里的图片引用（目录树右键或 F2 也可以）");
         JPanel foot = new JPanel(new BorderLayout(6, 0));
         foot.setOpaque(false);
         foot.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
                 new EmptyBorder(7, 6, 10, 0)));
-        foot.add(row(createFolder, createAtlas, button("打开 / 放入", this::activate)), BorderLayout.WEST);
-        JLabel footHint = label("拖单图到合图合成", SMALL, DIM);
-        footHint.setToolTipText("拖单图到合图合成；右键目录树或资源列表可新建文件夹 / 删除空文件夹；浏览合图子图后右键子图可「从合图移除」");
+        foot.add(row(createFolder, renameDir, createAtlas, button("打开 / 放入", this::activate)), BorderLayout.WEST);
+        JLabel footHint = label("拖单图 / 文件夹 / 多选到合图", SMALL, DIM);
+        footHint.setToolTipText("拖单图或整个文件夹到合图合成，资源列表可 Shift / Ctrl 多选一起合入；右键资源列表可删除图片 / 字体文件，右键目录树可新建 / 重命名 / 删除空文件夹，F2 也可重命名目录；浏览合图子图后右键子图可「从合图移除」");
         foot.add(footHint, BorderLayout.CENTER);
         add(foot, BorderLayout.SOUTH);
     }
@@ -532,16 +578,54 @@ final class Library extends JPanel {
 
     /** 只接受「单图」拖放载荷：合图子图与字体不会被压进新合图。 */
     static AssetIndex.Art singleArt(Transferable transfer) {
-        if (transfer == null) return null;
+        List<AssetIndex.Art> arts = droppedAtlassableArts(transfer);
+        return arts.isEmpty() ? null : arts.get(0);
+    }
+
+    /**
+     * 从拖放载荷里取出所有可合入的单图（合图子图 / 字体忽略）。
+     * 兼容单张 ART_FLAVOR 与多选 ARTS_FLAVOR 两种载荷。
+     */
+    static List<AssetIndex.Art> droppedAtlassableArts(Transferable transfer) {
+        List<AssetIndex.Art> result = new ArrayList<>();
+        if (transfer == null) return result;
         try {
-            if (!transfer.isDataFlavorSupported(ART_FLAVOR)) return null;
-            Object value = transfer.getTransferData(ART_FLAVOR);
-            if (!(value instanceof AssetIndex.Art)) return null;
-            AssetIndex.Art art = (AssetIndex.Art) value;
-            return art.region == null && art.texture() ? art : null;
+            List<AssetIndex.Art> candidates = new ArrayList<>();
+            if (transfer.isDataFlavorSupported(ARTS_FLAVOR)) {
+                Object value = transfer.getTransferData(ARTS_FLAVOR);
+                if (value instanceof List) {
+                    for (Object item : (List<?>) value)
+                        if (item instanceof AssetIndex.Art) candidates.add((AssetIndex.Art) item);
+                }
+            } else if (transfer.isDataFlavorSupported(ART_FLAVOR)) {
+                Object value = transfer.getTransferData(ART_FLAVOR);
+                if (value instanceof AssetIndex.Art) candidates.add((AssetIndex.Art) value);
+            }
+            for (AssetIndex.Art art : candidates)
+                if (art.region == null && art.texture()) result.add(art);
         } catch (RuntimeException | UnsupportedFlavorException | java.io.IOException ignored) {
-            return null;
+            result.clear();
         }
+        return result;
+    }
+
+    /**
+     * 列表中所有选中项转换成可拖放的 Art。合图子图、字体、单图都保留，
+     * 由 drop 目标自行过滤（画布接受纹理 / 字体，合图只接受单图）。
+     */
+    private List<AssetIndex.Art> selectedTransferArts() {
+        List<AssetIndex.Art> result = new ArrayList<>();
+        for (Object item : list.getSelectedValuesList()) {
+            AssetIndex.Art art = null;
+            if (item instanceof AssetIndex.Art) art = (AssetIndex.Art) item;
+            else if (item instanceof Path && index != null && !pack((Path) item)
+                    && !index.invalidFonts.containsKey(item)) {
+                Path path = index.root.resolve((Path) item);
+                art = new AssetIndex.Art(path, path, null, 0, 0, 0, 0, false);
+            }
+            if (art != null) result.add(art);
+        }
+        return result;
     }
 
     /** 系统资源管理器拖入的文件列表；不是文件拖放载荷时返回 null。 */
@@ -598,6 +682,20 @@ final class Library extends JPanel {
     void assetsChanged() {
         if (index == null) return;
         navigation.reload(index.files, index.folders);
+        filter();
+        list.repaint();
+    }
+
+    /** 重命名目录后刷新资源树与列表；若正在浏览被改目录则切换到新目录。 */
+    void folderRenamed(Path oldRelative, Path newRelative) {
+        if (index == null) return;
+        if (scope instanceof Path && ((Path) scope).startsWith(oldRelative)) {
+            Path suffix = oldRelative.relativize((Path) scope);
+            Object next = suffix.getNameCount() == 0 ? newRelative : newRelative.resolve(suffix);
+            browse(next);
+        }
+        navigation.reload(index.files, index.folders);
+        navigation.reveal(newRelative);
         filter();
         list.repaint();
     }
@@ -681,6 +779,49 @@ final class Library extends JPanel {
     }
 
     /**
+     * 定位到布局引用的纹理：在资源树展开所在目录 / 合图，并在列表里选中高亮。
+     * 单图按相对路径匹配，合图子图按子图名匹配；生成的 plist / png 会回退到其 manifest。
+     */
+    void locate(AssetIndex.Art art) {
+        if (index == null || art == null || art.file == null) return;
+        Path rel = index.root.relativize(art.file.toAbsolutePath().normalize());
+        if (rel.startsWith("..")) {
+            status.accept("纹理不在当前项目内，无法定位");
+            return;
+        }
+        query.setText("");
+        if (art.region == null) {
+            Path folder = rel.getParent();
+            if (folder != null) navigation.reveal(folder);
+            browse(folder == null ? ResourceTree.Category.ALL : folder);
+            pendingSelection = rel;
+            filter();
+            status.accept("已定位纹理    " + rel);
+        } else {
+            Path pack = packManifest(rel);
+            navigation.reveal(pack);
+            browse(pack);
+            pendingSelection = art.region;
+            filter();
+            status.accept("已定位合图子图    " + pack + "  /  " + art.region);
+        }
+        list.repaint();
+    }
+
+    /** 可编辑合图生成的 plist 不在树里，回退到它对应的 .atlas.json manifest。 */
+    private Path packManifest(Path relative) {
+        if (index == null || !index.generated.contains(relative)) return relative;
+        for (Path candidate : index.files) {
+            if (!AtlasManifest.isManifest(candidate)) continue;
+            for (Path out : AtlasManifest.outputs(index.root.resolve(candidate))) {
+                Path outRel = index.root.relativize(out.toAbsolutePath().normalize());
+                if (outRel.equals(relative)) return candidate;
+            }
+        }
+        return relative;
+    }
+
+    /**
      * 资源条目对应的本地文件：相对 Path 按项目根解析，合图子图定位到所在页面贴图，
      * 导航树的「全部资源」对应资源根目录。
      */
@@ -696,6 +837,13 @@ final class Library extends JPanel {
         return null;
     }
 
+    /** 是否为可做九宫格压缩的位图文件（合图 atlas 页也算，字体 / JSON 不算）。 */
+    private static boolean isImageFile(Path file) {
+        if (file == null || !Files.isRegularFile(file)) return false;
+        String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg");
+    }
+
     /** 资源列表右键：新建文件夹、在系统文件管理器中定位、复制完整路径；可编辑合图可移除子图。 */
     private void bindListPopup() {
         JPopupMenu menu = new JPopupMenu();
@@ -706,10 +854,15 @@ final class Library extends JPanel {
         newFolderItem.setToolTipText("在当前目录新建文件夹，可把图片拖入其中按页面分类管理");
         JMenuItem removeRegion = new JMenuItem("从合图移除");
         removeRegion.setToolTipText("从当前浏览的可编辑合图中移除所选子图，并重新打包其余子图");
+        JMenuItem deleteFileItem = new JMenuItem("删除文件");
+        JMenuItem ninePatchItem = new JMenuItem("九宫格压缩导出");
+        ninePatchItem.setToolTipText("把大图四个角拼成小 PNG，导出九宫格参数；运行时拉伸小图即可还原大图效果");
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
         menu.add(copy);
         menu.add(newFolderItem);
+        menu.add(deleteFileItem);
+        menu.add(ninePatchItem);
         menu.addSeparator();
         menu.add(removeRegion);
         menu.add(removeItems);
@@ -722,6 +875,17 @@ final class Library extends JPanel {
                 copy.setEnabled(file != null);
                 reveal.setText(file == null || !Files.isDirectory(file) ? "在资源管理器中显示" : "在资源管理器中打开");
                 newFolderItem.setEnabled(index != null);
+                String why = AssetFiles.reject(index, file);
+                deleteFileItem.setEnabled(why == null && removeFile != null);
+                deleteFileItem.setText(why == null && file != null
+                        ? "删除文件  " + file.getFileName() : "删除文件");
+                deleteFileItem.setToolTipText(why == null
+                        ? "从磁盘删除所选图片 / 字体（需确认），合图文件请用「从合图移除」"
+                        : why);
+                ninePatchItem.setVisible(isImageFile(file));
+                ninePatchItem.setEnabled(why == null && ninePatchExport != null);
+                ninePatchItem.setText(file == null ? "九宫格压缩导出"
+                        : "九宫格压缩导出  " + file.getFileName());
 
                 Path browsed = editableAtlas(index, scope);
                 AssetIndex.Art art = value instanceof AssetIndex.Art ? (AssetIndex.Art) value : null;
@@ -748,6 +912,14 @@ final class Library extends JPanel {
         });
         copy.addActionListener(e -> copyPath(list.getSelectedValue()));
         newFolderItem.addActionListener(e -> createFolderIn(currentFolder()));
+        deleteFileItem.addActionListener(e -> {
+            Path file = resourceFile(index, list.getSelectedValue());
+            if (file != null && removeFile != null) removeFile.accept(file);
+        });
+        ninePatchItem.addActionListener(e -> {
+            Path file = resourceFile(index, list.getSelectedValue());
+            if (file != null && ninePatchExport != null) ninePatchExport.accept(file);
+        });
         removeRegion.addActionListener(e -> {
             Path browsed = editableAtlas(index, scope);
             Object value = list.getSelectedValue();
@@ -764,10 +936,12 @@ final class Library extends JPanel {
         menu.setLightWeightPopupEnabled(false);
         JMenuItem reveal = new JMenuItem("在资源管理器中显示");
         JMenuItem newFolderItem = new JMenuItem("新建文件夹");
+        JMenuItem renameFolderItem = new JMenuItem("重命名目录  F2");
         JMenuItem removeFolderItem = new JMenuItem("删除空文件夹");
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
         menu.add(newFolderItem);
+        menu.add(renameFolderItem);
         menu.add(removeFolderItem);
         menu.addSeparator();
         menu.add(removeItems);
@@ -786,6 +960,11 @@ final class Library extends JPanel {
                         : "在 " + (createDir == null ? folderLabel(index.root) : folderLabel(createDir)) + " 中新建文件夹");
                 Path realDir = treeDirectory(key);
                 boolean dirNode = realDir != null;
+                renameFolderItem.setVisible(dirNode);
+                renameFolderItem.setEnabled(dirNode && !realDir.equals(index.root) && renameFolder != null);
+                renameFolderItem.setToolTipText(!dirNode ? null
+                        : realDir.equals(index.root) ? "不能重命名项目资源根目录"
+                        : "重命名目录，并同步更新布局 / 合图里指向该目录的图片引用");
                 removeFolderItem.setVisible(dirNode);
                 removeFolderItem.setEnabled(dirNode && !realDir.equals(index.root) && AssetFolders.isEmpty(realDir));
                 removeFolderItem.setText(dirNode && realDir != null ? "删除空文件夹  " + realDir.getFileName() : "删除空文件夹");
@@ -813,11 +992,19 @@ final class Library extends JPanel {
             Path dir = folderOf(index, treeKey());
             createFolderIn(dir == null ? index.root : dir);
         });
+        renameFolderItem.addActionListener(e -> {
+            Path dir = treeDirectory(treeKey());
+            if (dir != null && renameFolder != null) renameFolder.accept(dir);
+        });
         removeFolderItem.addActionListener(e -> {
             Path dir = treeDirectory(treeKey());
             if (dir != null && removeFolder != null) removeFolder.accept(dir);
         });
         navigation.tree.setComponentPopupMenu(menu);
+        navigation.tree.registerKeyboardAction(e -> {
+            Path dir = treeDirectory(treeKey());
+            if (dir != null && !dir.equals(index.root) && renameFolder != null) renameFolder.accept(dir);
+        }, KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
         navigation.tree.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -1065,7 +1252,29 @@ final class Library extends JPanel {
         }
         count.setText(matches.size() + " 项");
         list.setListData(matches.toArray());
-        if (!matches.isEmpty()) list.ensureIndexIsVisible(0);
+        applyPendingSelection();
+        if (pendingSelection == null && !matches.isEmpty()) list.ensureIndexIsVisible(0);
+    }
+
+    /** 「定位资源」：列表填好后选中目标项并滚动到可见；单图按相对路径匹配，合图子图按子图名匹配。 */
+    private void applyPendingSelection() {
+        if (pendingSelection == null) return;
+        Object target = pendingSelection;
+        ListModel<Object> model = list.getModel();
+        for (int i = 0; i < model.getSize(); i++) {
+            Object value = model.getElementAt(i);
+            boolean hit = target instanceof Path && value.equals(target)
+                    || target instanceof String && value instanceof AssetIndex.Art
+                    && target.equals(((AssetIndex.Art) value).region);
+            if (hit) {
+                list.setSelectedIndex(i);
+                list.ensureIndexIsVisible(i);
+                pendingSelection = null;
+                return;
+            }
+        }
+        // 合图子图是异步载入的，列表尚未含目标时保留待选项，等 regions 载入后再次 filter() 命中。
+        if (!(scope instanceof Path) || !ResourceTree.pack((Path) scope)) pendingSelection = null;
     }
 
     private Icon thumbnail(Object value) {
@@ -1102,26 +1311,38 @@ final class Library extends JPanel {
      * 又保留 stringFlavor，避免拖到普通文本目标时出现"不支持的格式"。
      */
     static final class ArtTransfer implements Transferable {
-        private final AssetIndex.Art art;
+        private final List<AssetIndex.Art> arts;
 
         ArtTransfer(AssetIndex.Art art) {
-            this.art = art;
+            this(art == null ? Collections.emptyList() : Collections.singletonList(art));
+        }
+
+        ArtTransfer(List<AssetIndex.Art> arts) {
+            this.arts = arts == null ? Collections.emptyList() : new ArrayList<>(arts);
         }
 
         @Override
         public DataFlavor[] getTransferDataFlavors() {
-            return new DataFlavor[]{ART_FLAVOR, DataFlavor.stringFlavor};
+            return new DataFlavor[]{ARTS_FLAVOR, ART_FLAVOR, DataFlavor.stringFlavor};
         }
 
         @Override
         public boolean isDataFlavorSupported(DataFlavor flavor) {
-            return ART_FLAVOR.equals(flavor) || DataFlavor.stringFlavor.equals(flavor);
+            return ARTS_FLAVOR.equals(flavor) || ART_FLAVOR.equals(flavor) || DataFlavor.stringFlavor.equals(flavor);
         }
 
         @Override
         public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
-            if (ART_FLAVOR.equals(flavor)) return art;
-            if (DataFlavor.stringFlavor.equals(flavor)) return art.title();
+            if (ARTS_FLAVOR.equals(flavor)) return arts;
+            if (ART_FLAVOR.equals(flavor)) return arts.isEmpty() ? null : arts.get(0);
+            if (DataFlavor.stringFlavor.equals(flavor)) {
+                StringBuilder text = new StringBuilder();
+                for (AssetIndex.Art art : arts) {
+                    if (text.length() > 0) text.append('\n');
+                    text.append(art.title());
+                }
+                return text.toString();
+            }
             throw new UnsupportedFlavorException(flavor);
         }
     }

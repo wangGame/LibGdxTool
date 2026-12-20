@@ -30,7 +30,8 @@ public class FontDropTest {
         Art font = art("inter-regular-30.fnt");
         Library.ArtTransfer transfer = new Library.ArtTransfer(font);
         DataFlavor[] flavors = transfer.getTransferDataFlavors();
-        assertEquals(2, flavors.length);
+        assertEquals(3, flavors.length);
+        assertTrue(transfer.isDataFlavorSupported(Library.ARTS_FLAVOR));
         assertTrue(transfer.isDataFlavorSupported(Library.ART_FLAVOR));
         assertTrue(transfer.isDataFlavorSupported(DataFlavor.stringFlavor));
         assertSame(font, transfer.getTransferData(Library.ART_FLAVOR));

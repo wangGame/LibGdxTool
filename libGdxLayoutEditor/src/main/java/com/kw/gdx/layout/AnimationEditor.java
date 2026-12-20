@@ -1408,6 +1408,7 @@ final class AnimationEditor extends JPanel {
         dialog.setLocationRelativeTo(owner != null ? owner : this);
         dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
                 KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ImeGuard.disable(dialog);
         SwingUtilities.invokeLater(area::requestFocusInWindow);
         dialog.setVisible(true);
     }
