@@ -67,18 +67,18 @@
 							},
 							"DisabledFileData": {
 								"Type": "Default",
-								"Path": "Default/Button_Disable.png",
+								"Path": "cocos/Default/Button_Disable.png",
 								"Plist": ""
 							},
 							"PressedFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Back.png",
-								"Plist": "gameBilliards/plist/BilliardsCommon.plist"
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
 							},
 							"NormalFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Back.png",
-								"Plist": "gameBilliards/plist/BilliardsCommon.plist"
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
 							},
 							"Scale9Enable": true,
 							"Scale9OriginX": 15,
@@ -142,18 +142,18 @@
 							},
 							"DisabledFileData": {
 								"Type": "Default",
-								"Path": "Default/Button_Disable.png",
+								"Path": "cocos/Default/Button_Disable.png",
 								"Plist": ""
 							},
 							"PressedFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Setting.png",
-								"Plist": "gameBilliards/plist/BilliardsCommon.plist"
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
 							},
 							"NormalFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Setting.png",
-								"Plist": "gameBilliards/plist/BilliardsCommon.plist"
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
 							},
 							"Scale9Enable": true,
 							"Scale9OriginX": 15,
@@ -222,7 +222,7 @@
 					"FileData": {
 						"Type": "PlistSubImage",
 						"Path": "eightBall_Tips_Bg.png",
-						"Plist": "gameBilliards/plist/EightBall.plist"
+						"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 					},
 					"SingleColor": {
 						"R": 150,
@@ -273,7 +273,7 @@
 							"LabelText": "no rule",
 							"LabelBMFontFile_CNB": {
 								"Type": "Normal",
-								"Path": "fonts/frmb-40.fnt",
+								"Path": "cocos/fonts/frmb-40.fnt",
 								"Plist": ""
 							},
 							"AnchorPoint": {
@@ -339,10 +339,6 @@
 					"Scale9Height": 1,
 					"TouchEnable": true,
 					"AnchorPoint": {},
-					"Position": {
-						"X": 1174.0,
-						"Y": 193.0002
-					},
 					"Scale": {
 						"ScaleX": 1.0,
 						"ScaleY": 1.0
@@ -373,7 +369,7 @@
 						{
 							"FileData": {
 								"Type": "Normal",
-								"Path": "gameBilliards/eightBall/eightBall_SliderBar_Cue.png",
+								"Path": "cocos/gameBilliards/eightBall/eightBall_SliderBar_Cue.png",
 								"Plist": ""
 							},
 							"BlendFunc": {
@@ -383,10 +379,6 @@
 							"AnchorPoint": {
 								"ScaleX": 0.5,
 								"ScaleY": 0.5
-							},
-							"Position": {
-								"X": 41.0,
-								"Y": 207.0
 							},
 							"Scale": {
 								"ScaleX": 1.0,
@@ -413,12 +405,16 @@
 								"Y": 349.0
 							},
 							"Name": "powerCue",
-							"ctype": "SpriteObjectData"
+							"ctype": "SpriteObjectData",
+							"Position": {
+								"X": -12.5,
+								"Y": 248.39
+							}
 						},
 						{
 							"FileData": {
 								"Type": "Normal",
-								"Path": "gameBilliards/eightBall/eightBall_Sliderbar_Bg.png",
+								"Path": "cocos/gameBilliards/eightBall/eightBall_Sliderbar_Bg.png",
 								"Plist": ""
 							},
 							"BlendFunc": {
@@ -458,16 +454,20 @@
 								"Y": 283.0
 							},
 							"Position": {
-								"X": -229.5,
-								"Y": 0.0
+								"X": -226.18,
+								"Y": 19.5
 							}
 						}
-					]
+					],
+					"Position": {
+						"X": 1153.72,
+						"Y": 227.86
+					}
 				},
 				{
 					"FileData": {
 						"Type": "Normal",
-						"Path": "gameBilliards/eightBall/eightBall_DeskImage.png",
+						"Path": "cocos/gameBilliards/eightBall/eightBall_DeskImage.png",
 						"Plist": ""
 					},
 					"Scale9OriginX": 317,
@@ -498,7 +498,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_WhiteBack.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 70,
 							"Scale9OriginY": 141,
@@ -544,7 +544,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_BallBag_Bg.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 24,
 							"Scale9OriginY": 164,
@@ -589,7 +589,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Ball_Shadow.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 16,
 							"Scale9OriginY": 16,
@@ -635,7 +635,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_TransparentBall.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"BlendFunc": {
 								"Src": 1,
@@ -686,13 +686,13 @@
 						"ScaleY": 1.0
 					},
 					"Rotation": 343.0,
-					"Position": {
-						"X": 488.5,
-						"Y": 233.0
-					},
 					"Size": {
 						"X": 977.0,
 						"Y": 466.0
+					},
+					"Position": {
+						"X": 535.28,
+						"Y": 365.64
 					}
 				},
 				{
@@ -700,7 +700,7 @@
 					"FileData": {
 						"Type": "PlistSubImage",
 						"Path": "eightBall_FineTurning_Back2.png",
-						"Plist": "gameBilliards/plist/EightBall.plist"
+						"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 					},
 					"Scale9OriginX": 21,
 					"Scale9OriginY": 153,
@@ -783,7 +783,7 @@
 									"FileData": {
 										"Type": "PlistSubImage",
 										"Path": "eightBall_FineTurning_Scale.png",
-										"Plist": "gameBilliards/plist/EightBall.plist"
+										"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 									},
 									"Scale9OriginX": 10,
 									"Scale9OriginY": 142,
@@ -828,7 +828,7 @@
 									"FileData": {
 										"Type": "PlistSubImage",
 										"Path": "eightBall_FineTurning_Scale.png",
-										"Plist": "gameBilliards/plist/EightBall.plist"
+										"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 									},
 									"Scale9OriginX": 10,
 									"Scale9OriginY": 142,
@@ -882,7 +882,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_FineTurning_Tag.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 7,
 							"Scale9OriginY": 5,
@@ -978,7 +978,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_VS_Dial.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 30,
 							"Scale9OriginY": 27,
@@ -1016,7 +1016,7 @@
 									"FileData": {
 										"Type": "PlistSubImage",
 										"Path": "eightBall_Img_VS.png",
-										"Plist": "gameBilliards/plist/EightBall.plist"
+										"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 									},
 									"Scale9OriginX": 12,
 									"Scale9OriginY": 8,
@@ -1061,7 +1061,7 @@
 									"LabelText": "11",
 									"LabelBMFontFile_CNB": {
 										"Type": "Normal",
-										"Path": "fonts/frmb-40.fnt",
+										"Path": "cocos/fonts/frmb-40.fnt",
 										"Plist": ""
 									},
 									"AnchorPoint": {
@@ -1103,7 +1103,7 @@
 									"LabelText": "11",
 									"LabelBMFontFile_CNB": {
 										"Type": "Normal",
-										"Path": "fonts/frmb-40.fnt",
+										"Path": "cocos/fonts/frmb-40.fnt",
 										"Plist": ""
 									},
 									"AnchorPoint": {
@@ -1154,7 +1154,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_UserInf_Bg.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 127,
 							"Scale9OriginY": 29,
@@ -1192,7 +1192,7 @@
 									"LabelText": "other name",
 									"LabelBMFontFile_CNB": {
 										"Type": "Normal",
-										"Path": "fonts/frmb-40.fnt",
+										"Path": "cocos/fonts/frmb-40.fnt",
 										"Plist": ""
 									},
 									"AnchorPoint": {
@@ -1234,7 +1234,7 @@
 									"FileData": {
 										"Type": "PlistSubImage",
 										"Path": "ball_0.png",
-										"Plist": "gameBilliards/plist/EightBall.plist"
+										"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 									},
 									"Scale9OriginX": 16,
 									"Scale9OriginY": 16,
@@ -1278,7 +1278,7 @@
 								{
 									"FileData": {
 										"Type": "Default",
-										"Path": "Default/ImageFile.png",
+										"Path": "cocos/Default/ImageFile.png",
 										"Plist": ""
 									},
 									"Scale9OriginX": 15,
@@ -1323,7 +1323,7 @@
 								{
 									"FileData": {
 										"Type": "Default",
-										"Path": "Default/ImageFile.png",
+										"Path": "cocos/Default/ImageFile.png",
 										"Plist": ""
 									},
 									"Scale9OriginX": 21,
@@ -1378,7 +1378,7 @@
 							"FileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_User2Inf_Bg.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9OriginX": 127,
 							"Scale9OriginY": 29,
@@ -1412,7 +1412,7 @@
 									"LabelText": "other name",
 									"LabelBMFontFile_CNB": {
 										"Type": "Normal",
-										"Path": "fonts/frmb-40.fnt",
+										"Path": "cocos/fonts/frmb-40.fnt",
 										"Plist": ""
 									},
 									"AnchorPoint": {
@@ -1453,7 +1453,7 @@
 									"FileData": {
 										"Type": "PlistSubImage",
 										"Path": "ball_0.png",
-										"Plist": "gameBilliards/plist/EightBall.plist"
+										"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 									},
 									"Scale9OriginX": 16,
 									"Scale9OriginY": 16,
@@ -1497,7 +1497,7 @@
 								{
 									"FileData": {
 										"Type": "Default",
-										"Path": "Default/ImageFile.png",
+										"Path": "cocos/Default/ImageFile.png",
 										"Plist": ""
 									},
 									"Scale9OriginX": 15,
@@ -1542,7 +1542,7 @@
 								{
 									"FileData": {
 										"Type": "Default",
-										"Path": "Default/ImageFile.png",
+										"Path": "cocos/Default/ImageFile.png",
 										"Plist": ""
 									},
 									"Scale9OriginX": 21,
@@ -1600,7 +1600,7 @@
 						{
 							"FileData": {
 								"Type": "Normal",
-								"Path": "gameBilliards/eightBall/eightBall_HighLowPole_Bg.png",
+								"Path": "cocos/gameBilliards/eightBall/eightBall_HighLowPole_Bg.png",
 								"Plist": ""
 							},
 							"Scale9OriginX": 24,
@@ -1639,7 +1639,7 @@
 									"FileData": {
 										"Type": "PlistSubImage",
 										"Path": "eightBall_Small_Whiteball.png",
-										"Plist": "gameBilliards/plist/EightBall.plist"
+										"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 									},
 									"Scale9OriginX": 19,
 									"Scale9OriginY": 19,
@@ -1677,7 +1677,7 @@
 											"FileData": {
 												"Type": "PlistSubImage",
 												"Path": "eightBall_Small_RedPoint.png",
-												"Plist": "gameBilliards/plist/EightBall.plist"
+												"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 											},
 											"Scale9OriginX": 3,
 											"Scale9OriginY": 3,
@@ -1747,17 +1747,17 @@
 							"DisabledFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Menu.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"PressedFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Menu.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"NormalFileData": {
 								"Type": "PlistSubImage",
 								"Path": "eightBall_Btn_Menu.png",
-								"Plist": "gameBilliards/plist/EightBall.plist"
+								"Plist": "cocos/gameBilliards/plist/EightBall.plist"
 							},
 							"Scale9Enable": true,
 							"Scale9OriginX": 15,
@@ -1889,17 +1889,17 @@
 					"TextColor": {},
 					"DisabledFileData": {
 						"Type": "Default",
-						"Path": "Default/Button_Disable.png",
+						"Path": "cocos/Default/Button_Disable.png",
 						"Plist": ""
 					},
 					"PressedFileData": {
 						"Type": "Default",
-						"Path": "Default/Button_Press.png",
+						"Path": "cocos/Default/Button_Press.png",
 						"Plist": ""
 					},
 					"NormalFileData": {
 						"Type": "Default",
-						"Path": "Default/Button_Normal.png",
+						"Path": "cocos/Default/Button_Normal.png",
 						"Plist": ""
 					},
 					"Scale9Enable": true,
@@ -1953,7 +1953,7 @@
 							"LabelText": "watch",
 							"LabelBMFontFile_CNB": {
 								"Type": "Normal",
-								"Path": "fonts/frmb-40.fnt",
+								"Path": "cocos/fonts/frmb-40.fnt",
 								"Plist": ""
 							},
 							"AnchorPoint": {
@@ -2013,23 +2013,24 @@
 			"ctype": "SingleNodeObjectData"
 		},
 		"UsedResources": [
-			"Default/Button_Disable.png",
-			"Default/Button_Normal.png",
-			"Default/Button_Press.png",
-			"Default/ImageFile.png",
-			"fonts/frmb-40.fnt",
-			"fonts/frmb-40.png",
-			"gameBilliards/eightBall/eightBall_DeskImage.png",
-			"gameBilliards/eightBall/eightBall_HighLowPole_Bg.png",
-			"gameBilliards/eightBall/eightBall_Sliderbar_Bg.png",
-			"gameBilliards/eightBall/eightBall_SliderBar_Cue.png",
-			"gameBilliards/plist/BilliardsCommon.plist",
-			"gameBilliards/plist/BilliardsCommon.png",
-			"gameBilliards/plist/EightBall.plist",
-			"gameBilliards/plist/EightBall.png"
+			"cocos/Default/Button_Disable.png",
+			"cocos/Default/Button_Normal.png",
+			"cocos/Default/Button_Press.png",
+			"cocos/Default/ImageFile.png",
+			"cocos/fonts/frmb-40.fnt",
+			"cocos/fonts/frmb-40.png",
+			"cocos/gameBilliards/eightBall/eightBall_DeskImage.png",
+			"cocos/gameBilliards/eightBall/eightBall_HighLowPole_Bg.png",
+			"cocos/gameBilliards/eightBall/eightBall_Sliderbar_Bg.png",
+			"cocos/gameBilliards/eightBall/eightBall_SliderBar_Cue.png",
+			"cocos/gameBilliards/plist/BilliardsCommon.plist",
+			"cocos/gameBilliards/plist/BilliardsCommon.png",
+			"cocos/gameBilliards/plist/EightBall.plist",
+			"cocos/gameBilliards/plist/EightBall.png"
 		],
 		"ctype": "GameFileData"
 	}
 },
-"Type": "Scene"
+"Type": "Scene",
+"ResourceRoot": "assets"
 }

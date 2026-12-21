@@ -1,8 +1,94 @@
 # LibGdxTool
 
+> [!IMPORTANT]
+> **本项目全部使用 Codex 和 WorkBuddy 完成。**
+> **使用「Scene2D Layout Studio」编辑器必须使用本仓库（clone 本仓库并在仓库目录下运行）；脱离本仓库单独拿 exe / jar 运行，不支持全部功能。**
+
 [![Build Status](https://img.shields.io/github/actions/workflow/status/wangGame/LibGdxTool/gradle.yml?branch=master)](https://github.com/wangGame/LibGdxTool/actions)
 
 [![](https://jitpack.io/v/wangGame/LibGdxTool.svg)](https://jitpack.io/#wangGame/LibGdxTool)
+
+![Layout Studio 图标](libGdxLayoutEditor/icons/layout-studio.png)
+
+## Scene2D Layout Studio 编辑说明
+
+> **事先说明：编辑器是本仓库的一部分，依赖仓库内的 `assets/`、`libGdxLayoutEditor/`、`libGdx/` 等模块以及仓库相对路径约定。必须 clone 本仓库并在本仓库中使用；脱离本仓库运行不支持全部功能。**
+
+### 启动
+
+```bash
+# 在仓库根目录执行（推荐 JDK 21）
+JAVA_HOME=<JDK21 目录> ./gradlew :libGdxLayoutEditor:run
+
+# JDK 21 jpackage 打包免安装运行目录 + zip（不需要 WiX）
+JAVA_HOME=<JDK21 目录> ./gradlew :libGdxLayoutEditor:zipJpackage
+# 产物：libGdxLayoutEditor/build/jpackage/dist/LibGdxLayoutEditor-3.0.0-windows-x64.zip
+# 解压后运行 LibGdxLayoutEditor/LibGdxLayoutEditor.exe
+```
+
+运行目录解压后有三种指定仓库的方式（优先级从高到低）：
+
+1. 启动参数：`LibGdxLayoutEditor.exe D:/java/LibGdxTool`
+2. 环境变量：`LAYOUT_STUDIO_REPO=D:/java/LibGdxTool`
+3. 从仓库根目录启动，程序会自动向上识别含 `assets/`、`libGdxLayoutEditor/`、`settings.gradle` 的目录
+
+三者都没有时只显示空白首页，不会自动扫描磁盘；首页可以「打开已有项目」再选目录。
+
+### 首页与布局编辑
+
+- 「创建项目」在指定位置新建项目目录；「打开 JSON」打开单个布局；「空白画布」新建布局；首页也列出最近打开的项目。
+- 顶部工具栏保留常用按钮；只有「导入 CSD / 导出 CSD / 导入 PSD / PS 切图（烘焙效果）」收在「导入导出 ▾」二级菜单里，其余按钮直接可见。
+- 布局文件名以 `.layout.json` 结尾；左侧「布局」面板支持 + 目录 / + 场景、移动、重命名，只显示布局文件。
+- 从右侧资源面板拖图片到画布是**新增节点**，不会替换已有节点；要换图请在属性面板的纹理行选择或拖入。
+- 画布中可点选、Shift 多选、拖动；右键或中键平移，滚轮缩放。场景树可锁定节点（点击穿透到子节点），支持 Group / 取消 Group、包裹（wrap）、对齐、参考线与分辨率设置。
+- 改尺寸 / 缩放 / 锚点时锚点位置保持不变，只有显式修改位置框才会重新定位。
+- Ctrl+S 保存，Ctrl+Shift+S 另存为，Ctrl+Z / Ctrl+Y 撤销重做，F5 刷新目录（会感知外部新增 / 删除的文件）。
+- 「检查」检查布局问题，「资源提示」列出找不到的资源；「完成导出」只复制布局实际用到的资源，不会带出未使用图片。
+
+### 资源、合图与九宫格
+
+- 资源面板支持多级目录：新建文件夹、F2 或右键重命名目录（会同步改写所有布局引用和合图 `Images[].Source`）、删除文件 / 空目录。
+- 新建合图：把单图、整个目录或多选图片拖到合图文件上，可导出 `.atlas.json` / `.plist` / `.png`；合图子图可以定位、移除。
+- 属性面板纹理行的「定位」按钮会在资源面板展开并选中对应图片或合图子图。
+- 节点九宫格：选中节点点「九宫格」调整边距并实时预览；资源图片右键「九宫格压缩导出」可把大图四角拼成小 PNG，同时导出同名参数 JSON（`Scale9Enable / OriginX / OriginY / Width / Height`）。
+
+### PSD 与切图（含图层效果烘焙）
+
+编辑器提供三种 PSD 入口，按效果保真度从高到低：
+
+1. **「PS 切图（烘焙效果）」【推荐】**：在「导入导出 ▾」菜单里。选择含 `.psd` 的目录后，编辑器**后台自动调用本机 Photoshop** 执行切图脚本，**无需手动打开 PS**，进程跑完自动退出。图层样式（投影 / 内阴影 / 外发光 / 描边 / 斜面浮雕）由 Photoshop 原生烘焙进 PNG，与设计稿一致；图层蒙版、不透明度也一并烘焙。需要本机安装 Photoshop（支持 CS6～2026，非标准路径可用环境变量 `LAYOUT_STUDIO_PS` 指向 `Photoshop.exe`）。
+2. **手动 PS 脚本**：在 Photoshop 中打开 PSD，执行 `libGdxLayoutEditor/tools/PsdSliceLayout.jsx`（文件 → 脚本 → 浏览）。效果烘焙逻辑与上面完全相同，适合想手动挑图层的情况。
+3. **「导入 PSD」**：纯 Java 转换（`java-psd-library`），**不渲染图层样式**，只适合没有蒙版 / 透明度和复杂效果的简单设计稿；有投影 / 描边的按钮、带透明蒙版的图请用前两种。
+
+脚本产物：**布局 JSON 与 PSD 同级**（`<名>.layout.json`），**图片放在与 PSD 同名的一级目录**（`<名>/*.png`）。切完点编辑器「刷新目录」即可扫描到；旧的切图描述 JSON 仍可由「导入切图」兼容转换。脚本对每个图层用的是 `layer.bounds` 定位 + 隔离后 `mergeVisible` 烘焙样式 + 裁剪到边界，所以 PNG 尺寸精确包含效果扩散的边距，坐标按左下原点写入，与 Cocos 一致。
+
+### 动画与代码生成
+
+- 「动画…」给选中节点配置 Action；「动画预览…」可预览 Spine / 粒子效果（共用编辑器唯一 GL 上下文）。
+- 属性面板底部「加动画调用」「加点击监听」用于手动标记节点；只有被标记的节点才会出现在「生成代码」结果里。点击监听生成空的 `DmnOrdinaryButtonListener.clicked(...)` 回调（`// TODO` 处补业务），动画标记生成对应的 `addAction(...)`。
+- 「生成代码」弹窗有两个标签页：「完整 Dialog 类」和「initView 片段」，可复制或保存为 `.java`。生成格式参照 dominoes 的 `findActor` 加载方式。
+- 「导出 CSD / 导入 CSD」与 Cocos Studio 布局互转，原 JSON 布局不受影响。
+
+### 二次开发
+
+源码在 `libGdxLayoutEditor/src/main/java/com/kw/gdx/layout/`，**按功能分成 9 个包**，测试在 `src/test/java/com/kw/gdx/layout/` 下按同样的包组织，看一个类就能在同包目录找到它的测试。每个包的 `package-info.java` 有一句话职责说明，建议从这个文件开始读。
+
+| 包 | 职责 | 建议阅读顺序 |
+| --- | --- | --- |
+| `core` | 数据模型：布局文档 `LayoutDocument.Node`、坐标 `Pose`、撤销 `History`、预制体、动画数据 `LayoutAnim`、代码生成标记 | ① 从这里入门 |
+| `canvas` | 画布与渲染：唯一 LWJGL 画布 `Board`、离屏场景 `PreviewScene`、外观工厂 `Artwork`、标尺、场景树 | ② 看布局怎么显示 |
+| `asset` | 资源与合图：资源索引 `AssetIndex`、目录/文件增删改名、合图 `AtlasManifest`、图片导入 | ③ 看资源怎么管理 |
+| `edit` | 编辑操作：对齐 `Arrange`、层级 `LayerOrder`、重挂载 `Reparent`、静态检查 `LayoutAudit` | ④ 看节点怎么改 |
+| `ui` | Swing 面板与样式：属性面板 `PropertiesPanel`、资源面板 `Library`、布局树、弹窗 `Dialogs`、配色 `Style` | ⑤ 看界面怎么拼 |
+| `animation` | 动画配置面板 `AnimationEditor`、Spine/粒子离屏预览 `AnimationPreview(Dialog)` | ⑥ |
+| `io` | 格式转换：CSD / PSD / 后台 PS 切图 `PsBatch`、九宫格、完成导出 `FinalExport` | ⑦ |
+| `codegen` | 生成 dominoes 风格 Java：`LayoutCodeGen`、`CodeDialog` | ⑧ |
+| `util` | 输入法防护、系统文件管理器、最近项目、自动保存 / 草稿恢复 | ⑨ |
+
+根包 `com.kw.gdx.layout` 只保留入口 `LayoutStudio`（用 `// ════ 一、… ════` 按职责分成 8 个区：入口工具 / 场景树 / 项目首页 / 布局树 / 属性状态 / 资源合图 / 导入导出 / 动画代码）。`PreviewCheck` 也在根包，由 `checkLayouts` 任务调用。
+
+- `./gradlew :libGdxLayoutEditor:test` 跑单元测试（222 项）；`:libGdxLayoutEditor:checkLayouts` 用桌面 OpenGL 渲染检查布局。
+- 图标源文件由 `libGdxLayoutEditor/tools/GenerateIcon.java` 生成（JDK 21 直接 `java GenerateIcon.java <输出目录>`），产物在 `libGdxLayoutEditor/icons/` 与 `src/main/resources/com/kw/gdx/layout/`。
 
 ## 发布状态 (GitHub Packages)
 

@@ -1,0 +1,217 @@
+{
+"Name": "1_2_3_reset",
+"Type": "Scene",
+"Version": "3.10.0.0",
+"Content": {
+	"Content": {
+		"ctype": "GameFileData",
+		"UsedResources": [],
+		"AnimationList": [],
+		"Animation": {
+			"Duration": 0,
+			"Speed": 1,
+			"Timelines": [],
+			"ctype": "TimelineActionData"
+		},
+		"ObjectData": {
+			"Name": "Root",
+			"ctype": "SingleNodeObjectData",
+			"Size": {
+				"X": 1080.0,
+				"Y": 1920.0
+			},
+			"Children": [
+				{
+					"Name": "bg",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "Normal",
+						"Path": "1_2_3_reset/bg.png",
+						"Plist": ""
+					},
+					"Size": {
+						"X": 1080.0,
+						"Y": 1920.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 540.0,
+						"Y": 960.0
+					}
+				},
+				{
+					"Name": "mask",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/mask.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 1080.0,
+						"Y": 1920.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 540.0,
+						"Y": 960.0
+					}
+				},
+				{
+					"Name": "floor_wind",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/floor_wind.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 970.0,
+						"Y": 758.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 540.0,
+						"Y": 950.0
+					}
+				},
+				{
+					"Name": "floor_wind_1",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/floor_wind_1.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 770.0,
+						"Y": 107.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 540.0,
+						"Y": 1294.5
+					}
+				},
+				{
+					"Name": "close",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/close.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 104.0,
+						"Y": 104.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 987.0,
+						"Y": 1296.0
+					}
+				},
+				{
+					"Name": "are_you_su",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/are_you_su.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 472.0,
+						"Y": 57.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 538.0,
+						"Y": 1294.5
+					}
+				},
+				{
+					"Name": "once_reset",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/once_reset.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 828.0,
+						"Y": 129.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 544.0,
+						"Y": 1056.5
+					}
+				},
+				{
+					"Name": "com_btn_re",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/com_btn_re.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 624.0,
+						"Y": 170.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 540.0,
+						"Y": 790.0
+					}
+				},
+				{
+					"Name": "reset",
+					"ctype": "SpriteObjectData",
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "1_2_3_reset/reset.png",
+						"Plist": "atlas/Atlas.plist"
+					},
+					"Size": {
+						"X": 202.0,
+						"Y": 64.0
+					},
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 540.0,
+						"Y": 795.0
+					}
+				}
+			]
+		}
+	}
+}
+}

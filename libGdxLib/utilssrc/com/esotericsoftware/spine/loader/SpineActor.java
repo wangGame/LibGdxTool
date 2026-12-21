@@ -21,6 +21,7 @@ import com.esotericsoftware.spine.SkeletonData;
 import com.esotericsoftware.spine.SkeletonRenderer;
 import com.esotericsoftware.spine.SkeletonRendererDebug;
 import com.esotericsoftware.spine.Skin;
+import com.esotericsoftware.spine.Slot;
 import com.esotericsoftware.spine.attachments.ActorAttachment;
 import com.esotericsoftware.spine.attachments.AtlasAttachmentLoader;
 import com.esotericsoftware.spine.attachments.Attachment;
@@ -87,6 +88,20 @@ public class SpineActor extends Actor {
             assetamnagerinstance.finishLoading();
         }
         init(path);
+    }
+
+    /**
+     * 直接使用外部加载好的 SkeletonData 与渲染器创建（预览工具等不依赖游戏 Asset 单例的场景）。
+     */
+    public SpineActor(SkeletonData data, SkeletonRenderer renderer) {
+        if (data == null) throw new IllegalArgumentException("SkeletonData cannot be null.");
+        this.path = null;
+        this.renderer = renderer == null ? new SkeletonRenderer() : renderer;
+        this.skeleton = new Skeleton(data);
+        this.animData = new AnimationStateData(data);
+        this.state = new AnimationState(animData);
+        this.rootBoneScaleX = skeleton.getRootBone().getScaleX();
+        this.rootBoneScaleY = skeleton.getRootBone().getScaleY();
     }
 
     public void flushAsset(){
@@ -303,50 +318,94 @@ public class SpineActor extends Actor {
 //        skeleton.setFlipY(false);
     }
 
-    public void updateAttribute(String name,String TexturePath) {
-        updateAttribute(name,Asset.getAsset().getTexture(TexturePath));
+    public int updateAttribute(String name, String texturePath) {
+        return updateAttribute(name, Asset.getAsset().getTexture(texturePath));
     }
 
-    public void updateAttribute(String name, Texture texture) {
-        updateAttribute(name,new TextureRegion(texture));
+    public int updateAttribute(String name, Texture texture) {
+        if (texture == null) return 0;
+        return updateAttribute(name, new TextureRegion(texture));
     }
 
-    public void updateAttribute(String name,TextureRegion re){
-        SkeletonData data = skeleton.getData();
-        Array<Skin> skins = data.getSkins();
-        for (Skin skin1 : skins) {
-            Array<Skin.SkinEntry> attachments = skin1.getAttachments();
-            for (Skin.SkinEntry attachment : attachments) {
-                Attachment attachment1 = attachment.getAttachment();
-                if (attachment1.getName().endsWith(name)) {
-                    if (attachment1 instanceof RegionAttachment) {
-                        RegionAttachment attachment2 = (RegionAttachment) (attachment1);
-                        attachment2.setRegion(re);
-                        attachment2.resetSize();
-                        attachment2.updateRegion();
-                    }else if (attachment1 instanceof MeshAttachment){
-                        MeshAttachment attachment2 = (MeshAttachment) attachment1;
-                        attachment2.setRegion(re);
-                        attachment2.resetSize();
-                        attachment2.updateRegion();
+    /**
+     * 按附件名或皮肤占位名替换 Spine 附件贴图，支持 RegionAttachment 与 MeshAttachment。
+     * 先按完整名称精确匹配；没有精确匹配时再兼容旧的结尾匹配（例如 "images/head" 用 "head" 命中）。
+     * 名称可带 .png / .jpg / .jpeg 扩展名。
+     *
+     * @return 被替换的附件数量
+     */
+    public int updateAttribute(String name, TextureRegion re) {
+        if (name == null || re == null || skeleton == null) return 0;
+        String key = name.trim();
+        if (key.isEmpty()) return 0;
+        String base = stripImageExtension(key);
+        int changed = 0;
+        for (int pass = 0; pass < 2 && changed == 0; pass++) {
+            boolean exact = pass == 0;
+            for (Skin skin : skeleton.getData().getSkins()) {
+                Array<Skin.SkinEntry> attachments = skin.getAttachments();
+                for (Skin.SkinEntry entry : attachments) {
+                    Attachment attachment = entry.getAttachment();
+                    if (!matches(entry.getName(), attachment, key, base, exact)) continue;
+                    if (attachment instanceof RegionAttachment) {
+                        RegionAttachment region = (RegionAttachment) attachment;
+                        region.setRegion(re);
+                        region.resetSize();
+                        region.updateRegion();
+                        changed++;
+                    } else if (attachment instanceof MeshAttachment) {
+                        MeshAttachment mesh = (MeshAttachment) attachment;
+                        mesh.setRegion(re);
+                        mesh.resetSize();
+                        mesh.updateRegion();
+                        changed++;
                     }
                 }
             }
         }
+        return changed;
     }
 
-    public void updateAttribute(String name, ActorAttachment actorAttachment) {
-        SkeletonData data = skeleton.getData();
-        Array<Skin> skins = data.getSkins();
-        for (Skin skin1 : skins) {
-            Array<Skin.SkinEntry> attachments = skin1.getAttachments();
-            for (Skin.SkinEntry attachment : attachments) {
-                Attachment attachment1 = attachment.getAttachment();
-                if (attachment1.getName().endsWith(name)) {
-                    attachment.setAttachment(actorAttachment);
+    public int updateAttribute(String name, ActorAttachment actorAttachment) {
+        if (name == null || actorAttachment == null || skeleton == null) return 0;
+        String key = name.trim();
+        if (key.isEmpty()) return 0;
+        String base = stripImageExtension(key);
+        int changed = 0;
+        for (int pass = 0; pass < 2 && changed == 0; pass++) {
+            boolean exact = pass == 0;
+            for (Skin skin : skeleton.getData().getSkins()) {
+                for (Skin.SkinEntry entry : skin.getAttachments()) {
+                    if (!matches(entry.getName(), entry.getAttachment(), key, base, exact)) continue;
+                    Attachment previous = entry.getAttachment();
+                    entry.setAttachment(actorAttachment);
+                    if (previous != null && previous != actorAttachment) {
+                        for (Slot slot : skeleton.getSlots())
+                            if (slot.getAttachment() == previous) slot.setAttachment(actorAttachment);
+                    }
+                    changed++;
                 }
             }
         }
+        return changed;
+    }
+
+    private static String stripImageExtension(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        for (String ext : new String[]{".png", ".jpg", ".jpeg"})
+            if (lower.endsWith(ext)) return name.substring(0, name.length() - ext.length());
+        return name;
+    }
+
+    private static boolean matches(String entryName, Attachment attachment, String key, String base, boolean exact) {
+        return nameMatches(entryName, key, base, exact)
+                || attachment != null && nameMatches(attachment.getName(), key, base, exact);
+    }
+
+    private static boolean nameMatches(String value, String key, String base, boolean exact) {
+        if (value == null) return false;
+        if (exact) return value.equals(key) || value.equals(base);
+        return value.endsWith(key) || !base.equals(key) && value.endsWith(base);
     }
 
 

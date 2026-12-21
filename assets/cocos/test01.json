@@ -1,0 +1,25 @@
+{
+"Version": "3.10.0.0",
+"Name": "Layout",
+"Content": {
+	"Content": {
+		"UsedResources": [],
+		"AnimationList": [],
+		"Animation": {
+			"Duration": 0,
+			"Speed": 1,
+			"Timelines": [],
+			"ctype": "TimelineActionData"
+		},
+		"ObjectData": {
+			"ctype": "SingleNodeObjectData",
+			"Name": "Root",
+			"Size": {
+				"X": 720,
+				"Y": 1280
+			}
+		}
+	}
+},
+"ResourceRoot": "assets"
+}

@@ -18,7 +18,7 @@
 					"FileData": {
 						"Type": "MarkedSubImage",
 						"Path": "loadingscreen/white_bg.png",
-						"Plist": "gameplist.plist"
+						"Plist": "cocos/gameplist.plist"
 					},
 					"Scale9Enable": true,
 					"Scale9OriginX": 10,
@@ -64,7 +64,7 @@
 					"FileData": {
 						"Type": "MarkedSubImage",
 						"Path": "gameloading/loading1.png",
-						"Plist": "gameplist.plist"
+						"Plist": "cocos/gameplist.plist"
 					},
 					"BlendFunc": {
 						"Src": 1,
@@ -98,8 +98,8 @@
 					"Name": "gloading_line",
 					"ctype": "SpriteObjectData",
 					"Position": {
-						"X": 0.0,
-						"Y": 1111.0
+						"X": 121.35,
+						"Y": 817.42
 					}
 				}
 			],
@@ -111,11 +111,12 @@
 			"ctype": "SingleNodeObjectData"
 		},
 		"UsedResources": [
-			"gameplist.plist",
-			"gameplist.png"
+			"cocos/gameplist.plist",
+			"cocos/gameplist.png"
 		],
 		"ctype": "GameFileData"
 	}
 },
-"Type": "Scene"
+"Type": "Scene",
+"ResourceRoot": "assets"
 }

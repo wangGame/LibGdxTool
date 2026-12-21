@@ -63,7 +63,7 @@
 							"FileData": {
 								"Type": "MarkedSubImage",
 								"Path": "rate/popups_bg.png",
-								"Plist": "otherplist.plist"
+								"Plist": "cocos/otherplist.plist"
 							},
 							"Scale9Enable": true,
 							"Scale9OriginX": 95,
@@ -106,7 +106,7 @@
 							"FileData": {
 								"Type": "MarkedSubImage",
 								"Path": "noads/noads.png",
-								"Plist": "noads.plist"
+								"Plist": "cocos/noads.plist"
 							},
 							"BlendFunc": {
 								"Src": 1,
@@ -138,20 +138,20 @@
 								"ScaleX": 1.5,
 								"ScaleY": 1.0
 							},
-							"Position": {
-								"X": 128.27664,
-								"Y": 242.0
-							},
 							"AnchorPoint": {
 								"ScaleX": 0.0,
 								"ScaleY": 0.0
+							},
+							"Position": {
+								"X": 164.2,
+								"Y": 401.66
 							}
 						},
 						{
 							"FileData": {
 								"Type": "MarkedSubImage",
 								"Path": "noads/OK.png",
-								"Plist": "noads.plist"
+								"Plist": "cocos/noads.plist"
 							},
 							"BlendFunc": {
 								"Src": 1,
@@ -209,13 +209,14 @@
 			"ctype": "SingleNodeObjectData"
 		},
 		"UsedResources": [
-			"noads.plist",
-			"noads.png",
-			"otherplist.plist",
-			"otherplist.png"
+			"cocos/noads.plist",
+			"cocos/noads.png",
+			"cocos/otherplist.plist",
+			"cocos/otherplist.png"
 		],
 		"ctype": "GameFileData"
 	}
 },
-"Type": "Scene"
+"Type": "Scene",
+"ResourceRoot": "assets"
 }

@@ -1,46 +1,110 @@
 package com.kw.gdx.layout;
+import com.kw.gdx.layout.edit.LayerOrder.Move;
+import static com.kw.gdx.layout.ui.Style.ACTIVE;
+import static com.kw.gdx.layout.ui.Style.BACK;
+import static com.kw.gdx.layout.ui.Style.BLUE;
+import static com.kw.gdx.layout.ui.Style.BODY;
+import static com.kw.gdx.layout.ui.Style.BOLD;
+import static com.kw.gdx.layout.ui.Style.DIM;
+import static com.kw.gdx.layout.ui.Style.GOLD;
+import static com.kw.gdx.layout.ui.Style.LINE;
+import static com.kw.gdx.layout.ui.Style.MINT;
+import static com.kw.gdx.layout.ui.Style.PANEL;
+import static com.kw.gdx.layout.ui.Style.SMALL;
+import static com.kw.gdx.layout.ui.Style.TEXT;
+import static com.kw.gdx.layout.ui.Style.button;
+import static com.kw.gdx.layout.ui.Style.divider;
+import static com.kw.gdx.layout.ui.Style.field;
+import static com.kw.gdx.layout.ui.Style.label;
+import static com.kw.gdx.layout.ui.Style.panel;
+import static com.kw.gdx.layout.ui.Style.primary;
+import static com.kw.gdx.layout.ui.Style.row;
+import static com.kw.gdx.layout.ui.Style.scroll;
 
-import static com.kw.gdx.layout.Style.ACTIVE;
-import static com.kw.gdx.layout.Style.BACK;
-import static com.kw.gdx.layout.Style.BODY;
-import static com.kw.gdx.layout.Style.BOLD;
-import static com.kw.gdx.layout.Style.DIM;
-import static com.kw.gdx.layout.Style.GOLD;
-import static com.kw.gdx.layout.Style.LINE;
-import static com.kw.gdx.layout.Style.MINT;
-import static com.kw.gdx.layout.Style.PANEL;
-import static com.kw.gdx.layout.Style.SMALL;
-import static com.kw.gdx.layout.Style.TEXT;
-import static com.kw.gdx.layout.Style.button;
-import static com.kw.gdx.layout.Style.field;
-import static com.kw.gdx.layout.Style.label;
-import static com.kw.gdx.layout.Style.panel;
-import static com.kw.gdx.layout.Style.row;
-import static com.kw.gdx.layout.Style.scroll;
+import com.kw.gdx.layout.LayoutStudio;
+import com.kw.gdx.layout.animation.AnimationEditor;
+import com.kw.gdx.layout.animation.AnimationPreviewDialog;
+import com.kw.gdx.layout.asset.AssetFiles;
+import com.kw.gdx.layout.asset.AssetFolders;
+import com.kw.gdx.layout.asset.AssetIndex;
+import com.kw.gdx.layout.asset.AtlasExport;
+import com.kw.gdx.layout.asset.AtlasManifest;
+import com.kw.gdx.layout.asset.ImageImport;
+import com.kw.gdx.layout.asset.ResourceReferences;
+import com.kw.gdx.layout.canvas.Artwork;
+import com.kw.gdx.layout.canvas.Board;
+import com.kw.gdx.layout.canvas.DeviceFrame;
+import com.kw.gdx.layout.canvas.PreviewScene;
+import com.kw.gdx.layout.canvas.Ruler;
+import com.kw.gdx.layout.canvas.SceneTree;
+import com.kw.gdx.layout.codegen.CodeDialog;
+import com.kw.gdx.layout.codegen.LayoutCodeGen;
+import com.kw.gdx.layout.core.CodeGenMarks;
+import com.kw.gdx.layout.core.History;
+import com.kw.gdx.layout.core.LayoutAnim;
+import com.kw.gdx.layout.core.LayoutDocument;
+import com.kw.gdx.layout.core.LayoutDocument.Node;
+import com.kw.gdx.layout.core.LayoutFile;
+import com.kw.gdx.layout.core.Pose;
+import com.kw.gdx.layout.core.Prefab;
+import com.kw.gdx.layout.edit.Arrange;
+import com.kw.gdx.layout.edit.LayerOrder;
+import com.kw.gdx.layout.edit.Reparent;
+import com.kw.gdx.layout.io.CsdFormat;
+import com.kw.gdx.layout.io.FinalExport;
+import com.kw.gdx.layout.io.NinePatchShrinkDialog;
+import com.kw.gdx.layout.io.PsBatch;
+import com.kw.gdx.layout.io.PsdFormat;
+import com.kw.gdx.layout.io.SlicedImportFormat;
+import com.kw.gdx.layout.ui.AuditReport;
+import com.kw.gdx.layout.ui.Dialogs;
+import com.kw.gdx.layout.ui.GuideDialog;
+import com.kw.gdx.layout.ui.LayoutBrowser;
+import com.kw.gdx.layout.ui.Library;
+import com.kw.gdx.layout.ui.PropertiesPanel;
+import com.kw.gdx.layout.ui.RuntimePanel;
+import com.kw.gdx.layout.ui.Style;
+import com.kw.gdx.layout.ui.WelcomePanel;
+import com.kw.gdx.layout.util.AutoSave;
+import com.kw.gdx.layout.util.ImeGuard;
+import com.kw.gdx.layout.util.RecentProjects;
+import com.kw.gdx.layout.util.RecoveryDraft;
+import com.kw.gdx.layout.util.SystemFiles;
+
+
+
 
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
+import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.backends.lwjgl.LwjglCanvas;
-import com.kw.gdx.layout.LayerOrder.Move;
-import com.kw.gdx.layout.LayoutDocument.Node;
 
 import java.awt.BorderLayout;
 import java.awt.Canvas;
+import java.awt.CardLayout;
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.EventQueue;
+import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -58,17 +122,15 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JFileChooser;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
@@ -76,31 +138,72 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.TransferHandler;
-import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 
+/**
+ * 编辑器顶层主窗口：组合项目首页、布局树、场景树、属性面板、资源面板和唯一的 LWJGL 画布；负责项目打开 / 刷新、布局编辑与保存、拖放插入、撤销重做、导入导出、九宫格、动画和代
+ * 码生成等完整流程。
+ */
 public final class LayoutStudio extends JFrame {
     private final JLabel project = label("选择项目或 assets 目录", BODY, DIM);
     private final JLabel title = label("未命名", BOLD, TEXT);
     private final JLabel zoom = label("100%", BODY, MINT);
     private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移", SMALL, DIM);
     private final JLabel count = label("", SMALL, DIM);
+    private final JLabel infoProject = label("未选择项目", SMALL, TEXT);
+    private final JLabel infoLayout = label("未打开", SMALL, TEXT);
+    private final JLabel infoCanvas = label("—", SMALL, TEXT);
+    private final JLabel infoSelection = label("未选中", SMALL, DIM);
+    private final JLabel infoNodes = label("0", SMALL, TEXT);
+    private final JLabel infoZoom = label("100%", SMALL, MINT);
+    private final JLabel infoState = label("就绪", SMALL, DIM);
     private final JTextField filter = field();
     private final Map<Node, TreePath> paths = new IdentityHashMap<>();
+    /** 场景树里锁定的节点：不能被点选 / 选中，点击会穿透到它的子节点或下层节点。只在当前会话生效。 */
+    private final Set<Node> locked = Collections.newSetFromMap(new IdentityHashMap<>());
+    private Node menuNode;
     private final LwjglCanvas gl;
     private final Library library;
-    private RuntimePanel runtime;    private final JButton check = button("检查", this::audit);
+    private final Board board = new Board(this::select, this::error, this::zoomChanged);
+    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
+    private final SceneTree tree = new SceneTree(this::focusNode);
+    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
+    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
+    private final JButton save = button("保存", () -> save(false));
+    private final JButton check = button("检查", this::audit);
+    private final JButton problems = button("资源提示", this::warnings);
+    private RuntimePanel runtime;
     private AssetIndex index;
-    private boolean loading;    private final JButton problems = button("资源提示", this::warnings);
+    private boolean loading;
     private LayoutFile file;
-    private LayoutStudio() {
+    private final AutoSave autoSave = new AutoSave(RecoveryDraft.FOLDER, this::warning);
+    private final javax.swing.Timer draftTimer = new javax.swing.Timer(15000, e -> captureDraft());
+    private RecoveryDraft restoring;
+    private String restoredName;
+    /** 最近打开的项目，启动时只读本机记录，不扫描任何目录。 */
+    private final RecentProjects recent;
+    private final CardLayout pages = new CardLayout();
+    private final JPanel content = new JPanel(pages);
+    private final WelcomePanel welcome;
+    /** 当前显示的是启动首页（欢迎页）还是编辑器。 */
+    private boolean welcomeShown;
+    /** 动画预览弹窗（Spine / 粒子，离屏渲染到编辑器唯一 GL 上下文）。 */
+    private AnimationPreviewDialog animationPreview;
+
+    private LayoutStudio(RecentProjects recent) {
         super("Scene2D Layout Studio");
+        java.awt.Image icon = LayoutStudio.class.getResource("layout-studio.png") == null
+                ? null : Toolkit.getDefaultToolkit().getImage(LayoutStudio.class.getResource("layout-studio.png"));
+        if (icon != null) setIconImage(icon);
+        this.recent = recent;
 
         LwjglApplicationConfiguration.disableAudio = true;
         LwjglApplicationConfiguration config = new LwjglApplicationConfiguration();
@@ -127,8 +230,29 @@ public final class LayoutStudio extends JFrame {
             tree.scrollPathToVisible(path);
         };
         properties.confirmRename = this::confirmRename;
+        // 字体选择器：字体列表与切换动作由项目状态实时提供（base 随布局变化）
+        properties.fontSources = () -> {
+            AssetIndex current = index;
+            if (current == null || board.scene == null) return java.util.Collections.emptyList();
+            return current.fonts(board.scene.base);
+        };
+        properties.fontChange = this::changeFont;
+        properties.fontDrop = this::dropFont;
+        // 纹理选择器：项目内单图 + 合图子图，切换同样复用 History 与 GL 线程
+        properties.textureSources = () -> {
+            AssetIndex current = index;
+            return current == null ? java.util.Collections.emptyList() : current.textures();
+        };
+        properties.textureChange = this::changeTexture;
+        properties.textureDrop = this::dropTexture;
+        properties.textureLocate = this::locateTexture;
+        properties.codeGenToggle = this::toggleCodeGen;
         properties.restore.addActionListener(e -> restoreSize());
-        board.live = properties::refresh;
+        board.locked = node -> locked.contains(node);
+        board.live = () -> {
+            properties.refresh();
+            refreshInfo();
+        };
         board.validate = properties::apply;
         board.committed = () -> {
             properties.refresh();
@@ -148,47 +272,97 @@ public final class LayoutStudio extends JFrame {
             if (key == com.badlogic.gdx.Input.Keys.Y) step(true);
         };
         shortcut("control G", () -> arrange(-1));
+        shortcut("F5", this::refreshProject);
         shortcut("DELETE", this::deleteFromKeyboard);
         shortcut("control S", () -> save(false));
         shortcut("control shift S", () -> save(true));
         shortcut("control Z", () -> step(false));
         shortcut("control Y", () -> step(true));
         updateHistory();
-        library = new Library(canvas, this::place, this::message);
+        library = new Library(canvas, this::place, this::message, this::createAtlas, this::addSingleToAtlas,
+                this::removeFromAtlas, this::newFolder, this::deleteFolder,
+                new Library.ImageDrop() {
+                    @Override
+                    public void canvas(List<Path> files, Point drop, Path folder) {
+                        dropImagesOnCanvas(files, drop, folder);
+                    }
+
+                    @Override
+                    public void atlas(java.util.List<Path> files, Path target) {
+                        dropImagesIntoAtlas(files, target);
+                    }
+
+                    @Override
+                    public void folder(java.util.List<Path> files, Path folder) {
+                        dropImagesIntoFolder(files, folder);
+                    }
+                }, this::deleteResourceFile, this::renameAssetFolder, this::ninePatchExport);
+        library.findReferences = this::findReferences;
 
         JPanel main = panel(BACK, 1);
-        setContentPane(main);
 
         //top bar
         JPanel bar = panel(PANEL, 14);
         bar.setBorder(new EmptyBorder(10, 12, 10, 12));
         //editor name
-        JLabel brand = label("Layout Studio", BOLD, MINT);
+        JLabel brand = label("◆  Layout Studio", BOLD, MINT);
         brand.setBorder(new EmptyBorder(0, 4, 0, 10));
+        JButton home = primary("项目首页", this::home);
+        home.setToolTipText("返回首页：创建项目 / 打开已有项目，并查看最近打开的项目");
+        JButton create = button("创建项目", this::createProject);
+        create.setToolTipText("输入项目名称并选择存放目录，在该目录下新建项目并打开");
         bar.add(
                 row(
-                        brand, button("打开项目", () -> choose(true)),
+                        brand, divider(),
+                        home,
+                        create,
                         button("打开 JSON", () -> choose(false)),
                         button("空白画布", () -> open(null))
                 ),
                 BorderLayout.WEST);
         bar.add(project);
+        JButton refresh = button("刷新目录", this::refreshProject);
+        refresh.setToolTipText("重新扫描项目目录（F5）：外部新增 / 删除的图片、布局、字体等会立即出现在资源与布局列表中；当前画布不会被重新加载");
+        // 只把 PSD / CSD 这类格式互转收进二级菜单，其余操作仍直接放在顶部。
+        JPopupMenu formatMenu = new JPopupMenu();
+        formatMenu.setLightWeightPopupEnabled(false);
+        menuItem(formatMenu, "导入 CSD", "把 Cocos Studio .csd 转成当前可编辑的布局 JSON", this::importCsd);
+        menuItem(formatMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
+        formatMenu.addSeparator();
+        menuItem(formatMenu, "恢复草稿…", "打开上次异常退出时自动保存的布局副本", () -> recover(false));
+        menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（纯 Java，不烘焙图层样式）", this::importPsd);
+        menuItem(formatMenu, "PS 切图（烘焙效果）", "后台调用本机 Photoshop 切图：投影 / 内阴影 / 描边等图层样式由 PS 原生烘焙进 PNG，无需手动打开 PS", this::importPsdViaPhotoshop);
+        JButton formatMore = button("导入导出 ▾");
+        formatMore.setToolTipText("格式互转：导入 / 导出 CSD、导入 PSD");
+        formatMore.addActionListener(e -> formatMenu.show(formatMore, 0, formatMore.getHeight()));
+        JButton finish = button("完成导出", this::finishExport);
+        finish.setToolTipText("把所有布局 JSON 与实际用到的资源复制到输出目录：合图整张带走、位图字体连贴图一起带走；建议选择空目录，已存在的无关文件不会被删除");
+        JButton genCode = button("生成代码", this::generateCode);
+        genCode.setToolTipText("为当前布局生成 dominoes 风格 Java 代码：只对属性面板标记过的节点输出 findActor；「加点击监听」生成空点击回调，「加动画调用」生成 addAction（完整 Dialog 类 + initView 片段）");
         bar.add(
                 row(
                         button("Inspector", () -> {
                             if (!ready()) return;
                             if (runtime == null) {
                                 runtime = new RuntimePanel(this, board, this::ready, this::select);
+                                ImeGuard.disable(runtime);
                             }
                             runtime.setVisible(true);
                             runtime.toFront();
                         }),
+                        divider(),
                         button("+  Group", () -> place(null, null)),
                         undo,
                         redo,
+                        divider(),
                         save,
+                        refresh,
                         button("另存为", () -> save(true)),
-                        button("导出合图", this::exportAtlas)),
+                        button("导出合图", this::exportAtlas),
+                        formatMore,
+                        button("导入切图", this::importSlices),
+                        finish,
+                        genCode),
                 BorderLayout.EAST
         );
         main.add(bar, BorderLayout.NORTH);
@@ -204,8 +378,7 @@ public final class LayoutStudio extends JFrame {
         JPanel commands = panel(PANEL, 0);
         commands.add(tools, BorderLayout.NORTH);
 
-        JButton align = button("对齐…", () -> {
-        });
+        JButton align = button("对齐…");
         JPopupMenu menu = new JPopupMenu();
         menu.setLightWeightPopupEnabled(false);
         for (int i = 0; i < Arrange.commands.length; i++) {
@@ -216,27 +389,63 @@ public final class LayoutStudio extends JFrame {
         }
         align.addActionListener(e -> menu.show(align, 0, align.getHeight()));
 
-        JCheckBox snap = new JCheckBox("吸附", true);
-        snap.setForeground(MINT);
-        snap.setOpaque(false);
-        snap.setFont(BODY);
+        JCheckBox snap = Style.check("吸附", true);
         snap.addActionListener(e -> board.snapping = snap.isSelected());
-        snap.setToolTipText("移动时吸附父容器和同级节点的边缘或中心，Ctrl 临时关闭");
-        JButton prefab = button("预制体", () -> {
-        });
+        snap.setToolTipText("移动时吸附父容器、同级节点和参考线的边缘或中心，Ctrl 临时关闭；拖动参考线也会吸附到画布与节点边缘/中心");
+        JButton prefab = button("预制体");
         JPopupMenu components = new JPopupMenu();
         components.setLightWeightPopupEnabled(false);
         components.add("保存选中节点…").addActionListener(e -> prefab(true));
         components.add("插入独立副本…").addActionListener(e -> prefab(false));
         prefab.addActionListener(e -> components.show(prefab, 0, prefab.getHeight()));
-        JPanel actions = row(snap, align, button("分组", () -> arrange(-1)), button("九宫格", this::ninePatch), prefab, button("分辨率", this::resolution), check);
+        JCheckBox guides = Style.check("参考线", board.guidesVisible());
+        guides.addActionListener(e -> board.setGuidesVisible(guides.isSelected()));
+        guides.setToolTipText("显示 / 隐藏参考线。点「参考线位置…」可输入精确坐标添加 / 修改 / 删除；从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除；拖动参考线会吸附到画布和节点边缘/中心，移动节点也会吸附到参考线");
+        JButton animate = button("动画…", this::animation);
+        animate.setToolTipText("为选中节点配置动画（平移 / 缩放 / 旋转 / 透明度），保存到节点 JSON 并生成 Java Action 代码");
+        JButton previewButton = button("动画预览…", this::animationPreview);
+        previewButton.setToolTipText("弹窗播放 Spine 动画与粒子特效：可设置布局尺寸、切换动画 / 皮肤、替换附件贴图（updateAttribute），按布局大小查看显示效果");
+        JButton wrap = button("包裹", this::wrapGroup);
+        wrap.setToolTipText("选中的分组重新包裹全部可见子节点：隐藏（可见=false）的节点不撑大范围；子节点保持原位；选中的文本节点则收紧尺寸贴合文字实际大小，锚点位置不变");
+        JButton groupButton = button("分组", () -> arrange(-1));
+        groupButton.setToolTipText("把选中的节点包进一个新的父 Group；单个节点也可以分组，画布位置保持不变");
+        JPanel actions = row(snap, align, groupButton, wrap, button("九宫格", this::ninePatch),
+                animate, previewButton, prefab, button("分辨率", this::resolution), divider(), guides,
+                button("参考线位置…", this::editGuides), divider(), check);
         actions.setBorder(new EmptyBorder(0, 6, 7, 0));
         commands.add(actions);
         middle.add(commands, BorderLayout.NORTH);
+        // 画布周围包一圈标尺：上=水平，左=垂直，左上角为交叉区。
         // LWJGL sizes the native surface to the entire parent, including on HiDPI screens.
+        Ruler hRuler = new Ruler(board, true);
+        Ruler vRuler = new Ruler(board, false);
+        JPanel corner = new JPanel() {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                super.paintComponent(g);
+                g.setColor(PANEL);
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.setColor(LINE);
+                g.drawLine(0, 0, getWidth() - 1, getHeight() - 1);
+                g.drawLine(getWidth() - 1, 0, 0, getHeight() - 1);
+            }
+        };
+        corner.setPreferredSize(new Dimension(Ruler.SIZE, Ruler.SIZE));
+        JPanel rulerHeader = new JPanel(new BorderLayout(0, 0));
+        rulerHeader.setBackground(PANEL);
+        rulerHeader.add(corner, BorderLayout.WEST);
+        rulerHeader.add(hRuler, BorderLayout.CENTER);
+        JPanel rulerBody = new JPanel(new BorderLayout(0, 0));
+        rulerBody.setBackground(BACK);
+        rulerBody.add(vRuler, BorderLayout.WEST);
         JPanel surface = panel(BACK, 0);
         surface.add(canvas);
-        middle.add(surface);
+        rulerBody.add(surface, BorderLayout.CENTER);
+        JPanel canvasWithRulers = new JPanel(new BorderLayout(0, 0));
+        canvasWithRulers.setBackground(BACK);
+        canvasWithRulers.add(rulerHeader, BorderLayout.NORTH);
+        canvasWithRulers.add(rulerBody, BorderLayout.CENTER);
+        middle.add(canvasWithRulers);
         middle.setMinimumSize(new Dimension(actions.getPreferredSize().width, 260));
         browser.setMinimumSize(new Dimension(205, 260));
         properties.setPreferredSize(new Dimension(308, 346));
@@ -254,21 +463,49 @@ public final class LayoutStudio extends JFrame {
         right.setPreferredSize(new Dimension(320, 500));
         JSplitPane work = split(true, middle, right, 1);
         main.add(split(true, browser, work, 0));
-        JPanel bottom = panel(PANEL, 8);
-        bottom.setBorder(new EmptyBorder(5, 14, 5, 10));
-        bottom.add(status);
+        // 底部两行：上行是编辑器信息条（项目/布局/画布/选中/节点/缩放/状态），下行是消息与快捷提示
+        JPanel bottom = panel(PANEL, 0);
+        JPanel infoBar = panel(PANEL, 0);
+        infoBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
+                new EmptyBorder(5, 12, 5, 12)));
+        infoBar.add(row(
+                chip("项目", infoProject), divider(),
+                chip("布局", infoLayout), divider(),
+                chip("画布", infoCanvas), divider(),
+                chip("选中", infoSelection), divider(),
+                chip("节点", infoNodes), divider(),
+                chip("缩放", infoZoom), divider(),
+                chip("状态", infoState)), BorderLayout.WEST);
+        JPanel statusRow = panel(PANEL, 8);
+        statusRow.setBorder(new EmptyBorder(3, 14, 5, 10));
+        statusRow.add(status);
         problems.setVisible(false);
-        bottom.add(row(problems, label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    右键平移", SMALL, DIM)), BorderLayout.EAST);
+        statusRow.add(row(problems, label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    F5 刷新目录    右键平移", SMALL, DIM)), BorderLayout.EAST);
+        bottom.add(infoBar, BorderLayout.NORTH);
+        bottom.add(statusRow, BorderLayout.CENTER);
         main.add(bottom, BorderLayout.SOUTH);
+        refreshInfo();
+        // 启动为空白首页：不扫描任何目录；打开项目后才切到编辑器。
+        welcome = new WelcomePanel(recent, this::createProject, () -> choose(true), this::openRecent);
+        content.add(welcome, "welcome");
+        content.add(main, "editor");
+        setContentPane(content);
+        showWelcome();
         Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         setMinimumSize(new Dimension(1150, 710));
         setSize(Math.min(1440, screen.width), Math.min(940, screen.height));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        draftTimer.start();
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                if (restoring != null) return;
                 if (!discard()) return;
+                draftTimer.stop();
+                autoSave.shutdown();
+                closeAnimationPreview();
                 library.dispose();
                 gl.stop();
                 // LwjglCanvas.stop posts native teardown on the event queue.
@@ -277,34 +514,72 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
+    // ════ 一、入口与通用工具 ════
+
     public static void main(String[] args) {
+        // 打包后的 exe 从开始菜单启动时工作目录不是仓库根目录：
+        // 允许用参数 / -Dlayoutstudio.project / LAYOUT_STUDIO_REPO 指定仓库，
+        // 否则从当前目录向上寻找本仓库；都没有时仍停留在空白首页。
+        final String[] launchArgs = args.length > 0 ? args : initialProject(args);
+        // 中文 Windows 上焦点事件会触发 WInputMethod 的 native 调用并可能永久挂起 EDT，
+        // 导致整个界面无响应。JDK 17 已不再读取 sun.awt.enableInputMethods 属性，
+        // 因此改用 ImeGuard：对所有组件 enableInputMethods(false)，从源头阻断 native 输入法创建。
+        ImeGuard.installGlobal();
         SwingUtilities.invokeLater(() -> {
-            UIManager.put("Tree.paintLines", false);
-            UIManager.put("Tree.background", PANEL);
-            UIManager.put("Tree.selectionBackground", ACTIVE);
-            UIManager.put("Tree.selectionForeground", MINT);
-            UIManager.put("Tree.textForeground", TEXT);
-            UIManager.put("Tree.hash", LINE);
-            LayoutStudio studio = new LayoutStudio();
+            Style.installTheme();
+            LayoutStudio studio = new LayoutStudio(RecentProjects.load());
+            ImeGuard.disable(studio);
             studio.setVisible(true);
-            Path path = Paths.get(args.length == 0 ? "." : args[0]).toAbsolutePath().normalize();
+            if (studio.recover(true)) return;
+            // 不带参数且找不到仓库时停留在空白首页（不扫描目录）。
+            if (launchArgs.length == 0) return;
+            Path path = Paths.get(launchArgs[0]).toAbsolutePath().normalize();
             if (Files.isRegularFile(path)) {
                 studio.project(assetRoot(path), path);
-            } else if (args.length > 0 || Files.isDirectory(path.resolve("assets"))) {
+            } else if (Files.isDirectory(path)) {
                 studio.project(path, null);
             } else {
-                studio.open(null);
+                studio.welcome.message("路径不存在    " + path, true);
             }
         });
     }
 
-    static Path assetRoot(Path file) {
+    /** 显式配置优先，然后从当前目录向上找本仓库；找不到时返回原始参数（空数组）。 */
+    private static String[] initialProject(String[] fallback) {
+        String configured = System.getProperty("layoutstudio.project");
+        if (configured == null || configured.isBlank()) configured = System.getenv("LAYOUT_STUDIO_REPO");
+        if (configured != null && !configured.isBlank()) {
+            Path path = Paths.get(configured.trim()).toAbsolutePath().normalize();
+            if (Files.isDirectory(path)) return new String[]{path.toString()};
+        }
+        Path dir = Paths.get(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+        for (Path p = dir; p != null; p = p.getParent()) {
+            if (Files.isDirectory(p.resolve("assets"))
+                    && Files.isDirectory(p.resolve("libGdxLayoutEditor"))
+                    && Files.isRegularFile(p.resolve("settings.gradle"))) {
+                return new String[]{p.toString()};
+            }
+        }
+        return fallback;
+    }
+
+    // 从布局文件路径向上寻找 assets 目录作为资源相对路径基准；找不到时用布局文件所在目录。
+    public static Path assetRoot(Path file) {
         for (Path p = file.getParent(); p != null && p.getFileName() != null; p = p.getParent())
             if (p.getFileName().toString().equalsIgnoreCase("assets")) return p;
         return file.getParent();
     }
 
-    static JSplitPane split(boolean horizontal, JComponent first, JComponent second, double weight) {
+    // 构造带 tooltip 的菜单项并绑定动作，供顶部「导入导出 ▾」等二级菜单复用。
+    private static JMenuItem menuItem(JPopupMenu menu, String text, String tooltip, Runnable action) {
+        JMenuItem item = new JMenuItem(text);
+        item.setToolTipText(tooltip);
+        item.addActionListener(e -> action.run());
+        menu.add(item);
+        return item;
+    }
+
+    public static JSplitPane split(boolean horizontal, JComponent first, JComponent second, double weight) {
         JSplitPane split = new JSplitPane(horizontal ? JSplitPane.HORIZONTAL_SPLIT : JSplitPane.VERTICAL_SPLIT, true, first, second);
         split.setUI(new javax.swing.plaf.basic.BasicSplitPaneUI() {
             @Override
@@ -328,6 +603,7 @@ public final class LayoutStudio extends JFrame {
         return split;
     }
 
+    // 组装左侧工作区：布局列表、场景树和资源面板三块。
     private JPanel left() {
         JPanel left = panel(PANEL, 10);
         left.setPreferredSize(new Dimension(255, 0));
@@ -342,10 +618,62 @@ public final class LayoutStudio extends JFrame {
         folder.setToolTipText("在选中的目录下新建文件夹");
         scene.setToolTipText("在选中的目录下新建场景 JSON");
         JButton move = button("移动", this::chooseLayoutFolder);
-        for (JButton b : new JButton[]{folder, scene, move})
+        JButton rename = button("重命名", this::renameLayout);
+        for (JButton b : new JButton[]{folder, scene, move, rename})
             b.setBorder(new EmptyBorder(6, 6, 6, 6));
-        title.add(row(folder, scene, move), BorderLayout.EAST);
+        rename.setToolTipText("重命名选中的布局 JSON 或目录，F2 也可以");
+        title.add(row(folder, scene, move, rename), BorderLayout.EAST);
         layouts.enableMove(this::moveLayout);
+        layouts.tree.registerKeyboardAction(e -> renameLayout(), KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
+        JPopupMenu fileMenu = new JPopupMenu();
+        fileMenu.setLightWeightPopupEnabled(false);
+        JMenuItem fileOpen = fileMenu.add("打开布局");
+        fileOpen.addActionListener(e -> {
+            Path selected = layouts.selectedFile();
+            if (selected != null) open(selected);
+        });
+        JMenuItem fileMove = fileMenu.add("移动到目录…");
+        fileMove.addActionListener(e -> chooseLayoutFolder());
+        JMenuItem fileRename = fileMenu.add("重命名  F2");
+        fileRename.addActionListener(e -> renameLayout());
+        JMenuItem fileSize = fileMenu.add("设置画布尺寸…");
+        fileSize.addActionListener(e -> resizeLayoutDialog());
+        fileMenu.addSeparator();
+        JMenuItem fileReveal = fileMenu.add("在资源管理器中显示");
+        fileReveal.addActionListener(e -> revealLayout());
+        fileMenu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                Path selected = layouts.selected();
+                boolean file = selected != null && Files.isRegularFile(selected);
+                fileOpen.setEnabled(file);
+                fileMove.setEnabled(file);
+                fileRename.setEnabled(selected != null);
+                fileSize.setEnabled(file);
+                fileReveal.setEnabled(selected != null);
+                fileReveal.setText(selected != null && Files.isDirectory(selected) ? "在资源管理器中打开" : "在资源管理器中显示");
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        layouts.tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isRightMouseButton(e)) layouts.selectAt(e.getPoint());
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) layouts.selectAt(e.getPoint());
+            }
+        });
+        layouts.tree.setComponentPopupMenu(fileMenu);
         header.add(title, BorderLayout.NORTH);
         header.add(label("搜索", SMALL, DIM), BorderLayout.WEST);
         header.add(filter);
@@ -379,18 +707,47 @@ public final class LayoutStudio extends JFrame {
         tree.setBackground(PANEL);
         tree.setRowHeight(28);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
+        tree.setSelectable(path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return !(value instanceof Node) || !locked.contains(value);
+        });
+        tree.lockSupport(path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return value instanceof Node && ((Node) value).parent != null;
+        }, path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            if (value instanceof Node) toggleLock((Node) value);
+        });
+        tree.setLocked(path -> {
+            Object value = path == null || path.getLastPathComponent() == null ? null
+                    : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+            return value instanceof Node && locked.contains(value);
+        });
         tree.setCellRenderer((t, item, s, expanded, leaf, row, focus) -> {
             Node node = (Node) ((DefaultMutableTreeNode) item).getUserObject();
-            String mark = "Group".equals(node.kind()) ? "G" : "BitmapFont".equals(node.kind()) ? "T" : "I";
-            JLabel cell = label("  " + mark + "   " + node + "   ", BODY, s ? MINT :
+            boolean group = "Group".equals(node.kind());
+            boolean font = "BitmapFont".equals(node.kind());
+            boolean isLocked = locked.contains(node);
+            Color typeColor = group ? MINT : font ? GOLD : BLUE;
+            String mark = group ? "组" : font ? "字" : "图";
+            JLabel icon = Style.badge(mark, typeColor);
+            JLabel name = label(node.toString(), BODY, s ? MINT : isLocked ? GOLD :
                     node.data.getBoolean("VisibleForFrame", true) ? TEXT : DIM);
+            JPanel cell = new JPanel(new BorderLayout(8, 0));
+            cell.setOpaque(false);
+            cell.add(icon, BorderLayout.WEST);
+            cell.add(name, BorderLayout.CENTER);
+            cell.setBorder(new EmptyBorder(0, 4, 0, node.parent == null ? 0 : SceneTree.LOCK_WIDTH));
             JTree.DropLocation drop = t.getDropLocation();
             boolean target = drop != null && drop.getChildIndex() < 0 && drop.getPath() != null &&
                     drop.getPath().getLastPathComponent() == item;
-            cell.setOpaque(target);
             if (target) {
+                cell.setOpaque(true);
                 cell.setBackground(MINT);
-                cell.setForeground(BACK);
+                name.setForeground(BACK);
             }
             return cell;
         });
@@ -398,6 +755,7 @@ public final class LayoutStudio extends JFrame {
             TreePath[] selected = tree.getSelectionPaths();
             if (selected == null) {
                 board.multi.clear();
+                refreshInfo();
                 return;
             }
             TreePath lead = e.getNewLeadSelectionPath();
@@ -413,6 +771,7 @@ public final class LayoutStudio extends JFrame {
             board.selected = next;
             count.setText(paths.size() + " 节点" + (selected.length > 1 ? "  /  已选 " + selected.length : ""));
             properties.refresh();
+            refreshInfo();
         });
         tree.setDragEnabled(true);
         tree.setDropMode(DropMode.ON_OR_INSERT);
@@ -470,11 +829,94 @@ public final class LayoutStudio extends JFrame {
         hierarchy.add(layerTools, BorderLayout.SOUTH);
         tree.registerKeyboardAction(e -> reorder(Move.UP, -1), KeyStroke.getKeyStroke("alt UP"), JComponent.WHEN_FOCUSED);
         tree.registerKeyboardAction(e -> reorder(Move.DOWN, -1), KeyStroke.getKeyStroke("alt DOWN"), JComponent.WHEN_FOCUSED);
+        tree.registerKeyboardAction(e -> renameNode(), KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
+        JPopupMenu nodeMenu = new JPopupMenu();
+        nodeMenu.setLightWeightPopupEnabled(false);
+        JMenuItem renameItem = nodeMenu.add("重命名  F2");
+        renameItem.addActionListener(e -> renameNode());
+        JMenuItem lockItem = nodeMenu.add("锁定节点");
+        lockItem.addActionListener(e -> toggleLock(menuNode != null ? menuNode : board.selected));
+        JMenuItem deleteItem = nodeMenu.add("删除");
+        deleteItem.addActionListener(e -> deleteSelection());
+        nodeMenu.addPopupMenuListener(new PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                Node target = menuNode != null ? menuNode : board.selected;
+                boolean canLock = target != null && target.parent != null;
+                lockItem.setEnabled(canLock);
+                lockItem.setText(target != null && locked.contains(target) ? "解锁节点" : "锁定节点");
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(PopupMenuEvent e) {
+            }
+        });
+        tree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                contextNode(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                contextNode(e);
+            }
+
+            // 场景树右键菜单：删除、层级移动、锁定穿透和代码生成标记。
+            private void contextNode(MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                TreePath path = tree.getPathForLocation(e.getX(), e.getY());
+                if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) {
+                    menuNode = null;
+                    return;
+                }
+                Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
+                menuNode = value instanceof Node ? (Node) value : null;
+                if (menuNode != null && !locked.contains(menuNode) && board.selected != menuNode)
+                    select(menuNode);
+            }
+        });
+        tree.setComponentPopupMenu(nodeMenu);
         hierarchy.setMinimumSize(new Dimension(185, 130));
         left.add(split(false, files, hierarchy, 0));
         return left;
     }
 
+    /** 切换节点的锁定状态：锁定后不可在画布或场景树中选中，点击会穿透到子节点 / 下层节点。 */
+    // ════ 二、场景树编辑 ════
+
+    private void toggleLock(Node node) {
+        if (loading || board.scene == null || node == null || node.parent == null) return;
+        boolean lock = !locked.contains(node);
+        if (lock) {
+            if (board.selected == node && !properties.apply()) return;
+            board.finish(true);
+            locked.add(node);
+            board.multi.remove(node);
+            TreePath path = paths.get(node);
+            if (board.selected == node) {
+                Node fallback = node.parent;
+                while (fallback != null && locked.contains(fallback)) fallback = fallback.parent;
+                board.selected = fallback == null ? board.scene.doc.root : fallback;
+                select(board.selected);
+            } else if (path != null && tree.isPathSelected(path)) {
+                tree.removeSelectionPath(path);
+            }
+            message("已锁定    " + node + "    ·    画布与场景树中点击会穿透，不会选中该节点");
+        } else {
+            locked.remove(node);
+            message("已解锁    " + node);
+        }
+        menuNode = null;
+        tree.repaint();
+        refreshInfo();
+    }
+
+    // Delete 键删除当前选中的节点；焦点在输入框时不触发。
     private void deleteFromKeyboard() {
         Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         if (focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus != tree))
@@ -482,6 +924,27 @@ public final class LayoutStudio extends JFrame {
         deleteSelection();
     }
 
+    /** 场景树节点改名：复用属性面板的校验与 History 撤销链路。 */
+    private void renameNode() {
+        if (loading || file == null || board.device != null || board.selected == null) return;
+        Node node = board.selected;
+        if (node.parent == null) {
+            warning("画布根节点不能改名");
+            return;
+        }
+        if (!ready()) return;
+        String oldName = node.name;
+        String input = Dialogs.input(this, "重命名节点", "节点名称", oldName);
+        if (input == null) return;
+        if (properties.rename(input)) {
+            DefaultMutableTreeNode current = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
+            if (current != null) ((DefaultTreeModel) tree.getModel()).nodeChanged(current);
+            updateHistory();
+            message("已重命名节点    " + oldName + " → " + node.name + "    ·    Ctrl+Z 恢复");
+        }
+    }
+
+    // 删除按钮 / 右键菜单共用的删除入口：走 History 记录，删完刷新场景树和属性面板。
     private void deleteSelection() {
         if (loading || file == null || board.device != null || board.selected == null) return;
         if (board.selected.parent == null && board.multi.size() <= 1) return;
@@ -503,6 +966,7 @@ public final class LayoutStudio extends JFrame {
         return b;
     }
 
+    // 把选中节点在兄弟节点中上移 / 下移 / 置顶 / 置底，gap 指定等间距调整量。
     private boolean reorder(Move move, int gap) {
         return moveSelection(move, gap, null);
     }
@@ -533,10 +997,15 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    // ════ 三、项目与首页 ════
+
     private void refreshFiles() {
         if (index == null) return;
         layouts.refresh(index, filter.getText());
     }
+
+    // 把新建或导入的布局登记到 AssetIndex 并打开到画布。
+    // ════ 四、布局树与文件管理 ════
 
     private void registerLayout(Path target) {
         if (index == null || !target.startsWith(index.root)) return;
@@ -553,21 +1022,22 @@ public final class LayoutStudio extends JFrame {
         layouts.reveal(target);
     }
 
+    // 弹出目录选择器，把当前布局移动到选中的目录。
     private void chooseLayoutFolder() {
         Path source = layouts.selectedFile();
-        if (loading) return;
         if (source == null) {
             warning("请先选择要移动的布局 JSON");
             return;
         }
-        JFileChooser picker = new JFileChooser(source.getParent().toFile());
-        picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        if (picker.showDialog(this, "移到此目录") == JFileChooser.APPROVE_OPTION)
-            moveLayout(source, picker.getSelectedFile().toPath().toAbsolutePath().normalize());
+        java.io.File picked = Dialogs.chooseDirectory(this, "移到此目录", source.getParent().toFile());
+        if (picked != null) moveLayout(source, picked.toPath().toAbsolutePath().normalize());
     }
 
+    // 移动布局 JSON 并同步画布路径与最近项目；正在编辑的布局会先检查未保存修改。
     private boolean moveLayout(Path source, Path dir) {
-        if (loading || index == null) return false;
+        if (index == null || source == null || dir == null) return false;
+        // 不再因 loading 静默拒绝：拖拽落点只与磁盘目录有关。若移动的是当前打开且正在加载的布局，
+        // 下面的 active && !ready() 仍会拦下；移动其他布局则与画布加载状态无关。
         if (!dir.startsWith(index.layoutRoot) || !Files.isDirectory(dir)) {
             warning("请在布局目录内移动    " + index.layoutRoot);
             return false;
@@ -582,7 +1052,7 @@ public final class LayoutStudio extends JFrame {
         boolean dirty = active && board.history.dirty();
         String prompt = (dirty ? "保存当前修改并移动" : "移动") + " " + source.getFileName() + " 到\n" + dir +
                 "\n游戏代码或其他布局中引用的 JSON 路径需另行更新。";
-        if (JOptionPane.showConfirmDialog(this, prompt, "移动布局", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+        if (!Dialogs.confirm(this, "移动布局", prompt, "移动", false))
             return false;
         try {
             LayoutFile moving = file;
@@ -603,38 +1073,260 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    /** 在系统文件管理器中打开选中的布局目录，或定位并选中布局 JSON。 */
+    private void revealLayout() {
+        Path selected = layouts.selected();
+        if (selected == null) {
+            warning("请先选择布局或目录");
+            return;
+        }
+        SystemFiles.reveal(selected, this::message);
+    }
+
+    /** 每个布局 JSON 单独的画布尺寸：修改根节点 Size，当前布局可撤销，其余布局直接写回文件。 */
+    private void resizeLayoutDialog() {
+        if (loading) return;
+        Path target = layouts.selectedFile();
+        if (target == null) {
+            warning("请先选择要设置尺寸的布局 JSON");
+            return;
+        }
+        boolean active = file != null && target.equals(file.path);
+        LayoutDocument stored = null;
+        float currentW, currentH;
+        if (active) {
+            if (!ready()) return;
+            currentW = board.scene.doc.width;
+            currentH = board.scene.doc.height;
+        } else {
+            try {
+                stored = LayoutDocument.read(target);
+            } catch (Exception ex) {
+                warning("无法读取布局尺寸    " + ex.getMessage());
+                return;
+            }
+            currentW = stored.width;
+            currentH = stored.height;
+        }
+        JTextField width = Style.field(), height = Style.field();
+        width.setText(numberText(currentW));
+        height.setText(numberText(currentH));
+        width.setPreferredSize(new Dimension(100, 32));
+        height.setPreferredSize(new Dimension(100, 32));
+        width.enableInputMethods(false);
+        height.enableInputMethods(false);
+        JComboBox<String> presets = Style.combo();
+        for (String preset : new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1280 × 720", "1920 × 1080", "2048 × 1536"})
+            presets.addItem(preset);
+        presets.setPreferredSize(new Dimension(220, 32));
+        presets.addActionListener(e -> {
+            if (presets.getSelectedIndex() == 0) return;
+            String[] pair = presets.getSelectedItem().toString().split(" × ");
+            width.setText(pair[0]);
+            height.setText(pair[1]);
+        });
+        JPanel form = Dialogs.column(
+                Style.label(target.toString(), SMALL, DIM),
+                Dialogs.labeled("预设尺寸", presets),
+                Dialogs.labeled("画布尺寸", Style.row(width, Style.label("×", BODY, DIM), height,
+                        Style.label("像素", SMALL, DIM))),
+                Style.label("只修改此布局 JSON 根节点的 Size，其他布局不受影响。", SMALL, DIM));
+        LayoutDocument fileDoc = stored;
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, "设置画布尺寸", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary("应用", () -> {
+            float nextW, nextH;
+            try {
+                nextW = Float.parseFloat(width.getText().trim());
+                nextH = Float.parseFloat(height.getText().trim());
+                if (!Float.isFinite(nextW) || !Float.isFinite(nextH) || nextW < 1 || nextH < 1 || nextW > 1e7f || nextH > 1e7f)
+                    throw new NumberFormatException();
+            } catch (NumberFormatException ex) {
+                sheet.note("宽高必须为大于零的数字", true);
+                return;
+            }
+            nextW = Pose.hundredths(nextW).floatValue();
+            nextH = Pose.hundredths(nextH).floatValue();
+            try {
+                if (active) {
+                    if (!resizeCurrentLayout(nextW, nextH)) return;
+                } else {
+                    JsonValue size = fileDoc.root.data.get("Size");
+                    if (size == null || !size.isObject()) {
+                        size = new JsonValue(JsonValue.ValueType.object);
+                        fileDoc.root.data.addChild("Size", size);
+                    }
+                    putSize(size, "X", nextW);
+                    putSize(size, "Y", nextH);
+                    new LayoutFile(fileDoc, fileDoc.resourceBase()).save(target, true);
+                    fileDoc.syncSize();
+                    message("已设置 " + target.getFileName() + " 的画布尺寸    " + numberText(nextW) + " × " + numberText(nextH));
+                }
+                sheet.close();
+            } catch (Exception ex) {
+                sheet.note("设置尺寸失败    " + ex.getMessage(), true);
+            }
+        });
+        width.addActionListener(e -> ok.doClick());
+        height.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.show();
+    }
+
+    private static void putSize(JsonValue size, String key, float value) {
+        JsonValue old = size.get(key);
+        if (old == null) size.addChild(key, Pose.number(value));
+        else old.set(Pose.number(value).asDouble(), null);
+    }
+
+    private static String numberText(float value) {
+        java.math.BigDecimal decimal = Pose.hundredths(value).stripTrailingZeros();
+        return decimal.scale() < 0 ? decimal.setScale(0).toPlainString() : decimal.toPlainString();
+    }
+
+    /** 修改当前打开布局的画布尺寸，接入 History 撤销 / 重做并刷新文档、画布与信息条。 */
+    private boolean resizeCurrentLayout(float w, float h) {
+        if (!ready()) return false;
+        Node root = board.scene.doc.root;
+        com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(root);
+        Pose old = new Pose(root, actor), next = new Pose(old);
+        next.w = w;
+        next.h = h;
+        if (next.w == old.w && next.h == old.h) return true;
+        board.history.edit(root, actor, old, next);
+        board.scene.doc.syncSize();
+        if (com.badlogic.gdx.Gdx.graphics != null) board.fit();
+        properties.refresh();
+        updateHistory();
+        message("已设置当前布局画布尺寸    " + numberText(w) + " × " + numberText(h) + "    ·    可 Ctrl+Z 撤销");
+        return true;
+    }
+
+    /** 重命名布局 JSON 或目录，并同步磁盘、索引与当前文档引用。 */
+    private void renameLayout() {
+        if (loading || index == null) return;
+        Path source = layouts.selected();
+        if (source == null) {
+            warning("请先选择要重命名的布局或目录");
+            return;
+        }
+        boolean dir = Files.isDirectory(source);
+        Path parent = source.getParent();
+        if (parent == null || !parent.startsWith(index.layoutRoot)) {
+            warning("只能在布局目录内重命名    " + index.layoutRoot);
+            return;
+        }
+        String oldName = source.getFileName().toString();
+        String initial = dir ? oldName : oldName.substring(0, Math.max(0, oldName.length() - 5));
+        String input = Dialogs.input(this, "重命名", "新名称", initial);
+        if (input == null) return;
+        Path target;
+        try {
+            target = LayoutBrowser.destination(parent, input, !dir);
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+            return;
+        }
+        if (target.equals(source)) return;
+        boolean active = file != null && source.equals(file.path);
+        if (active && !ready()) return;
+        boolean dirty = active && board.history.dirty();
+        try {
+            if (active) {
+                // 当前打开的布局：走 LayoutFile.move 保留未保存修改并更新 path 引用
+                file.move(target, dirty);
+                if (dirty) board.history.markSaved();
+            } else if (dir) {
+                Files.move(source, target);
+            } else {
+                Files.move(source, target);
+            }
+        } catch (Exception ex) {
+            warning("重命名失败    " + ex.getMessage());
+            return;
+        }
+        // 更新索引：layouts 存相对路径，layoutFolders 存绝对路径
+        Path oldRel = index.root.relativize(source), newRel = index.root.relativize(target);
+        if (dir) {
+            // 目录改名：更新目录本身及其下所有 layout / 文件夹引用
+            java.util.List<Path> folders = new java.util.ArrayList<>();
+            for (Path folder : index.layoutFolders) {
+                if (folder.equals(source)) folders.add(target);
+                else if (folder.startsWith(source)) folders.add(target.resolve(source.relativize(folder)));
+                else folders.add(folder);
+            }
+            index.layoutFolders.clear();
+            index.layoutFolders.addAll(folders);
+            layouts.rename(source, target);
+            java.util.List<Path> layoutsList = new java.util.ArrayList<>();
+            for (Path rel : index.layouts) {
+                Path abs = index.root.resolve(rel);
+                layoutsList.add(abs.startsWith(source) ? newRel.resolve(source.relativize(abs)) : rel);
+            }
+            index.layouts.clear();
+            index.layouts.addAll(layoutsList);
+            Collections.sort(index.layouts);
+            if (file != null && file.path != null && file.path.startsWith(source))
+                file.path = target.resolve(source.relativize(file.path));
+        } else {
+            int at = index.layouts.indexOf(oldRel);
+            if (at >= 0) index.layouts.set(at, newRel);
+            Collections.sort(index.layouts);
+        }
+        filter.setText("");
+        refreshFiles();
+        layouts.select(target);
+        layouts.reveal(target);
+        updateHistory();
+        message("已重命名    " + oldName + " → " + target.getFileName()
+                + (dir ? "    ·    目录下引用已同步" : ""));
+    }
+
     private void createLayoutItem(boolean scene) {
         if (loading) return;
         Path dir;
         if (index != null) dir = layouts.directory();
         else {
-            JFileChooser picker = new JFileChooser();
-            picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-            if (picker.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-            dir = picker.getSelectedFile().toPath().toAbsolutePath().normalize();
+            java.io.File picked = Dialogs.chooseDirectory(this, "选择项目目录", null);
+            if (picked == null) return;
+            dir = picked.toPath().toAbsolutePath().normalize();
             if (Files.isDirectory(dir.resolve("assets"))) dir = dir.resolve("assets");
             if (Files.isDirectory(dir.resolve("cocos"))) dir = dir.resolve("cocos");
         }
-        JTextField name = new JTextField(scene ? "Scene" : "新建目录", 22);
-        name.selectAll();
+        JTextField name = Style.field();
+        name.setText(scene ? "Scene" : "新建目录");
+        name.setPreferredSize(new Dimension(300, 32));
         int w = board.scene == null ? 1080 : Math.max(1, Math.round(board.scene.doc.width));
         int h = board.scene == null ? 1920 : Math.max(1, Math.round(board.scene.doc.height));
-        JTextField width = new JTextField(String.valueOf(w), 6), height = new JTextField(String.valueOf(h), 6);
+        JTextField width = Style.field(), height = Style.field();
+        width.setText(String.valueOf(w));
+        height.setText(String.valueOf(h));
+        width.setPreferredSize(new Dimension(88, 32));
+        height.setPreferredSize(new Dimension(88, 32));
         width.enableInputMethods(false);
         height.enableInputMethods(false);
-        Object[] fields = scene ? new Object[]{dir.toString(), "场景名称", name,
-                row(new JLabel("画布宽度"), width, new JLabel("高度"), height)}
-                : new Object[]{dir.toString(), "目录名称", name};
-        while (JOptionPane.showConfirmDialog(this, fields, scene ? "新建场景 JSON" : "新建目录",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+        JPanel sizeRow = Style.row(Style.label("画布宽度", SMALL, DIM), width,
+                Style.label("×", SMALL, DIM), height, Style.label("高度", SMALL, DIM));
+        JPanel form = Dialogs.column(
+                Style.label(dir.toString(), SMALL, DIM),
+                Dialogs.labeled(scene ? "场景名称" : "目录名称", name),
+                scene ? sizeRow : null);
+        final Path targetDir = dir;
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, scene ? "新建场景 JSON" : "新建目录", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary(scene ? "创建" : "新建", () -> {
             try {
-                Path target = LayoutBrowser.destination(dir, name.getText(), scene);
+                Path target = LayoutBrowser.destination(targetDir, name.getText(), scene);
                 if (scene) {
-                    w = Integer.parseInt(width.getText().trim());
-                    h = Integer.parseInt(height.getText().trim());
-                    if (w < 1 || h < 1) throw new NumberFormatException();
+                    int nextW = Integer.parseInt(width.getText().trim());
+                    int nextH = Integer.parseInt(height.getText().trim());
+                    if (nextW < 1 || nextH < 1) throw new NumberFormatException();
                     if (!discard()) return;
-                    LayoutBrowser.createScene(target, w, h);
+                    LayoutBrowser.createScene(target, nextW, nextH);
+                    sheet.close();
                     if (index == null) scanProject(assetRoot(target), target);
                     else {
                         registerLayout(target);
@@ -644,52 +1336,366 @@ public final class LayoutStudio extends JFrame {
                 } else {
                     if (index == null && !discard()) return;
                     Files.createDirectory(target);
+                    sheet.close();
                     if (index != null) {
                         index.layoutFolders.add(target);
+                        layouts.keep(target);
                         filter.setText("");
                         refreshFiles();
                         layouts.reveal(target);
                     } else scanProject(assetRoot(target), null, target);
                     message("已创建目录    " + target);
                 }
-                return;
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, ex instanceof NumberFormatException ? "宽高必须为正整数" : ex.getMessage(),
-                        "创建失败", JOptionPane.WARNING_MESSAGE);
+                sheet.note(ex instanceof NumberFormatException ? "宽高必须为正整数" : ex.getMessage(), true);
             }
-        }
-    }    private final Board board = new Board(this::select, this::error, zoom::setText);
+        });
+        name.addActionListener(e -> ok.doClick());
+        width.addActionListener(e -> ok.doClick());
+        height.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.dialog().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                name.requestFocusInWindow();
+                name.selectAll();
+            }
+        });
+        sheet.show();
+    }
 
+    // 文件选择器：directory=true 时打开项目根目录，否则打开单个布局 JSON。
     private void choose(boolean directory) {
         if (loading) return;
-        JFileChooser picker = new JFileChooser(index == null ? null : index.root.toFile());
-        picker.setFileSelectionMode(directory ? JFileChooser.DIRECTORIES_ONLY : JFileChooser.FILES_ONLY);
-        if (!directory)
-            picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"));
-        if (picker.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        Path path = picker.getSelectedFile().toPath().toAbsolutePath().normalize();
+        Path path;
+        if (directory) {
+            java.io.File picked = Dialogs.chooseDirectory(this, "打开项目", startFolder().toFile());
+            if (picked == null) return;
+            path = picked.toPath().toAbsolutePath().normalize();
+        } else {
+            java.io.File picked = Dialogs.openFile(this, "打开布局 JSON", index == null ? null : index.root.toFile(),
+                    new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"));
+            if (picked == null) return;
+            path = picked.toPath().toAbsolutePath().normalize();
+        }
         if (directory) project(path, null);
         else if (index != null && path.startsWith(index.root)) open(path);
         else project(assetRoot(path), path);
+    }
+
+    /** 目录选择器的起始目录：当前项目根目录，否则最近的可用项目，最后用户主目录。 */
+    private Path startFolder() {
+        if (index != null) return index.projectRoot();
+        for (RecentProjects.Entry entry : recent.entries()) {
+            if (entry.exists()) return entry.directory;
+            Path parent = entry.directory.getParent();
+            if (parent != null && Files.isDirectory(parent)) return parent;
+        }
+        return homeFolder();
+    }
+
+    /** 创建项目时存放位置的默认值：当前 / 最近项目所在目录，否则用户主目录。 */
+    private Path defaultProjectParent() {
+        if (index != null) {
+            Path root = index.projectRoot(), parent = root.getParent();
+            return parent != null && Files.isDirectory(parent) ? parent : root;
+        }
+        for (RecentProjects.Entry entry : recent.entries()) {
+            Path parent = entry.directory.getParent();
+            if (parent != null && Files.isDirectory(parent)) return parent;
+        }
+        return homeFolder();
+    }
+
+    private static Path homeFolder() {
+        return Paths.get(System.getProperty("user.home", ".")).toAbsolutePath().normalize();
+    }
+
+    /** 校验「存放位置 + 项目名称」，返回将要创建的项目目录；名称非法时抛出带提示的异常。 */
+    public static Path projectDestination(String location, String name) {
+        String parentText = location == null ? "" : location.trim();
+        if (parentText.isEmpty()) throw new IllegalArgumentException("请选择项目存放位置");
+        Path parent;
+        try {
+            parent = Paths.get(parentText).toAbsolutePath().normalize();
+        } catch (java.nio.file.InvalidPathException ex) {
+            throw new IllegalArgumentException("存放位置不是有效路径");
+        }
+        if (Files.exists(parent) && !Files.isDirectory(parent))
+            throw new IllegalArgumentException("存放位置不是目录  " + parent);
+        String projectName = name == null ? "" : name.trim();
+        if (projectName.isEmpty() || projectName.equals(".") || projectName.equals("..")
+                || projectName.endsWith(".") || projectName.matches(".*[\\\\/:*?\"<>|].*"))
+            throw new IllegalArgumentException("请输入有效的项目名称，不要包含路径或特殊字符");
+        Path target = parent.resolve(projectName).normalize();
+        if (!parent.equals(target.getParent()))
+            throw new IllegalArgumentException("请输入有效的项目名称，不要包含路径");
+        return target;
+    }
+
+    /** 创建项目目录：不存在则新建；已是空目录直接沿用；同名文件或非空目录拒绝并给出提示。 */
+    public static void prepareProjectFolder(Path target) {
+        try {
+            if (Files.exists(target)) {
+                if (!Files.isDirectory(target)) throw new IllegalArgumentException("同名文件已存在    " + target);
+                try (java.util.stream.Stream<Path> inside = Files.list(target)) {
+                    if (inside.findAny().isPresent())
+                        throw new IllegalArgumentException("目录已存在且不为空：换个项目名称，或返回首页用「打开已有项目…」");
+                }
+            }
+            Files.createDirectories(target);
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("无法创建目录    " + ex.getMessage());
+        }
+    }
+
+    /** 创建项目：输入项目名称并选择存放位置，在位置下新建项目目录后立即作为项目打开。 */
+    private void createProject() {
+        if (loading) return;
+        Path base = defaultProjectParent();
+        JTextField name = Style.field();
+        name.setText("新项目");
+        name.setPreferredSize(new Dimension(300, 32));
+        JTextField location = Style.field();
+        location.setText(base.toString());
+        location.setPreferredSize(new Dimension(300, 32));
+        JButton browse = button("浏览…", () -> {
+            java.io.File initial = null;
+            try {
+                Path current = Paths.get(location.getText().trim()).toAbsolutePath().normalize();
+                if (Files.isDirectory(current)) initial = current.toFile();
+            } catch (java.nio.file.InvalidPathException ignored) { /* 用默认起始目录 */ }
+            java.io.File picked = Dialogs.chooseDirectory(this, "选择项目存放位置", initial);
+            if (picked != null) location.setText(picked.getAbsolutePath());
+        });
+        JLabel preview = label(" ", SMALL, DIM);
+        Runnable update = () -> {
+            try {
+                Path target = projectDestination(location.getText(), name.getText());
+                preview.setForeground(DIM);
+                preview.setText("将创建并打开  " + target);
+                preview.setToolTipText(target.toString());
+            } catch (IllegalArgumentException ex) {
+                preview.setForeground(GOLD);
+                preview.setText(ex.getMessage());
+                preview.setToolTipText(null);
+            }
+        };
+        DocumentListener watch = new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) {
+                update.run();
+            }
+
+            public void removeUpdate(DocumentEvent e) {
+                update.run();
+            }
+
+            public void changedUpdate(DocumentEvent e) {
+                update.run();
+            }
+        };
+        name.getDocument().addDocumentListener(watch);
+        location.getDocument().addDocumentListener(watch);
+        update.run();
+        JPanel form = Dialogs.column(
+                Dialogs.labeled("项目名称", name),
+                Dialogs.labeled("存放位置", Style.row(location, browse)),
+                preview,
+                Style.label("会在存放位置下新建项目目录并打开；已有项目请返回首页用「打开已有项目…」。", SMALL, DIM));
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, "创建项目", null);
+        sheet.content(form);
+        JButton cancel = button("取消", sheet::close);
+        JButton ok = primary("创建", () -> {
+            Path target;
+            try {
+                target = projectDestination(location.getText(), name.getText());
+                prepareProjectFolder(target);
+            } catch (IllegalArgumentException ex) {
+                sheet.note(ex.getMessage(), true);
+                return;
+            }
+            sheet.close();
+            project(target, null);
+        });
+        name.addActionListener(e -> ok.doClick());
+        location.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.dialog().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                name.requestFocusInWindow();
+                name.selectAll();
+            }
+        });
+        sheet.show();
+    }
+
+    /** 打开最近项目：目录已不存在时只在首页提示，不切换页面。 */
+    private void openRecent(Path directory) {
+        if (loading || directory == null) return;
+        if (!Files.isDirectory(directory)) {
+            welcome.message("项目目录不存在    " + directory + "    ·    右键可从最近列表移除", true);
+            welcome.refresh();
+            return;
+        }
+        project(directory, null);
+    }
+
+    /** 返回首页：当前布局有未保存修改时先询问，取消则留在编辑器。 */
+    private void home() {
+        if (loading || welcomeShown) return;
+        if (!discard()) return;
+        closeAnimationPreview();
+        // 已保存或已确认放弃修改：留在首页时关闭窗口不再重复询问。
+        board.history.markSaved();
+        autoSave.clear();
+        showWelcome();
+    }
+
+    private void showWelcome() {
+        welcomeShown = true;
+        setTitle("Scene2D Layout Studio");
+        welcome.message("", false);
+        welcome.refresh();
+        pages.show(content, "welcome");
+    }
+
+    private void showEditor() {
+        if (!welcomeShown) return;
+        welcomeShown = false;
+        // board.open 的回调运行在 GL 线程，切换卡片交给事件线程执行。
+        if (SwingUtilities.isEventDispatchThread()) pages.show(content, "editor");
+        else SwingUtilities.invokeLater(() -> { if (!welcomeShown) pages.show(content, "editor"); });
     }
 
     private void shortcut(String key, Runnable action) {
         getRootPane().registerKeyboardAction(e -> action.run(), KeyStroke.getKeyStroke(key), JComponent.WHEN_IN_FOCUSED_WINDOW);
     }
 
+    /** 底部信息条的「标题 + 值」小单元。 */
+    private static JPanel chip(String caption, JLabel value) {
+        JPanel chip = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        chip.setOpaque(false);
+        chip.add(label(caption, SMALL, DIM));
+        chip.add(value);
+        return chip;
+    }
+
+    private static String brief(String text, int max) {
+        return text.length() <= max ? text : text.substring(0, Math.max(0, max - 1)) + "…";
+    }
+
+    /**
+     * 选中节点的摘要：多选时显示数量，根节点显示画布尺寸，普通节点显示类型、名称与位置尺寸。
+     * box 为 [x, y, w, h]（场景坐标），为空时省略几何信息。
+     */
+    public static String selectionInfo(Node selected, Node root, int multi, float rootWidth, float rootHeight, float[] box) {
+        if (multi > 1) return "多选 " + multi + " 项";
+        if (selected == null) return "未选中";
+        if (selected == root) return "根节点   " + Math.round(rootWidth) + " × " + Math.round(rootHeight);
+        StringBuilder text = new StringBuilder(selected.kind());
+        if (!selected.name.isEmpty()) text.append("  ").append(brief(selected.name, 18));
+        if (box != null && box.length == 4)
+            text.append("   ").append(Math.round(box[2])).append(" × ").append(Math.round(box[3]))
+                    .append(" @ ").append(Math.round(box[0])).append(", ").append(Math.round(box[1]));
+        return text.toString();
+    }
+
+    // ════ 五、属性面板与状态栏 ════
+
+    private void zoomChanged(String text) {
+        zoom.setText(text);
+        infoZoom.setText(text);
+    }
+
+    /** 刷新底部编辑器信息条；只读取当前状态，不触发任何编辑或渲染。 */
+    private void refreshInfo() {
+        AssetIndex current = index;
+        if (current == null) {
+            infoProject.setText("未选择项目");
+            infoProject.setToolTipText(null);
+        } else {
+            Path root = current.root;
+            Path name = root.getFileName();
+            infoProject.setText(name == null ? root.toString() : name.toString());
+            infoProject.setToolTipText(root.toString());
+        }
+        if (loading) {
+            infoLayout.setText("加载中…");
+            infoLayout.setToolTipText(null);
+        } else if (file == null) {
+            infoLayout.setText("未打开");
+            infoLayout.setToolTipText(null);
+        } else if (file.path == null) {
+            infoLayout.setText("空白画布");
+            infoLayout.setToolTipText(null);
+        } else {
+            infoLayout.setText(file.path.getFileName().toString());
+            infoLayout.setToolTipText(file.path.toString());
+        }
+        PreviewScene scene = board.scene;
+        LayoutDocument doc = scene == null ? null : scene.doc;
+        if (doc == null) {
+            infoCanvas.setText("—");
+            infoCanvas.setToolTipText(null);
+            infoSelection.setText("未选中");
+            infoSelection.setForeground(DIM);
+            infoSelection.setToolTipText(null);
+            infoNodes.setText("0");
+            infoState.setText(loading ? "加载中" : "就绪");
+            infoState.setForeground(loading ? GOLD : DIM);
+            return;
+        }
+        boolean preview = board.device != null;
+        infoCanvas.setText((int) doc.width + " × " + (int) doc.height + (preview ? "    ·    预览 " + board.device : ""));
+        infoCanvas.setToolTipText(preview ? "分辨率预览  " + board.device : "画布尺寸 " + (int) doc.width + " × " + (int) doc.height);
+        Node selected = board.selected;
+        float[] box = null;
+        if (board.multi.size() <= 1 && selected != null && selected != doc.root) {
+            com.badlogic.gdx.scenes.scene2d.Actor actor = scene.actors.get(selected);
+            if (actor != null) box = new float[]{actor.getX(), actor.getY(), actor.getWidth(), actor.getHeight()};
+        }
+        infoSelection.setText(selectionInfo(selected, doc.root, board.multi.size(), doc.width, doc.height, box));
+        boolean picked = board.multi.size() > 1 || (selected != null && selected != doc.root);
+        infoSelection.setForeground(picked ? MINT : DIM);
+        infoSelection.setToolTipText(selected == null ? null : selected.kind() + (selected.name.isEmpty() ? "" : "  " + selected.name));
+        infoNodes.setText(String.valueOf(paths.size()));
+        if (loading) {
+            infoState.setText("加载中");
+            infoState.setForeground(GOLD);
+        } else if (board.history.dirty() || file == null || file.path == null) {
+            infoState.setText(autoSave.saved(board.history.revision()) ? "草稿已存" : "未保存");
+            infoState.setForeground(GOLD);
+        } else {
+            infoState.setText("已保存");
+            infoState.setForeground(MINT);
+        }
+    }
+
     private void updateHistory() {
         boolean dirty = board.history.dirty();
+        if (!dirty) {
+            autoSave.clear();
+            infoState.setToolTipText(null);
+        }
         undo.setEnabled(board.history.canUndo());
         redo.setEnabled(board.history.canRedo());
         undo.setForeground(undo.isEnabled() ? TEXT : DIM);
         redo.setForeground(redo.isEnabled() ? TEXT : DIM);
         save.setForeground(dirty ? GOLD : MINT);
-        if (file == null) return;
-        LayoutDocument doc = board.scene.doc;
-        String name = file.path == null ? "空白画布" : file.path.getFileName().toString();
-        title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
-        if (board.device != null) title.setText("预览  ·  " + board.device);
-        setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
+        if (file != null) {
+            LayoutDocument doc = board.scene.doc;
+            // 根节点 Size 变化（属性面板改画布尺寸或撤销 / 重做）后同步文档尺寸并重新适配视图
+            boolean resized = doc.syncSize();
+            if (resized && com.badlogic.gdx.Gdx.graphics != null) board.fit();
+            String name = file.path == null ? (restoredName == null ? "空白画布" : "恢复副本") : file.path.getFileName().toString();
+            title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
+            if (board.device != null) title.setText("预览  ·  " + board.device);
+            setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
+        }
+        refreshInfo();
     }
 
     private void step(boolean forward) {
@@ -703,15 +1709,372 @@ public final class LayoutStudio extends JFrame {
         message((forward ? "已重做   " : "已撤销   ") + node);
     }
 
+    /**
+     * 在项目资源目录内新建文件夹（支持在所选目录下建子文件夹）。
+     * 创建后刷新资源树并自动选中新文件夹；把图片拖到目录树节点或画布即可放入该目录。
+     */
+    // ════ 六、资源与合图 ════
+
+    private void newFolder(Path parent) {
+        if (loading || index == null) return;
+        Path dir = parent == null ? index.root : parent.toAbsolutePath().normalize();
+        if (!dir.startsWith(index.root) || !Files.isDirectory(dir)) {
+            warning("请在项目资源目录内新建文件夹    " + index.root);
+            return;
+        }
+        JTextField name = Style.field();
+        name.setText(AssetFolders.suggest(index, dir));
+        name.setPreferredSize(new Dimension(300, 32));
+        JPanel form = Dialogs.column(
+                Style.label(folderLabel(dir), SMALL, DIM),
+                Dialogs.labeled("文件夹名称", name),
+                Style.label("新文件夹创建在 " + folderLabel(dir) + " 内；不同页面可各用一个文件夹放图，把图片拖到该文件夹即可放入。", SMALL, DIM));
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, "新建文件夹", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary("创建", () -> {
+            try {
+                Path target = AssetFolders.create(index, dir, name.getText());
+                sheet.close();
+                library.assetsChanged();
+                Path rel = index.root.relativize(target);
+                library.reveal(rel);
+                message("已创建文件夹  " + rel + "    ·    可把图片拖到该文件夹（或画布）放入");
+            } catch (Exception ex) {
+                sheet.note(ex.getMessage() == null ? ex.toString() : ex.getMessage(), true);
+            }
+        });
+        name.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.dialog().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                name.requestFocusInWindow();
+                name.selectAll();
+            }
+        });
+        sheet.show();
+    }
+
+    /** 删除项目资源目录内的空文件夹（根目录、含文件或子目录的文件夹会被拒绝）。 */
+    private void deleteFolder(Path folder) {
+        if (loading || index == null) return;
+        Path target = folder == null ? null : folder.toAbsolutePath().normalize();
+        try {
+            AssetFolders.removeEmpty(index, target);
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+            return;
+        }
+        Path rel = target.equals(index.root) ? null : index.root.relativize(target);
+        library.folderRemoved(rel);
+        message("已删除空文件夹  " + folderLabel(target));
+    }
+
+    /**
+     * 重命名资源目录，并同步布局 / 合图里指向该目录的图片引用。
+     * 若当前打开的布局位于目录内或其引用被改写，会重新加载该布局让画布与磁盘一致。
+     */
+    private void renameAssetFolder(Path folder) {
+        if (loading || index == null) return;
+        Path source = folder == null ? null : folder.toAbsolutePath().normalize();
+        if (source == null || !source.startsWith(index.root) || source.equals(index.root)
+                || !Files.isDirectory(source)) {
+            warning("请选择项目资源目录内的文件夹再重命名");
+            return;
+        }
+        // 磁盘上的布局将被改写引用，先让用户处理当前布局的未保存修改，避免之后被覆盖。
+        if (!welcomeShown && !discard()) return;
+        String oldName = source.getFileName().toString();
+        String input = Dialogs.input(this, "重命名资源目录",
+                "新名称（布局 / 合图中的图片引用会自动同步）", oldName);
+        if (input == null || input.trim().isEmpty()) return;
+
+        AssetFolders.RenameResult renamed;
+        try {
+            renamed = AssetFolders.rename(index, source, input);
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+            return;
+        }
+        Path target = renamed.target;
+        boolean activeMoved = file != null && file.path != null && file.path.startsWith(source);
+        if (activeMoved) file.path = target.resolve(source.relativize(file.path));
+
+        Path oldRel = index.root.relativize(source), newRel = index.root.relativize(target);
+        library.folderRenamed(oldRel, newRel);
+        refreshFiles();
+        layouts.reveal(file == null ? null : file.path);
+        filter.setText("");
+
+        int refs = renamed.references.references;
+        message("已重命名目录    " + oldName + " → " + target.getFileName()
+                + "    ·    同步 " + refs + " 处资源引用"
+                + (refs > 0 ? "（" + renamed.references.updatedFiles.size() + " 个文件）" : ""));
+
+        // 当前布局的引用已写到磁盘，重新载入使预览与文档树读取到新路径。
+        if (file != null && file.path != null && Files.isRegularFile(file.path)) {
+            Path active = file.path;
+            board.blocked = loading = true;
+            load(active, index);
+        }
+    }
+
+    /** 删除资源列表选中的图片 / 字体文件：先校验、确认，再删除并刷新资源索引。 */
+    private void deleteResourceFile(Path file) {
+        if (loading) return;
+        String reject = AssetFiles.reject(index, file);
+        if (reject != null) {
+            warning(reject);
+            return;
+        }
+        Path abs = file.toAbsolutePath().normalize();
+        String prompt = "确定删除文件？\n\n    " + abs + "\n\n删除后不可恢复；合图文件请用「从合图移除」。";
+        if (!Dialogs.confirm(this, "删除文件", prompt, "删除", true)) return;
+        try {
+            AssetFiles.delete(index, abs);
+            library.assetsChanged();
+            message("已删除文件  " + index.root.relativize(abs));
+        } catch (Exception ex) {
+            warning("删除失败  " + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+        }
+    }
+
+    /** 资源列表右键「九宫格压缩导出」：把大图四角拼成小 PNG 并写出九宫格参数 JSON。 */
+    private void ninePatchExport(Path file) {
+        if (loading || file == null) return;
+        Path abs = file.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(abs)) {
+            warning("请选择一张图片再导出九宫格");
+            return;
+        }
+        new NinePatchShrinkDialog(this, abs, this::message).show();
+    }
+
+    /** 新建可编辑合图文件（.atlas.json + 空白 .plist / .png），已有合图文件保持不变。 */
+    private void createAtlas(Path folder) {
+        if (loading || index == null) return;
+        Path dir = folder == null ? index.root : folder.toAbsolutePath().normalize();
+        if (!dir.startsWith(index.root) || !Files.isDirectory(dir)) {
+            warning("请在项目资源目录内新建合图文件    " + index.root);
+            return;
+        }
+        JTextField name = Style.field();
+        name.setText("Atlas");
+        name.setPreferredSize(new Dimension(300, 32));
+        JPanel form = Dialogs.column(
+                Style.label(dir.toString(), SMALL, DIM),
+                Dialogs.labeled("合图名称", name),
+                Style.label("生成 名称.atlas.json / .plist / .png；把「单图」拖到合图文件上即可合成。", SMALL, DIM));
+        final Path targetDir = dir;
+        Dialogs.Sheet sheet = new Dialogs.Sheet(this, "新建合图文件", null);
+        sheet.content(form);
+        JButton cancel = Style.button("取消", sheet::close);
+        JButton ok = Style.primary("创建", () -> {
+            try {
+                Path target = AtlasManifest.destination(targetDir, name.getText());
+                AtlasManifest.create(target);
+                index.registerAtlas(target);
+                Path rel = index.root.relativize(target);
+                sheet.close();
+                library.open(index);
+                library.reveal(rel);
+                message("已创建合图文件  " + rel + "    ·    把「单图」拖到合图文件上即可合成");
+            } catch (Exception ex) {
+                sheet.note(ex.getMessage() == null ? ex.toString() : ex.getMessage(), true);
+            }
+        });
+        name.addActionListener(e -> ok.doClick());
+        sheet.buttons(cancel, ok);
+        sheet.defaultButton(ok);
+        sheet.dialog().addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                name.requestFocusInWindow();
+                name.selectAll();
+            }
+        });
+        sheet.show();
+    }
+
+    /**
+     * 把一张单图合入可编辑合图文件并重新生成 plist / png。
+     * 若当前打开了布局，GL 线程里把引用该单图的图片节点切换到合图子图（History 可撤销）。
+     */
+    private void addSingleToAtlas(Path manifest, AssetIndex.Art art) {
+        if (loading || index == null || manifest == null || art == null) return;
+        if (art.region != null || !art.texture() || !Files.isRegularFile(art.file)) {
+            warning("只能把「单图」拖进合图文件；合图中的子图保持现状");
+            return;
+        }
+        boolean canRebind = file != null && board.scene != null && !board.blocked;
+        if (canRebind && !ready()) return;
+        AtlasManifest.AddResult result;
+        try {
+            result = AtlasManifest.add(manifest, art.file, index.root);
+        } catch (Exception ex) {
+            warning("合入合图失败    " + ex.getMessage());
+            return;
+        }
+        index.invalidateTextures();
+        Path rel = index.root.relativize(manifest.toAbsolutePath().normalize());
+        library.atlasUpdated(rel);
+        if (!result.added) {
+            message(art.file.getFileName() + " 已在合图 " + manifest.getFileName() + " 中    ·    子图 " + result.entry.region);
+            return;
+        }
+        String summary = "已合入 " + art.file.getFileName() + " → " + manifest.getFileName()
+                + "    ·    子图 " + result.entry.region + "    ·    " + result.width + " × " + result.height;
+        if (!canRebind) {
+            message(summary);
+            return;
+        }
+        PreviewScene current = board.scene;
+        board.finish(true);
+        board.enqueue(() -> {
+            if (board.scene != current) return;
+            try {
+                int count = rebindSingleToAtlas(current, result, art.file);
+                board.committed.run();
+                message(summary + (count > 0
+                        ? "    ·    当前布局 " + count + " 个单图节点已改用合图（Ctrl+Z 可撤销）"
+                        : "    ·    当前布局没有引用该单图的节点"));
+            } catch (RuntimeException ex) {
+                warning("合图已生成，但当前布局引用切换失败    " + ex.getMessage());
+            }
+        });
+    }
+
+    /** 在当前布局里把引用该单图的图片节点切换到新合图子图，并保留可撤销记录。 */
+    private int rebindSingleToAtlas(PreviewScene scene, AtlasManifest.AddResult result, Path sourceFile) {
+        AssetIndex.Art target = null;
+        for (AssetIndex.Art region : AssetIndex.regions(result.atlas.plist)) {
+            if (result.entry.region.equals(region.region)) {
+                target = region;
+                break;
+            }
+        }
+        if (target == null) throw new IllegalArgumentException("生成的合图中找不到子图 " + result.entry.region);
+        scene.invalidateAtlas(result.atlas.plist);
+        final AssetIndex.Art regionArt = target;
+        String expected = AssetIndex.relative(scene.base, sourceFile);
+        List<Node> nodes = new ArrayList<>();
+        Prefab.walk(scene.doc.root, n -> {
+            if (!(scene.actors.get(n) instanceof com.badlogic.gdx.scenes.scene2d.ui.Image)) return;
+            JsonValue data = n.data.get("FileData");
+            if (data == null || !data.isObject()) return;
+            if (!AssetIndex.normalizePath(data.getString("Plist", "")).isEmpty()) return;
+            if (AssetIndex.normalizePath(data.getString("Path", "")).equals(expected)) nodes.add(n);
+        });
+        if (nodes.isEmpty()) return 0;
+        board.history.together(nodes.get(0), false, () -> {
+            for (Node node : nodes) Artwork.replaceTexture(scene, board.history, node, regionArt);
+        });
+        return nodes.size();
+    }
+
+    /**
+     * 从可编辑合图文件（.atlas.json）移除一个子图并重新打包剩余子图。
+     * 当前布局中引用该子图的图片节点会切回原单图（不写入撤销栈，标记布局未保存）；
+     * 原单图文件与其他子图保持不动。
+     */
+    private void removeFromAtlas(Path manifestFile, String region) {
+        if (loading || index == null || manifestFile == null || region == null || region.isEmpty()) return;
+        Path manifest = manifestFile.toAbsolutePath().normalize();
+        if (!AtlasManifest.isManifest(manifest) || !manifest.startsWith(index.root)) {
+            warning("只能从项目内的可编辑合图（.atlas.json）移除图片");
+            return;
+        }
+        AtlasManifest.Atlas before;
+        try {
+            before = AtlasManifest.read(manifest);
+        } catch (Exception ex) {
+            warning("移除合图图片失败    " + ex.getMessage());
+            return;
+        }
+        AtlasManifest.Entry target = null;
+        for (AtlasManifest.Entry entry : before.entries)
+            if (entry.region.equals(region)) {
+                target = entry;
+                break;
+            }
+        if (target == null) {
+            warning("合图中没有子图    " + region);
+            return;
+        }
+        boolean canRebind = file != null && board.scene != null && !board.blocked;
+        if (canRebind && !ready()) return;
+        AtlasManifest.RemoveResult result;
+        try {
+            result = AtlasManifest.remove(manifest, region);
+        } catch (Exception ex) {
+            warning("移除合图图片失败    " + ex.getMessage());
+            return;
+        }
+        index.invalidateTextures();
+        Path rel = index.root.relativize(manifest);
+        library.atlasUpdated(rel);
+        Path source = AtlasManifest.sourceFor(before, target);
+        boolean sourceOk = Files.isRegularFile(source);
+        String summary = "已从合图移除 " + region + " ← " + manifest.getFileName()
+                + "    ·    剩余 " + result.atlas.entries.size() + " 张"
+                + (result.atlas.entries.isEmpty() ? "（合图为空）" : "");
+        if (!canRebind) {
+            message(summary);
+            return;
+        }
+        PreviewScene current = board.scene;
+        board.enqueue(() -> {
+            if (board.scene != current) return;
+            try {
+                int count = rebindRemovedRegion(current, result.atlas.plist, region, source);
+                if (count > 0) {
+                    board.history.touch();
+                    board.committed.run();
+                }
+                message(summary + (count > 0 ? "    ·    当前布局 " + count + " 个节点已改回单图" : "")
+                        + (!sourceOk ? "    ·    原单图不存在，当前布局引用需手动替换" : ""));
+            } catch (RuntimeException ex) {
+                warning("合图已更新，但当前布局纹理刷新失败    " + ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 合图内容变化后丢弃旧缓存，并把当前布局中引用该合图子图的图片节点切回原单图（不写撤销栈）。
+     * 原单图不存在时不切换节点，只丢弃缓存。
+     *
+     * @return 实际切换的节点数
+     */
+    public static int rebindRemovedRegion(PreviewScene scene, Path plist, String region, Path sourceFile) {
+        if (scene == null || plist == null || region == null) return 0;
+        scene.invalidateAtlas(plist);
+        if (sourceFile == null || !Files.isRegularFile(sourceFile)) return 0;
+        AssetIndex.Art source = new AssetIndex.Art(sourceFile, sourceFile, null, 0, 0, 0, 0, false);
+        String expectedPlist = AssetIndex.normalizePath(AssetIndex.relative(scene.base, plist));
+        List<Node> nodes = new ArrayList<>();
+        Prefab.walk(scene.doc.root, n -> {
+            if (!(scene.actors.get(n) instanceof com.badlogic.gdx.scenes.scene2d.ui.Image)) return;
+            JsonValue data = n.data.get("FileData");
+            if (data == null || !data.isObject()) return;
+            if (!AssetIndex.normalizePath(data.getString("Plist", "")).equals(expectedPlist)) return;
+            String path = AssetIndex.normalizePath(data.getString("Path", ""));
+            if (path.replaceFirst("(?i)\\.png$", "").equals(region)) nodes.add(n);
+        });
+        for (Node node : nodes) Artwork.replaceTexture(scene, node, source);
+        return nodes.size();
+    }
+
+    // 把项目资源导出为 atlas.json / plist / png；只处理当前项目索引内的资源。
     private void exportAtlas() {
         if (!ready()) return;
         String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
         Path root = file.path == null ? board.scene.base : file.path.getParent();
-        JFileChooser chooser = new JFileChooser(root.toFile());
-        chooser.setDialogTitle("导出合图 · 输入新目录名，保留原布局");
-        chooser.setSelectedFile(root.resolve(name.replaceFirst("(?i)[.]json$", "") + "_packed").toFile());
-        if (chooser.showDialog(this, "导出到新目录") != JFileChooser.APPROVE_OPTION) return;
-        Path folder = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+        java.io.File picked = Dialogs.saveFile(this, "导出合图 · 输入新目录名，保留原布局", root.toFile(),
+                root.resolve(name.replaceFirst("(?i)[.]json$", "") + "_packed").toFile(), null, "导出到新目录");
+        if (picked == null) return;
+        Path folder = picked.toPath().toAbsolutePath().normalize();
         if (Files.exists(folder)) {
             warning("请输入新目录名，已有文件和目录不会覆盖");
             return;
@@ -739,6 +2102,600 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
+    /**
+     * 导入 Cocos Studio 项目：把目录内所有 .csd 转成同目录的 cocos JSON 布局，
+     * 保留原 .csd 不动（仍需 Cocos Studio 打开时可直接用），转换完成后打开该项目。
+     * 原地转换让 JSON 里的图片相对路径天然命中原资源，无需复制图片。
+     */
+    // ════ 七、格式导入导出 ════
+
+    private void importCsd() {
+        if (loading) return;
+        Path start = index == null ? Paths.get(".") : index.projectRoot();
+        java.io.File picked = Dialogs.chooseDirectory(this, "导入 Cocos Studio 项目（含 .csd 的目录）", start.toFile());
+        if (picked == null) return;
+        Path dir = picked.toPath().toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) {
+            warning("目录不存在：" + dir);
+            return;
+        }
+        if (!welcomeShown && !discard()) return;
+
+        final Path base = dir;
+        board.blocked = loading = true;
+        message("正在导入 Cocos Studio 项目  " + dir);
+        new SwingWorker<CsdImportResult, Void>() {
+            protected CsdImportResult doInBackground() throws Exception {
+                List<Path> csd = new ArrayList<>();
+                try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                    paths.filter(Files::isRegularFile)
+                            .filter(CsdFormat::isCsd)
+                            .forEach(csd::add);
+                }
+                Collections.sort(csd);
+                CsdImportResult result = new CsdImportResult();
+                for (Path source : csd) {
+                    String name = source.getFileName().toString();
+                    Path target = source.resolveSibling(name.substring(0, name.length() - 4) + ".json");
+                    // 目标 JSON 比源 .csd 新：视为在编辑器里改过，跳过以免覆盖编辑成果。
+                    if (Files.isRegularFile(target) && Files.getLastModifiedTime(target).compareTo(
+                            Files.getLastModifiedTime(source)) > 0) {
+                        result.skipped++;
+                        continue;
+                    }
+                    byte[] json = CsdFormat.csdToJsonBytes(Files.readAllBytes(source), base);
+                    Path tmp = Files.createTempFile(source.getParent(), ".csd-", ".json.tmp");
+                    try {
+                        Files.write(tmp, json);
+                        LayoutDocument.read(tmp); // 转换自检：结构必须能被编辑器识别
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.ATOMIC_MOVE);
+                    } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                    } finally {
+                        Files.deleteIfExists(tmp);
+                    }
+                    result.written.add(target);
+                }
+                return result;
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    CsdImportResult result = get();
+                    if (result.written.isEmpty()) {
+                        warning(result.skipped > 0
+                                ? "所有 .csd 都已有更新的 JSON（可能在编辑器里改过），未覆盖；请先备份或手动处理"
+                                : "该目录里没有找到 .csd 布局文件");
+                        return;
+                    }
+                    String note = result.skipped > 0 ? "    ·    跳过 " + result.skipped + " 个已有更新 JSON 的布局" : "";
+                    message("已从 Cocos Studio 导入 " + result.written.size() + " 个布局" + note);
+                    scanProject(base, result.written.get(0));
+                } catch (Exception ex) {
+                    error("导入 CSD 失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /** CSD 批量导入结果：成功转换的布局 + 因目标 JSON 更新而跳过的数量。 */
+    private static final class CsdImportResult {
+        public final List<Path> written = new ArrayList<>();
+        public int skipped;
+    }
+
+    /**
+     * 导入 Photoshop 设计稿：把目录内所有 .psd 原地转成 Cocos JSON 布局，
+     * 图层 PNG 放在各自主名的子目录里（见 PsdFormat）。原 .psd 保留不动。
+     * 转换完成后打开第一个布局。
+     */
+    private void importPsd() {
+        if (loading) return;
+        Path start = index == null ? Paths.get(".") : index.projectRoot();
+        java.io.File picked = Dialogs.chooseDirectory(this, "导入 PSD 设计稿（含 .psd 的目录）", start.toFile());
+        if (picked == null) return;
+        Path dir = picked.toPath().toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) {
+            warning("目录不存在：" + dir);
+            return;
+        }
+        if (!welcomeShown && !discard()) return;
+
+        final Path base = dir;
+        board.blocked = loading = true;
+        message("正在导入 PSD 设计稿  " + dir);
+        new SwingWorker<PsdImportResult, Void>() {
+            protected PsdImportResult doInBackground() throws Exception {
+                List<Path> psds = new ArrayList<>();
+                try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                    paths.filter(Files::isRegularFile)
+                            .filter(PsdFormat::isPsd)
+                            .forEach(psds::add);
+                }
+                Collections.sort(psds);
+                PsdImportResult result = new PsdImportResult();
+                for (Path source : psds) {
+                    String name = source.getFileName().toString();
+                    Path target = source.resolveSibling(name.substring(0, name.length() - 4) + ".json");
+                    // 目标 JSON 比源 PSD 新：视为在编辑器里改过，跳过以免覆盖编辑成果。
+                    if (Files.isRegularFile(target) && Files.getLastModifiedTime(target).compareTo(
+                            Files.getLastModifiedTime(source)) > 0) {
+                        result.skipped++;
+                        continue;
+                    }
+                    try {
+                        PsdFormat.Result converted = PsdFormat.convert(source, true);
+                        result.written.add(converted.json);
+                        result.images += converted.imagesWritten;
+                        result.nodes += converted.nodes;
+                    } catch (Exception ex) {
+                        result.failed.add(name + "：" + ex.getMessage());
+                    }
+                }
+                return result;
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    PsdImportResult result = get();
+                    if (result.written.isEmpty()) {
+                        warning(result.failed.isEmpty()
+                                ? (result.skipped > 0
+                                    ? "所有 PSD 都已有更新的 JSON（可能在编辑器里改过），未覆盖"
+                                    : "该目录里没有找到 .psd 文件")
+                                : "PSD 转换全部失败：" + String.join("；", result.failed));
+                        return;
+                    }
+                    StringBuilder note = new StringBuilder();
+                    note.append("已从 ").append(result.written.size()).append(" 个 PSD 生成布局")
+                            .append("，导出 ").append(result.images).append(" 张图层图片");
+                    if (result.skipped > 0) note.append("    ·    跳过 ").append(result.skipped).append(" 个已改过的");
+                    if (!result.failed.isEmpty()) note.append("    ·    失败 ").append(result.failed.size()).append(" 个");
+                    message(note.toString());
+                    if (!result.failed.isEmpty()) warning("部分 PSD 转换失败：" + String.join("；", result.failed));
+                    scanProject(base, result.written.get(0));
+                } catch (Exception ex) {
+                    error("导入 PSD 失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /**
+     * 后台调用本机 Photoshop 切图并烘焙图层样式。
+     *
+     * <p>纯 Java 的 PsdFormat 无法渲染投影 / 描边等图层样式，本入口让 Photoshop 原生
+     * 渲染每个图层，产物直接是可打开的 .layout.json。PS 进程会短暂启动，结束后由
+     * PsBatch 负责回收；整个过程不阻塞 EDT。</p>
+     */
+    private void importPsdViaPhotoshop() {
+        if (loading) return;
+        Path start = index == null ? Paths.get(".") : index.projectRoot();
+        java.io.File picked = Dialogs.chooseDirectory(this, "PS 切图（含 .psd 的目录）", start.toFile());
+        if (picked == null) return;
+        Path dir = picked.toPath().toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) {
+            warning("目录不存在：" + dir);
+            return;
+        }
+        if (!welcomeShown && !discard()) return;
+
+        final Path base = dir;
+        board.blocked = loading = true;
+        message("正在后台启动 Photoshop 切图  " + dir);
+        new SwingWorker<PsBatch.Result, Void>() {
+            protected PsBatch.Result doInBackground() throws Exception {
+                Path psExe;
+                try {
+                    psExe = PsBatch.findPhotoshop();
+                } catch (PsBatch.NotFoundException e) {
+                    throw e;
+                }
+                List<Path> psds = new ArrayList<>();
+                try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                    paths.filter(Files::isRegularFile).filter(PsdFormat::isPsd).forEach(psds::add);
+                }
+                Collections.sort(psds);
+                if (psds.isEmpty()) throw new IOException("该目录里没有找到 .psd 文件");
+                // 每个 PSD 留出约 90 秒（大设计稿 + PS 冷启动）
+                long timeout = Math.max(120_000L, psds.size() * 90_000L);
+                return PsBatch.run(psExe, psds, timeout);
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    PsBatch.Result result = get();
+                    if (!result.ok || result.succeeded == 0) {
+                        warning("Photoshop 切图失败：" + tailLines(result.log)
+                                + "\n\n请确认：PS 可正常启动、PSD 未被占用、脚本未被安全软件拦截。"
+                                + "\n若 PS 装在非标准位置，可设置环境变量 LAYOUT_STUDIO_PS 指向 Photoshop.exe。");
+                        return;
+                    }
+                    message("Photoshop 切图完成：" + result.succeeded + " 个 PSD，"
+                            + result.images + " 张带效果的图层图片");
+                    // 切图直接产出 <名>.layout.json，扫描后打开第一个
+                    List<Path> layouts = new ArrayList<>();
+                    try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                        paths.filter(Files::isRegularFile)
+                                .filter(p -> p.getFileName().toString().endsWith(".layout.json"))
+                                .forEach(layouts::add);
+                    } catch (IOException ignored) { }
+                    Collections.sort(layouts);
+                    scanProject(base, layouts.isEmpty() ? null : layouts.get(0));
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+                    if (cause instanceof PsBatch.NotFoundException) {
+                        warning(cause.getMessage());
+                    } else {
+                        error("PS 切图失败    " + cause.getMessage());
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    /** 取日志末尾几行，便于在提示里定位失败原因。 */
+    private static String tailLines(String log) {
+        if (log == null || log.trim().isEmpty()) return "（无日志）";
+        String[] lines = log.trim().split("\\R");
+        int from = Math.max(0, lines.length - 6);
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < lines.length; i++) sb.append(lines[i]).append('\n');
+        return sb.toString().trim();
+    }
+
+    /** PSD 批量导入结果。 */
+    private static final class PsdImportResult {
+        public final List<Path> written = new ArrayList<>();
+        public final List<String> failed = new ArrayList<>();
+        public int skipped, images, nodes;
+    }
+
+    /**
+     * 导入 Photoshop 切图脚本产物：目录内所有 Spine 风格 JSON + 同目录 PNG，
+     * 转成编辑器原生 Cocos 布局（见 SlicedImportFormat）。原切图 JSON 与 PNG 保留不动。
+     */
+    private void importSlices() {
+        if (loading) return;
+        Path start = index == null ? Paths.get(".") : index.projectRoot();
+        java.io.File picked = Dialogs.chooseDirectory(this, "导入切图产物（含切图 JSON 与 PNG 的目录）", start.toFile());
+        if (picked == null) return;
+        Path dir = picked.toPath().toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) {
+            warning("目录不存在：" + dir);
+            return;
+        }
+        if (!welcomeShown && !discard()) return;
+
+        final Path base = dir;
+        board.blocked = loading = true;
+        message("正在导入切图产物  " + dir);
+        new SwingWorker<SlicedImportResult, Void>() {
+            protected SlicedImportResult doInBackground() throws Exception {
+                return convertSlices(base);
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    SlicedImportResult result = get();
+                    if (result.written.isEmpty()) {
+                        warning(result.failed.isEmpty()
+                                ? (result.skipped > 0
+                                    ? "所有切图都已有更新的布局（可能在编辑器里改过），未覆盖"
+                                    : "该目录里没有找到切图脚本生成的 JSON")
+                                : "切图导入全部失败：" + String.join("；", result.failed));
+                        return;
+                    }
+                    StringBuilder note = new StringBuilder();
+                    note.append("已从 ").append(result.written.size()).append(" 份切图生成布局，共 ")
+                            .append(result.nodes).append(" 个图元");
+                    if (result.missing > 0) note.append("    ·    缺图 ").append(result.missing);
+                    if (result.skipped > 0) note.append("    ·    跳过 ").append(result.skipped).append(" 个已改过的");
+                    if (!result.failed.isEmpty()) note.append("    ·    失败 ").append(result.failed.size()).append(" 个");
+                    message(note.toString());
+                    if (!result.failed.isEmpty()) warning("部分切图导入失败：" + String.join("；", result.failed));
+                    scanProject(base, result.written.get(0));
+                } catch (Exception ex) {
+                    error("导入切图失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /** Photoshop 切图批量导入结果。 */
+    private static final class SlicedImportResult {
+        public final List<Path> written = new ArrayList<>();
+        public final List<String> failed = new ArrayList<>();
+        public int skipped, nodes, missing;
+    }
+
+    /**
+     * 扫描 base 下所有切图脚本产出的描述 JSON，生成对应的 .layout.json。
+     * 带时间戳保护：若布局比源 JSON 新（说明在编辑器里改过），跳过不覆盖。
+     * 供「导入切图」和「刷新目录」共用。
+     */
+    private static SlicedImportResult convertSlices(Path base) {
+        SlicedImportResult result = new SlicedImportResult();
+        List<Path> sources = new ArrayList<>();
+        try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+            paths.filter(Files::isRegularFile)
+                    .filter(SlicedImportFormat::isSlicedJson)
+                    .forEach(sources::add);
+        } catch (java.io.IOException ignored) {
+            return result;
+        }
+        Collections.sort(sources);
+        for (Path source : sources) {
+            String name = source.getFileName().toString();
+            String stem = name.substring(0, name.length() - 5);
+            Path target = source.resolveSibling(stem + ".layout.json");
+            try {
+                if (Files.isRegularFile(target) && Files.getLastModifiedTime(target).compareTo(
+                        Files.getLastModifiedTime(source)) > 0) {
+                    result.skipped++;
+                    continue;
+                }
+                SlicedImportFormat.Result converted = SlicedImportFormat.convert(source);
+                result.written.add(converted.json);
+                result.nodes += converted.nodes;
+                result.missing += converted.missing.size();
+            } catch (Exception ex) {
+                result.failed.add(name + "：" + ex.getMessage());
+            }
+        }
+        return result;
+    }
+
+    /** 属性面板「加动画调用 / 加点击监听」：切换当前节点的代码生成标记，写入撤销栈并刷新。 */
+    // ════ 八、动画与代码生成 ════
+
+    private void toggleCodeGen(Node node, String kind) {
+        if (board.blocked || node == null || node.parent == null) return;
+        if (file != null && !properties.apply()) return;
+        if (!CodeGenMarks.toggle(node, board.history, kind)) return;
+        board.committed.run();
+        boolean on = CodeGenMarks.animation(node) || CodeGenMarks.listener(node);
+        message((on ? "已标记 " : "已取消 ") + node + "    ·    "
+                + (CodeGenMarks.ANIMATION.equals(kind) ? "动画调用" : "点击监听")
+                + "    ·    生成代码时" + (on ? "会" : "不会") + "包含该节点");
+    }
+
+    /** 为当前布局生成 dominoes 风格的 Java 加载代码（完整 Dialog 类 + initView 片段）。 */
+    private void generateCode() {
+        if (loading || file == null || file.path == null || board.scene == null) {
+            warning("请先打开一个布局，再生成代码");
+            return;
+        }
+        if (!properties.apply()) return;
+        LayoutDocument doc = board.scene.doc;
+        if (doc == null) {
+            warning("当前布局尚未加载，无法生成代码");
+            return;
+        }
+        LayoutCodeGen.Options options = LayoutCodeGen.defaults(doc);
+        if (index != null) {
+            String rel = AssetIndex.relative(index.root, file.path);
+            if (!rel.isEmpty() && !rel.startsWith("..")) options.cocosPath = rel.replaceFirst("(?i)[.]layout[.]json$", ".json");
+        }
+        // 为标记了动画的节点复用动画面板的动作生成：以节点初始姿态换算 addAction 表达式。
+        Prefab.walk(doc.root, node -> {
+            if (node.name == null || !CodeGenMarks.animation(node)) return;
+            com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(node);
+            LayoutAnim.Initial initial = actor == null ? new LayoutAnim.Initial()
+                    : new LayoutAnim.Initial(new Pose(node, actor));
+            List<LayoutAnim.Clip> clips = LayoutAnim.read(node.data);
+            options.animations.put(node.name.trim(), LayoutAnim.actionExpr(clips, initial, 2));
+        });
+        LayoutCodeGen.Result result = LayoutCodeGen.generate(doc, options);
+        CodeDialog dialog = new CodeDialog(this, file.path.getFileName().toString(), result.full, result.snippet);
+        dialog.show();
+        message("已生成代码    " + result.nodes + " 个标记节点 / " + result.clicks + " 个点击监听 / "
+                + result.animations + " 个动画调用");
+    }
+
+    /**
+     * 完成导出：把项目里的布局 JSON 与实际用到的资源复制到代码可用目录。
+     * 合图会把整张图集页一起复制；没有被引用的图片不会导出。
+     */
+    private void finishExport() {
+        if (loading) return;
+        if (index == null) {
+            warning("请先打开一个项目，再完成导出");
+            return;
+        }
+        if (!ready()) return;
+        if (board.history.dirty()) {
+            int choice = Dialogs.choose(this, "导出前保存", "当前布局有未保存的修改。导出只读取磁盘文件。",
+                    new String[]{"保存并继续", "使用磁盘版本", "取消"}, 0, true);
+            if (choice != 1 && (choice != 0 || !save(false))) return;
+        }
+        java.io.File picked = Dialogs.chooseDirectory(this, "完成导出：选择输出目录（建议空目录）",
+                index.projectRoot().toFile());
+        if (picked == null) return;
+        Path out = picked.toPath().toAbsolutePath().normalize();
+        if (out.startsWith(index.root)) {
+            warning("输出目录不能放在项目目录内部    " + out);
+            return;
+        }
+        board.blocked = loading = true;
+        message("正在检查布局、合图和字体依赖…");
+        new SwingWorker<FinalExport.Plan, Void>() {
+            protected FinalExport.Plan doInBackground() throws Exception {
+                return FinalExport.plan(index, out);
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    FinalExport.Plan plan = get();
+                    List<String> lines = new ArrayList<>();
+                    lines.add("输出目录    " + out);
+                    for (String issue : plan.missing) lines.add("缺失或异常    " + issue);
+                    for (String path : plan.overwrite) lines.add("将覆盖    " + path);
+                    for (Path path : plan.layouts.values()) lines.add("布局    " + path);
+                    for (Path path : plan.resources.values()) lines.add("资源    " + path);
+                    if (plan.layouts.isEmpty()) {
+                        Dialogs.showContent(LayoutStudio.this, "没有可导出的布局", "请检查布局文件",
+                                AuditReport.page(lines), "关闭");
+                        message("未导出文件");
+                        return;
+                    }
+                    String summary = String.format(Locale.ROOT, "%d 个布局  /  %d 个资源  /  %.2f MB  /  %d 个问题  /  覆盖 %d 项",
+                            plan.layouts.size(), plan.resources.size(), plan.bytes / 1048576.0,
+                            plan.missing.size(), plan.overwrite.size());
+                    String action = plan.missing.isEmpty() ? "确认导出" : "仍导出可用文件";
+                    int choice = Dialogs.choose(LayoutStudio.this, "导出前检查", summary,
+                            AuditReport.page(lines), new String[]{action, "取消"},
+                            plan.missing.isEmpty() && plan.overwrite.isEmpty() ? 0 : 1);
+                    if (choice == 0) writeExport(plan);
+                    else message("已取消导出，未写入文件");
+                } catch (Exception ex) {
+                    error("导出检查失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void writeExport(FinalExport.Plan plan) {
+        Path out = plan.out;
+        board.blocked = loading = true;
+        message("正在完成导出  " + out);
+        new SwingWorker<FinalExport.Result, Void>() {
+            protected FinalExport.Result doInBackground() throws Exception {
+                return plan.write();
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                try {
+                    FinalExport.Result result = get();
+                    String note = "已完成导出    " + out + "    ·    " + result.layouts
+                            + " 个布局 / " + result.resources + " 个资源";
+                    if (!result.missing.isEmpty()) {
+                        warning(note + "    ·    缺失 " + result.missing.size());
+                        Dialogs.showContent(LayoutStudio.this, "导出时未找到的资源",
+                                "以下资源未复制，请检查项目目录",
+                                AuditReport.page(result.missing), "关闭");
+                    } else message(note);
+                } catch (Exception ex) {
+                    error("完成导出失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    /** 把当前布局导出为 Cocos Studio 的 .csd（XML）。保留当前 JSON 布局不变。 */
+    private void exportCsd() {
+        if (!ready() || file == null || file.path == null) {
+            warning("请先打开一个布局再导出 CSD");
+            return;
+        }
+        Path current = file.path;
+        String name = current.getFileName().toString().replaceFirst("(?i)[.]json$", ".csd");
+        java.io.File picked = Dialogs.saveFile(this, "导出为 Cocos Studio .csd", current.getParent().toFile(),
+                current.resolveSibling(name).toFile(),
+                new javax.swing.filechooser.FileNameExtensionFilter("Cocos Studio .csd", "csd"), "导出");
+        if (picked == null) return;
+        Path target = picked.toPath().toAbsolutePath().normalize();
+        if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".csd"))
+            target = target.resolveSibling(target.getFileName() + ".csd");
+        if (Files.exists(target) && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + " ？", "覆盖", true)) return;
+        try {
+            byte[] bytes = CsdFormat.jsonFileToCsd(current);
+            Path tmp = Files.createTempFile(target.getParent(), ".csd-out-", ".tmp");
+            try {
+                Files.write(tmp, bytes);
+                // 导出自检：重新解析转换结果必须是合法 JSON 结构
+                CsdFormat.csdToJsonBytes(bytes, current.getParent());
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+            message("已导出 Cocos Studio 布局  " + target);
+        } catch (Exception ex) {
+            error("导出 CSD 失败    " + ex.getMessage());
+        }
+    }
+
+    // 保存布局：as=true 时另存为新文件；保存后重新登记资源索引并刷新标题。
+    private void captureDraft() {
+        if (loading || welcomeShown || index == null || file == null || board.dragging()) return;
+        if (!board.history.dirty()) {
+            autoSave.clear();
+            return;
+        }
+        try {
+            autoSave.capture(index.root, board.scene.base, file.path, board.scene.doc, board.history.revision(),
+                    () -> {
+                        infoState.setToolTipText("草稿已自动保存    " + java.time.LocalTime.now().withNano(0));
+                        refreshInfo();
+                    });
+        } catch (RuntimeException ex) {
+            warning("自动保存失败    " + ex.getMessage());
+        }
+    }
+
+    private static JScrollPane resultList(javax.swing.JList<?> list) {
+        Style.list(list);
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setSelectedIndex(0);
+        JScrollPane pane = scroll(list);
+        pane.setPreferredSize(new Dimension(740, 310));
+        return pane;
+    }
+
+    private boolean recover(boolean startup) {
+        if (loading || restoring != null) return false;
+        try {
+            while (true) {
+                List<RecoveryDraft> drafts = RecoveryDraft.available(RecoveryDraft.FOLDER);
+                if (drafts.isEmpty()) {
+                    if (!startup) message("没有可恢复的草稿");
+                    return false;
+                }
+                javax.swing.JList<RecoveryDraft> list = new javax.swing.JList<>(drafts.toArray(new RecoveryDraft[0]));
+                int choice = Dialogs.choose(this, "恢复草稿", "按保存时间排列。恢复后以未保存副本打开，原文件保持不变。",
+                        resultList(list), new String[]{"恢复所选", "稍后处理", "删除所选草稿"}, 0);
+                RecoveryDraft draft = list.getSelectedValue();
+                if (draft == null || choice < 0 || choice == 1) return false;
+                if (choice == 2) {
+                    if (Dialogs.confirm(this, "删除草稿", "确认删除此恢复副本？\n" + draft, "删除", true))
+                        draft.delete();
+                    continue;
+                }
+                if (!welcomeShown && !discard()) return false;
+                if (!draft.claim()) throw new java.io.IOException("该草稿正在其他编辑器中使用");
+                restoring = draft;
+                closeAnimationPreview();
+                board.blocked = loading = true;
+                new SwingWorker<AssetIndex, Void>() {
+                    public RecoveryDraft.Snapshot snapshot;
+                    protected AssetIndex doInBackground() throws Exception {
+                        snapshot = draft.read();
+                        if (!Files.isDirectory(snapshot.root))
+                            throw new java.io.IOException("项目目录不存在，草稿已保留    " + snapshot.root);
+                        return new AssetIndex(snapshot.root);
+                    }
+                    protected void done() {
+                        try { load(null, get(), null, snapshot, null); }
+                        catch (Exception ex) { error("恢复失败，草稿已保留    " + ex.getMessage()); }
+                    }
+                }.execute();
+                return true;
+            }
+        } catch (Exception ex) {
+            error("无法读取恢复草稿    " + ex.getMessage());
+            return false;
+        }
+    }
+
     private boolean save(boolean as) {
         if (loading || file == null) return false;
         board.finish(true);
@@ -746,10 +2703,11 @@ public final class LayoutStudio extends JFrame {
         Path target = file.path;
         if (target == null || as) {
             Path dir = target == null ? (index == null ? board.scene.base : layouts.directory()) : target.getParent();
-            JFileChooser chooser = new JFileChooser(dir.toFile());
-            chooser.setSelectedFile(dir.resolve(target == null ? "Layout.json" : "Copy_" + target.getFileName()).toFile());
-            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return false;
-            target = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            java.io.File picked = Dialogs.saveFile(this, as ? "另存为" : "保存布局", dir.toFile(),
+                    dir.resolve(target == null ? "Layout.json" : "Copy_" + target.getFileName()).toFile(),
+                    new javax.swing.filechooser.FileNameExtensionFilter("Cocos JSON", "json"), "保存");
+            if (picked == null) return false;
+            target = picked.toPath().toAbsolutePath().normalize();
             if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".json"))
                 target = target.resolveSibling(target.getFileName() + ".json");
         }
@@ -758,8 +2716,7 @@ public final class LayoutStudio extends JFrame {
             boolean same = target.equals(file.path);
             if ((same && file.externalChange()) || (!same && exists)) {
                 String question = same ? "文件在编辑器外已更改或被删除。仍要写入？" : "目标已存在。确认覆盖？";
-                if (JOptionPane.showConfirmDialog(this, question + "\n" + target, "确认保存", JOptionPane.YES_NO_OPTION,
-                        JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return false;
+                if (!Dialogs.confirm(this, "确认保存", question + "\n" + target, "写入", true)) return false;
             }
             file.save(target, exists);
             board.history.markSaved();
@@ -773,21 +2730,79 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    // 切换项目 / 回首页前询问是否丢弃未保存修改，返回 true 表示可以继续。
     private boolean discard() {
         board.finish(true);
         if (!properties.apply()) return false;
         if (!board.history.dirty()) return true;
         String[] options = {"保存", "放弃修改", "取消"};
-        int choice = JOptionPane.showOptionDialog(this, "当前布局有未保存的修改。", "布局编辑", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+        int choice = Dialogs.choose(this, "布局编辑", "当前布局有未保存的修改。", options, 0, true);
         return choice == 1 || (choice == 0 && save(false));
-    }    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
+    }
 
+    // 打开一个项目根目录（可同时指定要打开的布局），触发资源扫描与首页切换。
     private void project(Path path, Path file) {
-        if (loading || !discard()) return;
+        if (loading) return;
+        // 首页上没有正在编辑的布局，不需要询问未保存修改。
+        if (!welcomeShown && !discard()) return;
+        closeAnimationPreview();
         scanProject(path, file);
     }
 
+    /**
+     * 重新扫描当前项目目录。外部资源管理器里新增 / 删除的文件不会被文件系统监听器感知，
+     * 这里重建 AssetIndex 并刷新资源 / 布局列表；当前画布与未保存修改保持不动。
+     */
+    private void refreshProject() {
+        if (loading) return;
+        if (index == null) {
+            warning("请先打开一个项目，再刷新目录");
+            return;
+        }
+        Path root = index.projectRoot();
+        Path current = file == null ? null : file.path;
+        board.blocked = loading = true;
+        message("正在刷新目录  " + root);
+        new SwingWorker<AssetIndex, Void>() {
+            protected AssetIndex doInBackground() throws Exception {
+                // 刷新时自动把新切图脚本产出的描述 JSON 转成布局，省去再点一次「导入切图」。
+                convertSlices(root);
+                return new AssetIndex(root);
+            }
+
+            protected void done() {
+                try {
+                    AssetIndex next = get();
+                    index = next;
+                    Path folder = index.root.endsWith("assets") && index.root.getParent() != null
+                            ? index.root.getParent() : index.root;
+                    project.setText(folder.getFileName() + "    /    " + index.layouts.size() + " 个布局");
+                    project.setToolTipText(index.root.toString());
+                    library.open(index);
+                    refreshFiles();
+                    if (current != null) layouts.reveal(current);
+                    recent.record(index.projectRoot());
+                    board.blocked = loading = false;
+                    if (current != null && !Files.isRegularFile(current)) {
+                        warning("当前布局文件已在外部删除：" + current);
+                        if (Dialogs.confirm(LayoutStudio.this, "布局文件已删除",
+                                "当前布局文件已在外部删除：\n" + current + "\n\n是否切换到空白画布？",
+                                "切换空白画布", true)) load(null, index);
+                        return;
+                    }
+                    String suffix = index.layouts.isEmpty()
+                            ? "    ·    未发现布局：若刚用脚本切图，请确认 .json 与图片目录在本项目内"
+                            : "";
+                    message("已刷新目录    ·    " + index.layouts.size() + " 个布局 / "
+                            + index.files.size() + " 个资源" + suffix);
+                } catch (Exception ex) {
+                    error(ex.toString());
+                }
+            }
+        }.execute();
+    }
+
+    // 扫描项目目录构造 AssetIndex；可选地同时打开某个布局或切换到新目录。
     private void scanProject(Path path, Path file) {
         scanProject(path, file, null);
     }
@@ -795,6 +2810,7 @@ public final class LayoutStudio extends JFrame {
     private void scanProject(Path path, Path file, Path newDirectory) {
         board.blocked = loading = true;
         message("正在扫描 " + path);
+        if (welcomeShown) welcome.message("正在打开项目  " + path + " …", false);
         new SwingWorker<AssetIndex, Void>() {
             protected AssetIndex doInBackground() throws Exception {
                 return new AssetIndex(path);
@@ -828,9 +2844,14 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void load(Path file, AssetIndex next, Path newDirectory) {
+        load(file, next, newDirectory, null, null);
+    }
+
+    private void load(Path file, AssetIndex next, Path newDirectory, RecoveryDraft.Snapshot draft,
+                      ResourceReferences.Hit hit) {
         try {
-            LayoutDocument doc = file == null ? LayoutDocument.blank() : LayoutDocument.read(file);
-            Path base = file == null ? (next == null ? Paths.get(".").toAbsolutePath() :
+            LayoutDocument doc = draft != null ? draft.document() : file == null ? LayoutDocument.blank() : LayoutDocument.read(file);
+            Path base = draft != null ? draft.base : file == null ? (next == null ? Paths.get(".").toAbsolutePath() :
                                         Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root) : doc.resourceBase();
             message("正在加载画布…");
             board.open(doc, base, () -> {
@@ -842,16 +2863,35 @@ public final class LayoutStudio extends JFrame {
                     library.open(index);
                     filter.setText("");
                     refreshFiles();
+                    // 项目成功打开后记入「最近打开的项目」，下次启动的首页会列出它。
+                    if (index != null) recent.record(index.projectRoot());
                 }
                 if (index != null && file != null) registerLayout(file);
                 else layouts.reveal(newDirectory);
                 this.file = new LayoutFile(doc, base);
+                infoState.setToolTipText(null);
+                restoredName = draft == null ? null : draft.name;
+                if (draft == null) autoSave.clear();
+                else {
+                    autoSave.adopt(restoring, draft.name);
+                    restoring = null;
+                    board.history.touch();
+                }
+                locked.clear();
+                menuNode = null;
                 board.blocked = loading = false;
+                showEditor();
                 updateHistory();
                 rebuild(doc.root);
                 problems.setVisible(!board.scene.warnings.isEmpty());
                 problems.setText("资源提示  " + board.scene.warnings.size());
-                message((file == null ? "选中布局，或双击右侧图片放入画布" : file.toString()));
+                if (!board.scene.missingFonts.isEmpty())
+                    warning("有 " + board.scene.missingFonts.size()
+                            + " 个位图字体缺失，已用默认字体显示    ·    选中对应文字后在右侧「字体」中重新选择");
+                else
+                    message((file == null ? "选中布局，或双击右侧图片放入画布" : file.toString()));
+                if (draft != null) message("已恢复    " + draft.name + "    ·    请另存为，原文件未修改");
+                if (hit != null) focusReference(hit);
             });
         } catch (Exception e) {
             error(e.toString());
@@ -860,17 +2900,19 @@ public final class LayoutStudio extends JFrame {
 
     private boolean confirmRename(String name) {
         if (index == null || index.sources.references(name).isEmpty()) return true;
-        return JOptionPane.showConfirmDialog(this, new Object[]{"项目中有 findActor 调用使用「" + name + "」，改名不会修改 Java 代码。继续？",
-                        AuditReport.page(index.sources.references(name))}, "检查名称引用", JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+        return Dialogs.confirm(this, "检查名称引用",
+                "项目中有 findActor 调用使用「" + name + "」，改名不会修改 Java 代码。继续？",
+                AuditReport.page(index.sources.references(name)), "继续", true);
     }
 
+    // 画布与布局是否都已加载完成；未就绪时大部分编辑操作会直接返回。
     private boolean ready() {
         if (loading || file == null) return false;
         board.finish(true);
         return properties.apply();
     }
 
+    // 对当前布局运行静态检查，把结果交给 AuditReport 展示。
     private void audit() {
         if (!ready()) return;
         AssetIndex project = index;
@@ -900,13 +2942,13 @@ public final class LayoutStudio extends JFrame {
                     AuditReport report = get();
                     if (project != null) project.sources = report.sources;
                     message("检查完成    " + report.audit.issues.size() + " 个资源问题");
-                    JOptionPane.showMessageDialog(LayoutStudio.this, report.tabs(), "布局检查  ·  点击检查时的快照", JOptionPane.PLAIN_MESSAGE);
+                    Dialogs.showContent(LayoutStudio.this, "布局检查", "点击检查时的快照", report.tabs(), "关闭");
                 } catch (Exception ex) {
                     warning("检查失败    " + ex.getMessage());
                 }
             }
         }.execute();
-    }    private final JTree tree = new SceneTree(this::focusNode);
+    }
 
     private void prefab(boolean saveComponent) {
         if (!ready()) return;
@@ -921,8 +2963,8 @@ public final class LayoutStudio extends JFrame {
         }
         Path root = index == null ? (file.path == null ? board.scene.base : file.path.getParent()) : index.projectRoot();
         Path folder = root.resolve("layout-prefabs");
-        JFileChooser chooser = new JFileChooser((Files.isDirectory(folder) ? folder : root).toFile());
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)", "prefab"));
+        javax.swing.filechooser.FileFilter prefabFilter =
+                new javax.swing.filechooser.FileNameExtensionFilter("布局预制体 (*.prefab)", "prefab");
         if (saveComponent) {
             try {
                 Files.createDirectories(folder);
@@ -930,14 +2972,15 @@ public final class LayoutStudio extends JFrame {
                 warning(ex.getMessage());
                 return;
             }
-            chooser.setCurrentDirectory(folder.toFile());
-            chooser.setSelectedFile(folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]", "_") + ".prefab").toFile());
-            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-            Path path = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            java.io.File picked = Dialogs.saveFile(this, "保存预制体", folder.toFile(),
+                    folder.resolve(selected.name.replaceAll("[^\\p{L}\\p{N}_-]", "_") + ".prefab").toFile(),
+                    prefabFilter, "保存");
+            if (picked == null) return;
+            Path path = picked.toPath().toAbsolutePath().normalize();
             if (!path.toString().endsWith(".prefab"))
                 path = path.resolveSibling(path.getFileName() + ".prefab");
             boolean replace = Files.exists(path);
-            if (replace && JOptionPane.showConfirmDialog(this, "覆盖 " + path + "？", "保存预制体", JOptionPane.YES_NO_OPTION) != 0)
+            if (replace && !Dialogs.confirm(this, "保存预制体", "覆盖 " + path + "？", "覆盖", true))
                 return;
             try {
                 Prefab.save(selected, board.scene.base, path, replace);
@@ -947,8 +2990,10 @@ public final class LayoutStudio extends JFrame {
             }
             return;
         }
-        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        Path path = chooser.getSelectedFile().toPath();
+        java.io.File picked = Dialogs.openFile(this, "插入预制体",
+                (Files.isDirectory(folder) ? folder : root).toFile(), prefabFilter);
+        if (picked == null) return;
+        Path path = picked.toPath();
         Node target = selected;
         while (target != null && (!"Group".equals(target.kind()) ||
                 !(board.scene.actors.get(target) instanceof com.badlogic.gdx.scenes.scene2d.Group)))
@@ -972,46 +3017,84 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
+    // 设置画布预览分辨率，仅影响预览效果，不改动布局 JSON。
     private void resolution() {
         if (!ready()) return;
         DeviceFrame d = board.device;
-        JSpinner width = new JSpinner(new SpinnerNumberModel(d == null ? 1080 : d.width, 1, 16384, 1));
-        JSpinner height = new JSpinner(new SpinnerNumberModel(d == null ? 1920 : d.height, 1, 16384, 1));
+        JSpinner width = Style.spinner(new SpinnerNumberModel(d == null ? 1080 : d.width, 1, 16384, 1));
+        JSpinner height = Style.spinner(new SpinnerNumberModel(d == null ? 1920 : d.height, 1, 16384, 1));
         ((JSpinner.DefaultEditor) width.getEditor()).getTextField().enableInputMethods(false);
         ((JSpinner.DefaultEditor) height.getEditor()).getTextField().enableInputMethods(false);
-        JComboBox<String> sizes = new JComboBox<>(new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1536 × 2048", "1920 × 1080"});
+        width.setPreferredSize(new Dimension(96, 30));
+        height.setPreferredSize(new Dimension(96, 30));
+        JComboBox<String> sizes = Style.combo();
+        for (String preset : new String[]{"自定义", "720 × 1280", "1080 × 1920", "1080 × 2400", "1536 × 2048", "1920 × 1080"})
+            sizes.addItem(preset);
+        sizes.setPreferredSize(new Dimension(220, 30));
         sizes.addActionListener(e -> {
             if (sizes.getSelectedIndex() == 0) return;
             String[] pair = sizes.getSelectedItem().toString().split(" × ");
             width.setValue(Integer.valueOf(pair[0]));
             height.setValue(Integer.valueOf(pair[1]));
         });
-        JComboBox<String> mode = new JComboBox<>(new String[]{"Extend   扩展视野", "Fit   完整留边", "Fill   铺满裁切"});
+        JComboBox<String> mode = Style.combo();
+        for (String item : new String[]{"Extend   扩展视野", "Fit   完整留边", "Fill   铺满裁切"}) mode.addItem(item);
         if (d != null) mode.setSelectedIndex(d.mode.ordinal());
-        Object[] options = {"预览", "返回编辑", "取消"};
-        int result = JOptionPane.showOptionDialog(this, new Object[]{sizes, row(width, new JLabel("×"), height), mode,
-                "预览按设计中心对齐，保留原始布局尺寸。"}, "分辨率预览", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
-        if (result != 0 && result != 1) return;
+        mode.setPreferredSize(new Dimension(220, 30));
+        JPanel form = Dialogs.column(
+                Dialogs.labeled("预设尺寸", sizes),
+                Dialogs.labeled("画布尺寸", Style.row(width, Style.label("×", BODY, DIM), height,
+                        Style.label("像素", SMALL, DIM))),
+                Dialogs.labeled("预览模式", mode));
+        String[] options = {"预览", "返回编辑", "取消"};
+        int result = Dialogs.choose(this, "分辨率预览", "预览按设计中心对齐，保留原始布局尺寸。", form, options, 0);
+        // 模态弹窗关闭后把焦点还给 GL 画布，避免画布收不到鼠标/键盘事件
+        EventQueue.invokeLater(() -> gl.getCanvas().requestFocus());
+        // 取消 / 关闭(✕、Esc) / 返回编辑：一律退回编辑模式。
+        // 之前取消/关闭直接 return 导致停留在预览模式，画布禁止拖动，表现为"点不了节点"。
+        if (result != 0) {
+            if (board.device != null) {
+                board.device = null;
+                board.fit();
+                updateHistory();
+            }
+            message("已返回编辑模式    ·    现在可以正常选中和拖动节点");
+            return;
+        }
         try {
             width.commitEdit();
             height.commitEdit();
         } catch (java.text.ParseException ex) {
-            if (result == 0) {
-                warning("请输入 1 至 16384 之间的整数");
-                return;
-            }
+            warning("请输入 1 至 16384 之间的整数");
+            return;
         }
-        board.device = result == 1 ? null : new DeviceFrame((Integer) width.getValue(), (Integer) height.getValue(), DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
+        board.device = new DeviceFrame((Integer) width.getValue(), (Integer) height.getValue(), DeviceFrame.Mode.values()[mode.getSelectedIndex()]);
         board.fit();
         updateHistory();
-        message(board.device == null ? "已返回编辑模式" : "分辨率预览    " + board.device + "    ·    画布拖动已关闭，再点分辨率可返回编辑");
+        message("分辨率预览    " + board.device + "    ·    可正常点选和拖动节点；关闭弹窗或再点分辨率选「返回编辑」即可退出预览");
+    }
+
+    /** 打开「参考线位置」弹窗：输入精确坐标添加 / 修改 / 删除参考线（分割线），应用后立即刷新画布与标尺。 */
+    private void editGuides() {
+        if (loading) return;
+        float x = board.scene == null ? 0f : board.scene.doc.width / 2f;
+        float y = board.scene == null ? 0f : board.scene.doc.height / 2f;
+        GuideDialog.show(this, board.guides(0), board.guides(1), x, y, (vertical, horizontal) -> {
+            board.setGuides(0, vertical);
+            board.setGuides(1, horizontal);
+            message("参考线已更新    ·    垂直 " + vertical.size() + " 条 / 水平 " + horizontal.size() + " 条");
+        });
     }
 
     private void arrange(int mode) {
         if (loading || file == null || !properties.apply()) return;
         board.finish(true);
         try {
-            Arrange arrange = new Arrange(board.scene, board.multi);
+            Set<Node> selection = new LinkedHashSet<>();
+            if (board.multi.size() > 1 && board.multi.contains(board.selected)) selection.addAll(board.multi);
+            else if (board.selected != null) selection.add(board.selected);
+            else selection.addAll(board.multi);
+            Arrange arrange = new Arrange(board.scene, selection);
             if (mode < 0) {
                 Node group = arrange.group(board.history);
                 rebuild(group);
@@ -1024,6 +3107,126 @@ public final class LayoutStudio extends JFrame {
             updateHistory();
         } catch (IllegalArgumentException ex) {
             warning(ex.getMessage());
+        }
+    }
+
+    /** 包裹：选中的分组重新收紧到全部子节点的范围（子节点在画布上的位置保持不变）；选中的文本节点收紧尺寸贴合文字实际大小。 */
+    private void wrapGroup() {
+        if (loading || file == null || !properties.apply()) return;
+        board.finish(true);
+        Node lead = board.selected;
+        if (lead == null || board.scene == null) {
+            warning("请先选中要包裹的分组或文本节点");
+            return;
+        }
+        Set<Node> selection = new LinkedHashSet<>(board.multi);
+        selection.add(lead);
+        try {
+            List<Node> changed = Arrange.wrap(board.scene, board.history, selection, lead);
+            if (changed.isEmpty()) {
+                Node subject = lead;
+                for (Node n : selection) {
+                    if (n != null && board.scene.actors.containsKey(n)
+                            && ("Group".equals(n.kind()) || Arrange.isText(n, board.scene.actors.get(n)))) {
+                        subject = n;
+                        break;
+                    }
+                }
+                boolean text = Arrange.isText(subject, board.scene.actors.get(subject));
+                message((text ? "文本 " : "分组") + "已紧贴" + (text ? "文字" : "子节点") + "，无需调整    " + subject);
+                return;
+            }
+            properties.refresh();
+            updateHistory();
+            if (changed.size() == 1) {
+                Node only = changed.get(0);
+                com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(only);
+                if (Arrange.isText(only, actor)) {
+                    message("已包裹文本    " + only + "    ·    尺寸 " + numberText(actor.getWidth())
+                            + " × " + numberText(actor.getHeight()) + "，锚点位置保持不变");
+                } else {
+                    message("已重新包裹    " + only + "    ·    子节点 " + only.children.size() + " 个，位置保持不变");
+                }
+            } else {
+                int groups = 0, texts = 0;
+                for (Node n : changed) {
+                    if (Arrange.isText(n, board.scene.actors.get(n))) texts++;
+                    else groups++;
+                }
+                StringBuilder detail = new StringBuilder();
+                if (groups > 0) detail.append("分组 ").append(groups).append(" 个");
+                if (texts > 0) detail.append(detail.length() > 0 ? " / " : "").append("文本 ").append(texts).append(" 个");
+                message("已重新包裹    " + changed.size() + " 个节点    ·    " + detail);
+            }
+        } catch (IllegalArgumentException ex) {
+            warning(ex.getMessage());
+        }
+    }
+
+    private void findReferences(Path resource, String region) {
+        if (index == null || resource == null || !ready()) return;
+        AssetIndex projectIndex = index;
+        History history = board.history;
+        long revision = history.revision();
+        Path current = file.path;
+        List<Path> files = new ArrayList<>(index.files);
+        List<Path> layouts = new ArrayList<>(index.layouts);
+        RecoveryDraft.Snapshot snapshot = new RecoveryDraft.Snapshot(index.root, board.scene.base, "", board.scene.doc);
+        message("正在扫描 " + layouts.size() + " 个布局的资源引用…");
+        new SwingWorker<ResourceReferences, Void>() {
+            protected ResourceReferences doInBackground() {
+                ResourceReferences refs = new ResourceReferences(projectIndex.root, resource, region, files);
+                refs.inspect(snapshot.document(), snapshot.base, current, true);
+                refs.scan(layouts, current);
+                return refs;
+            }
+
+            protected void done() {
+                if (index != projectIndex || loading || welcomeShown || board.history != history) return;
+                if (revision != history.revision() || !java.util.Objects.equals(current, file.path)) {
+                    warning("查询期间布局已修改，请重新查找引用");
+                    return;
+                }
+                try {
+                    ResourceReferences refs = get();
+                    String name = resource.getFileName() + (region == null ? "" : "  /  " + region);
+                    String summary = refs.hits.size() + " 处引用    ·    " + refs.issues.size() + " 个文件读取失败";
+                    message(name + "    " + summary);
+                    if (refs.hits.isEmpty()) {
+                        if (refs.issues.isEmpty()) Dialogs.alert(LayoutStudio.this, "查找资源引用",
+                                name + "\n当前画布和项目布局中没有找到引用。", false);
+                        else Dialogs.showContent(LayoutStudio.this, "未找到引用，部分文件未能检查",
+                                name, AuditReport.page(refs.issues), "关闭");
+                        return;
+                    }
+                    List<Object> rows = new ArrayList<>(refs.hits);
+                    for (String issue : refs.issues) rows.add("读取失败    " + issue);
+                    javax.swing.JList<Object> list = new javax.swing.JList<>(rows.toArray());
+                    int choice = Dialogs.choose(LayoutStudio.this, "资源引用    " + name, summary,
+                            resultList(list), new String[]{"打开并定位", "关闭"}, 0);
+                    if (choice != 0 || !(list.getSelectedValue() instanceof ResourceReferences.Hit)) return;
+                    ResourceReferences.Hit hit = (ResourceReferences.Hit) list.getSelectedValue();
+                    if (hit.live) focusReference(hit);
+                    else if (discard()) {
+                        board.blocked = loading = true;
+                        load(hit.file, index, null, null, hit);
+                    }
+                } catch (Exception ex) {
+                    warning("查找引用失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void focusReference(ResourceReferences.Hit hit) {
+        Node node = hit.locate(board.scene.doc);
+        if (hit.address == null) message("仅资源清单中存在此引用，没有对应节点");
+        else if (node == null) warning("布局已发生变化，请重新查找引用");
+        else if (locked.contains(node)) warning("目标节点已锁定    " + node.name);
+        else {
+            select(node);
+            board.focusSelection();
+            message(hit.label);
         }
     }
 
@@ -1058,21 +3261,235 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
-    private void place(AssetIndex.Art art, Point drop) {
-        if (loading || file == null || !properties.apply()) return;
-        board.finish(true);
-        if (art != null && art.font() && drop == null &&
-                board.scene.actors.get(board.selected) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label) {
-            PreviewScene current = board.scene;
-            Node label = board.selected;
-            board.enqueue(() -> {
-                if (board.scene != current || board.blocked) return;
-                Artwork.replaceFont(current, board.history, label, art.file);
-                board.committed.run();
-                message("已切换字体    " + art.title());
-            });
+    /** 动画预览弹窗：按布局尺寸播放 Spine 动画（动画 / 皮肤 / 替换贴图）与粒子特效。 */
+    private void animationPreview() {
+        if (index == null) {
+            warning("请先创建或打开项目，再预览 Spine 动画 / 粒子特效");
             return;
         }
+        if (animationPreview != null && animationPreview.isShowing()) {
+            animationPreview.toFront();
+            return;
+        }
+        float w = board.scene != null ? board.scene.doc.width : 1080f;
+        float h = board.scene != null ? board.scene.doc.height : 1920f;
+        animationPreview = new AnimationPreviewDialog(this, board, index.root, w, h);
+        animationPreview.show(this);
+    }
+
+    private void closeAnimationPreview() {
+        if (animationPreview == null) return;
+        animationPreview.close();
+        animationPreview = null;
+    }
+
+    /** 动画设置：编辑当前节点的动画方案，保存写入节点 JSON 并导出 Java Action 代码。 */
+    private void animation() {
+        if (loading || file == null || !properties.apply()) return;
+        board.finish(true);
+        Node node = board.selected;
+        if (node == null || node.parent == null) {
+            warning("请先选中画布中的节点");
+            return;
+        }
+        if (board.multi.size() > 1) {
+            warning("请选择单个节点设置动画，多选可先分组");
+            return;
+        }
+        com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene == null ? null : board.scene.actors.get(node);
+        if (actor == null) {
+            warning("当前节点尚未生成预览，无法设置动画");
+            return;
+        }
+        LayoutAnim.Initial initial = new LayoutAnim.Initial(new Pose(node, actor));
+        List<LayoutAnim.Clip> clips = LayoutAnim.read(node.data);
+        AnimationEditor editor = new AnimationEditor(node.name, initial, clips);
+        JDialog dialog = new JDialog(this, "动画 · " + node, Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setUndecorated(true);
+        editor.close = dialog::dispose;
+        editor.apply = result -> {
+            if (saveAnimations(node, result)) dialog.dispose();
+        };
+        dialog.setContentPane(editor);
+        dialog.pack();
+        dialog.setLocationRelativeTo(this);
+        dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ImeGuard.disable(dialog);
+        dialog.setVisible(true);
+        // 模态弹窗关闭后把焦点还给 GL 画布，避免画布收不到鼠标/键盘事件
+        EventQueue.invokeLater(() -> gl.getCanvas().requestFocus());
+    }
+
+    /** 把动画方案写入节点 JSON 的 LayoutAnimations 字段并接入撤销 / 重做。 */
+    private boolean saveAnimations(Node node, List<LayoutAnim.Clip> clips) {
+        String error = LayoutAnim.validate(clips);
+        if (error != null) {
+            warning("动画    " + error);
+            return false;
+        }
+        boolean changed = LayoutAnim.apply(node, board.history, clips);
+        if (changed) {
+            updateHistory();
+            message("已保存动画    " + node + "    ·    " + clips.size() + " 个方案");
+        } else {
+            message("动画没有变化");
+        }
+        return true;
+    }
+
+    /** 统一导入系统资源管理器拖入的图片并刷新资源库；参数或目录不合法时返回 null。 */
+    private ImageImport.Result importDropped(List<Path> files, Path folder) {
+        if (index == null) {
+            warning("请先打开项目");
+            return null;
+        }
+        try {
+            ImageImport.Result result = ImageImport.importImages(index, files, folder == null ? index.root : folder);
+            if (!result.items.isEmpty()) library.assetsChanged();
+            return result;
+        } catch (RuntimeException ex) {
+            warning("导入图片失败    " + ex.getMessage());
+            return null;
+        }
+    }
+
+    private String folderLabel(Path folder) {
+        if (folder == null || index == null) return "";
+        Path root = index.root;
+        Path target = folder.toAbsolutePath().normalize();
+        String rootName = root.getFileName() == null ? root.toString() : root.getFileName().toString();
+        if (target.equals(root)) return rootName;
+        if (target.startsWith(root))
+            return rootName + "/" + root.relativize(target).toString().replace('\\', '/');
+        return target.toString();
+    }
+
+    private static String skippedText(List<String> skipped, int max) {
+        if (skipped == null || skipped.isEmpty()) return "";
+        StringBuilder text = new StringBuilder();
+        int limit = Math.min(max, skipped.size());
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) text.append("；");
+            text.append(skipped.get(i));
+        }
+        if (skipped.size() > limit) text.append(" 等 ").append(skipped.size()).append(" 项");
+        return text.toString();
+    }
+
+    private static String skippedSuffix(ImageImport.Result result) {
+        if (result == null || result.skipped.isEmpty()) return "";
+        return "    ·    跳过 " + skippedText(result.skipped, 2);
+    }
+
+    private void warnImportEmpty(ImageImport.Result result) {
+        if (result.skipped.isEmpty()) message("没有可导入的图片");
+        else warning("未导入图片    " + skippedText(result.skipped, 3));
+    }
+
+    /** 系统资源管理器图片拖到画布：先导入项目资源目录，再按落点依次添加为图片节点。 */
+    private void dropImagesOnCanvas(List<Path> files, Point drop, Path folder) {
+        if (loading) return;
+        if (index == null) {
+            warning("请先打开项目，再拖入图片");
+            return;
+        }
+        if (file != null && !properties.apply()) return;
+        if (file != null && board.device != null) {
+            warning("请在分辨率中返回编辑再添加节点");
+            return;
+        }
+        ImageImport.Result result = importDropped(files, folder == null ? index.root : folder);
+        if (result == null) return;
+        if (result.items.isEmpty()) {
+            warnImportEmpty(result);
+            return;
+        }
+        if (file == null || board.scene == null) {
+            message("已导入 " + result.items.size() + " 张图片到 " + folderLabel(result.folder)
+                    + "    ·    当前没有打开布局，图片已加入资源库" + skippedSuffix(result));
+            return;
+        }
+        board.finish(true);
+        int i = 0;
+        for (ImageImport.Item item : result.items) {
+            AssetIndex.Art art = new AssetIndex.Art(item.target, item.target, null, 0, 0, 0, 0, false);
+            Point at = drop == null ? null : new Point(drop.x + i * 18, drop.y + i * 18);
+            i++;
+            board.insert(art, at, node -> {
+                updateHistory();
+                rebuild(node);
+                message("已导入并添加 " + node + " 到 " + node.parent
+                        + (result.items.size() > 1 ? "    ·    共 " + result.items.size() + " 张图片" : "")
+                        + skippedSuffix(result));
+            });
+        }
+        if (result.items.size() > 1)
+            message("已导入 " + result.items.size() + " 张图片到 " + folderLabel(result.folder)
+                    + "    ·    已依次放入画布" + skippedSuffix(result));
+    }
+
+    /** 系统资源管理器图片拖到资源库目录 / 列表：只导入资源，不改动当前布局。 */
+    private void dropImagesIntoFolder(List<Path> files, Path folder) {
+        if (loading) return;
+        if (index == null) {
+            warning("请先打开项目");
+            return;
+        }
+        ImageImport.Result result = importDropped(files, folder == null ? index.root : folder);
+        if (result == null) return;
+        if (result.items.isEmpty()) {
+            warnImportEmpty(result);
+            return;
+        }
+        int copied = 0;
+        for (ImageImport.Item item : result.items) if (item.copied) copied++;
+        message("已导入 " + result.items.size() + " 张图片到 " + folderLabel(result.folder)
+                + (copied > 0 ? "    ·    复制 " + copied + " 个文件" : "    ·    使用已有文件")
+                + skippedSuffix(result));
+    }
+
+    /** 系统资源管理器图片拖到可编辑合图：导入项目后逐张合入该合图。 */
+    private void dropImagesIntoAtlas(List<Path> files, Path manifest) {
+        if (loading || index == null || manifest == null) return;
+        Path target = manifest.toAbsolutePath().normalize();
+        if (!target.startsWith(index.root) || !AtlasManifest.isManifest(target)) {
+            warning("拖入的合图目标不在项目内");
+            return;
+        }
+        Path folder = target.getParent() == null || !Files.isDirectory(target.getParent()) ? index.root : target.getParent();
+        // 合图支持从资源管理器拖整个目录：递归展开目录里的图片后逐张合入
+        ImageImport.Result result = importDropped(ImageImport.expandDirectories(files), folder);
+        if (result == null) return;
+        if (result.items.isEmpty()) {
+            warnImportEmpty(result);
+            return;
+        }
+        for (ImageImport.Item item : result.items) {
+            AssetIndex.Art art = new AssetIndex.Art(item.target, item.target, null, 0, 0, 0, 0, false);
+            addSingleToAtlas(target, art);
+        }
+        if (result.items.size() > 1)
+            message("已合入 " + result.items.size() + " 张图片 → " + target.getFileName() + skippedSuffix(result));
+        else if (!result.skipped.isEmpty())
+            message(status.getText() + skippedSuffix(result));
+    }
+
+    // 把资源面板拖入的图片 / Group 插入当前布局；图片一律新增节点，不替换已有节点。
+    private void place(AssetIndex.Art art, Point drop) {
+        if (loading || file == null) return;
+        // 从资源库拖 .fnt 到画布上已有的文字，或双击 .fnt 且选中文字：直接更换字体
+        if (art != null && art.font()) {
+            Node target = drop != null ? board.labelAt(drop) : selectedLabel();
+            if (target != null) {
+                switchFont(target, art.file, art.title());
+                return;
+            }
+        }
+        // 图片一律作为新节点加入布局，不再替换落点 / 选中节点的纹理。
+        // 需要换图请用属性面板的纹理下拉框或把图片拖到纹理行（显式替换入口）。
+        if (!properties.apply()) return;
+        board.finish(true);
         if (board.device != null) {
             warning("请在分辨率中返回编辑再添加节点");
             return;
@@ -1081,6 +3498,108 @@ public final class LayoutStudio extends JFrame {
             updateHistory();
             rebuild(node);
             message("已添加 " + node + " 到 " + node.parent);
+        });
+    }
+
+    private Node selectedLabel() {
+        return board.scene != null && board.scene.actors.get(board.selected)
+                instanceof com.badlogic.gdx.scenes.scene2d.ui.Label ? board.selected : null;
+    }
+
+    /** 属性面板下拉框切换字体：把相对 base 的路径还原为绝对路径。 */
+    private void changeFont(String relative) {
+        if (board.scene == null) return;
+        switchFont(board.selected, board.scene.base.resolve(relative), relative);
+    }
+
+    /** 属性面板字体行接受从资源库拖上来的 .fnt。 */
+    private void dropFont(AssetIndex.Art art) {
+        if (art == null || !art.font() || board.scene == null) return;
+        String relative = board.scene.base.relativize(art.file).toString().replace('\\', '/');
+        switchFont(board.selected, art.file, relative);
+    }
+
+    /** 属性面板纹理下拉框选择纹理：把资源对象交给统一切换链路。 */
+    private void changeTexture(AssetIndex.Art art) {
+        if (art == null || !art.texture() || board.scene == null) return;
+        switchTexture(board.selected, art);
+    }
+
+    /** 属性面板纹理行接受从资源库拖上来的图片 / 合图子图。 */
+    private void dropTexture(AssetIndex.Art art) {
+        if (art == null || !art.texture() || board.scene == null) return;
+        switchTexture(board.selected, art);
+    }
+
+    /** 属性面板「定位」：按当前节点的 FileData.Path / Plist 在资源索引中匹配纹理并定位到资源面板。 */
+    private void locateTexture(Node node) {
+        if (node == null || index == null || board.scene == null) return;
+        com.badlogic.gdx.utils.JsonValue file = node.data.get("FileData");
+        if (file == null) file = node.data.get("LabelBMFontFile_CNB");
+        if (file == null) {
+            warning("当前节点没有纹理引用");
+            return;
+        }
+        String path = file.getString("Path", "");
+        String plist = file.getString("Plist", "");
+        Path base = board.scene.base;
+        AssetIndex.Art match = null;
+        for (AssetIndex.Art art : index.textures())
+            if (AssetIndex.matchesTexture(art, path, plist, base)) {
+                match = art;
+                break;
+            }
+        if (match == null) {
+            warning("资源库中找不到这张纹理    " + (path.isEmpty() ? plist : path));
+            return;
+        }
+        library.locate(match);
+    }
+
+    /**
+     * 下拉选择、双击、拖放三条入口共用的字体切换：先提交未落盘的属性编辑，
+     * 再在 GL 线程复用 Artwork.replaceFont 的 History 撤销链路，并即时刷新预览。
+     */
+    private void switchFont(Node label, Path absolute, String display) {
+        if (loading || file == null || !properties.apply()) return;
+        if (label == null || absolute == null || board.scene == null
+                || !(board.scene.actors.get(label) instanceof com.badlogic.gdx.scenes.scene2d.ui.Label)) return;
+        if (label != board.selected && paths.containsKey(label)) select(label);
+        PreviewScene current = board.scene;
+        board.finish(true);
+        board.enqueue(() -> {
+            if (board.scene != current || board.blocked) return;
+            try {
+                Artwork.replaceFont(current, board.history, label, absolute);
+                board.committed.run();
+                message("已切换字体    " + display);
+            } catch (RuntimeException ex) {
+                warning("切换字体    " + ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 下拉选择、双击、拖放三条入口共用的纹理切换：先提交未落盘的属性编辑，
+     * 再在 GL 线程复用 Artwork.replaceTexture 的 History 撤销链路，并即时刷新预览。
+     */
+    private void switchTexture(Node image, AssetIndex.Art art) {
+        if (loading || file == null || !properties.apply()) return;
+        if (image == null || art == null || !art.texture() || board.scene == null
+                || !Artwork.replaceable(board.scene, image)) return;
+        if (image != board.selected && paths.containsKey(image)) select(image);
+        PreviewScene current = board.scene;
+        board.finish(true);
+        board.enqueue(() -> {
+            if (board.scene != current || board.blocked) return;
+            try {
+                Artwork.replaceTexture(current, board.history, image, art);
+                board.committed.run();
+                message("已切换纹理    " + art.title()
+                        + (art.region == null ? "" : "    ·    " + art.file.getFileName()));
+            } catch (RuntimeException ex) {
+                warning("切换纹理    " + ex.getMessage());
+            }
         });
     }
 
@@ -1096,6 +3615,7 @@ public final class LayoutStudio extends JFrame {
         for (Node node : expanded) if (paths.containsKey(node)) tree.expandPath(paths.get(node));
         count.setText(paths.size() + " 节点");
         select(selected);
+        refreshInfo();
     }
 
     private DefaultMutableTreeNode branch(Node node, TreePath parent) {
@@ -1107,6 +3627,7 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void select(Node node) {
+        if (node != null && locked.contains(node)) return;
         board.selected = node;
         TreePath path = paths.get(node);
         if (tree.getSelectionCount() != 1 || !path.equals(tree.getSelectionPath())) {
@@ -1115,6 +3636,7 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         properties.refresh();
+        refreshInfo();
     }
 
     private void warning(String text) {
@@ -1129,37 +3651,25 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void error(String text) {
+        if (restoring != null) {
+            try { restoring.close(); } catch (java.io.IOException ignored) { }
+            restoring = null;
+        }
         board.blocked = loading = false;
         if (board.scene != null) properties.refresh();
         layouts.reveal(file == null ? null : file.path);
         message("加载失败    " + text);
         status.setForeground(GOLD);
+        refreshInfo();
+        // 从首页打开项目失败时，首页仍在前台，错误提示显示在首页底部。
+        if (welcomeShown) welcome.message("加载失败    " + text, true);
     }
 
     private void warnings() {
-        JTextArea log = new JTextArea(String.join("\n", board.scene.warnings), 12, 60);
-        log.setEditable(false);
-        log.setFont(BODY);
-        JOptionPane.showMessageDialog(this, new JScrollPane(log), "资源提示", JOptionPane.WARNING_MESSAGE);
+        JScrollPane page = AuditReport.page(board.scene.warnings);
+        page.setPreferredSize(new Dimension(680, 320));
+        page.getVerticalScrollBar().setUnitIncrement(20);
+        Dialogs.showContent(this, "资源提示", "当前布局的资源引用问题", page, "关闭");
     }
-
-
-
-
-
-    private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
-
-
-
-
-
-
-
-
-    private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
-
-
-    private final JButton save = button("保存", () -> save(false));
-
 
 }

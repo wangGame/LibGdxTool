@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>frames</key>
+	<dict>
+		<key>1_2_3_reset/mask.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{2,2},{1080,1920}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{1080,1920}</string>
+		</dict>
+		<key>1_2_3_reset/floor_wind.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{1084,2},{970,758}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{970,758}</string>
+		</dict>
+		<key>1_2_3_reset/com_btn_re.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{2056,2},{624,170}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{624,170}</string>
+		</dict>
+		<key>1_2_3_reset/once_reset.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{2682,2},{828,129}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{828,129}</string>
+		</dict>
+		<key>1_2_3_reset/floor_wind_1.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{2,1924},{770,107}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{770,107}</string>
+		</dict>
+		<key>1_2_3_reset/close.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{774,1924},{104,104}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{104,104}</string>
+		</dict>
+		<key>1_2_3_reset/reset.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{880,1924},{202,64}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{202,64}</string>
+		</dict>
+		<key>1_2_3_reset/are_you_su.png</key>
+		<dict>
+			<key>frame</key>
+			<string>{{1084,1924},{472,57}}</string>
+			<key>offset</key>
+			<string>{0,0}</string>
+			<key>rotated</key>
+			<false />
+			<key>sourceSize</key>
+			<string>{472,57}</string>
+		</dict>
+	</dict>
+	<key>metadata</key>
+	<dict>
+		<key>format</key>
+		<integer>2</integer>
+		<key>textureFileName</key>
+		<string>Atlas.png</string>
+		<key>realTextureFileName</key>
+		<string>Atlas.png</string>
+		<key>size</key>
+		<string>{4096,4096}</string>
+	</dict>
+	<key>texture</key>
+	<dict>
+		<key>width</key>
+		<integer>4096</integer>
+		<key>height</key>
+		<integer>4096</integer>
+	</dict>
+</dict>
+</plist>

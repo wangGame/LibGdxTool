@@ -2,6 +2,10 @@ apply plugin: 'application'
 
 sourceCompatibility = 1.8
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+// PSD 依赖包同时包含 class 和非 UTF-8 源码。只解析编辑器自身的源文件。
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('sourcepath', sourceSets.main.java.srcDirs.join(File.pathSeparator))
+}
 
 application {
     mainClass = 'com.kw.gdx.layout.LayoutStudio'
@@ -10,12 +14,13 @@ application {
 dependencies {
     implementation project(':libGdxInspectorProtocol')
     implementation project(':libGdx')
-    implementation project(':libGdxInspectorProtocol')
     implementation project(':libGdxLib')
     implementation('com.badlogicgames.gdx:gdx-backend-lwjgl:1.13.1') {
         exclude group: 'com.badlogicgames.gdx', module: 'gdx'
     }
     runtimeOnly files(rootProject.file('desktop/libs/gdx-backend-lwjgl-natives.jar'))
+    // PSD 图层解析（java-psd-library，零外部依赖）用于「导入 PSD」把设计稿转成布局
+    implementation files(rootProject.file('desktop/libs/java-psd-library.jar'))
 }
 
 run {
@@ -29,4 +34,59 @@ tasks.register('checkLayouts', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.kw.gdx.layout.PreviewCheck'
     workingDir rootProject.projectDir
+}
+
+// JDK 21 jpackage 打包：先整理 installDist 的运行期 jar，再生成 Windows exe 安装包。
+def jpackageBin = new File(System.getProperty('java.home'),
+        'bin/' + (System.getProperty('os.name').toLowerCase().contains('windows') ? 'jpackage.exe' : 'jpackage'))
+def jpackageInput = layout.buildDirectory.dir('jpackage/input').get().asFile
+def jpackageOut = layout.buildDirectory.dir('jpackage/dist').get().asFile
+def jpackageIcon = rootProject.file('libGdxLayoutEditor/icons/layout-studio.ico')
+
+tasks.register('stageJpackage', Copy) {
+    group = 'distribution'
+    description = 'Stage runtime jars for jpackage (JDK 21).'
+    dependsOn installDist
+    from(layout.buildDirectory.dir('install/libGdxLayoutEditor/lib')) { include '*.jar' }
+    into jpackageInput
+}
+
+tasks.register('distJpackage', Exec) {
+    group = 'distribution'
+    description = 'Build a runnable app-image with JDK 21 jpackage (no WiX required).'
+    dependsOn stageJpackage
+    commandLine jpackageBin,
+            '--type', 'app-image',
+            '--name', 'LibGdxLayoutEditor',
+            '--app-version', version.toString(),
+            '--vendor', 'LibGdxTool',
+            '--description', 'Scene2D Layout Studio - Cocos layout editor',
+            '--input', jpackageInput,
+            '--main-jar', tasks.named('jar').get().archiveFileName.get(),
+            '--main-class', 'com.kw.gdx.layout.LayoutStudio',
+            '--icon', jpackageIcon,
+            '--dest', jpackageOut,
+            '--java-options', '-Dfile.encoding=UTF-8'
+    doFirst {
+        if (JavaVersion.current() < JavaVersion.VERSION_21) {
+            throw new GradleException('distJpackage 需要 JDK 21 或更高版本，当前为 ' + JavaVersion.current())
+        }
+        if (!jpackageBin.isFile()) {
+            throw new GradleException('找不到 jpackage: ' + jpackageBin)
+        }
+        if (!jpackageIcon.isFile()) {
+            throw new GradleException('找不到图标: ' + jpackageIcon)
+        }
+        jpackageOut.mkdirs()
+        project.delete(new File(jpackageOut, 'LibGdxLayoutEditor'))
+    }
+}
+
+tasks.register('zipJpackage', Zip) {
+    group = 'distribution'
+    description = 'Zip the jpackage app-image for distribution.'
+    dependsOn distJpackage
+    from(new File(jpackageOut, 'LibGdxLayoutEditor'))
+    archiveFileName = "LibGdxLayoutEditor-${version}-windows-x64.zip"
+    destinationDirectory = layout.buildDirectory.dir('jpackage/dist')
 }

@@ -1,733 +1,734 @@
 {
-  "ID": "2f763cc0-de89-444e-9781-0134edd0585d",
-  "Version": "2.3.4",
-  "Name": "SettingDialog",
-  "Content": {
-    "Content": {
-      "Animation": {
-        "Duration": 0,
-        "Speed": 1.0,
-        "Timelines": [],
-        "ctype": "TimelineActionData"
-      },
-      "AnimationList": [],
-      "ObjectData": {
-        "Tag": 278,
-        "Children": [
-          {
-            "FileData": {
-              "Type": "PlistSubImage",
-              "Path": "eightBall_Panel_Bg.png",
-              "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-            },
-            "Scale9OriginX": 229,
-            "Scale9OriginY": 141,
-            "Scale9Width": 237,
-            "Scale9Height": 148,
-            "AnchorPoint": {
-              "ScaleX": 0.5,
-              "ScaleY": 0.5
-            },
-            "Position": {
-              "X": 640.0,
-              "Y": 360.0
-            },
-            "Scale": {
-              "ScaleX": 1.0,
-              "ScaleY": 1.0
-            },
-            "CColor": {},
-            "IconVisible": false,
-            "PrePosition": {
-              "X": 0.5,
-              "Y": 0.5
-            },
-            "PreSize": {
-              "X": 0.543,
-              "Y": 0.5972
-            },
-            "LeftMargin": 292.5,
-            "RightMargin": 292.5,
-            "TopMargin": 145.0,
-            "BottomMargin": 145.0,
-            "Tag": 292,
-            "ActionTag": 2108105671,
-            "Size": {
-              "X": 695.0,
-              "Y": 430.0
-            },
-            "Name": "Image_4",
-            "ctype": "ImageViewObjectData"
-          },
-          {
-            "FileData": {
-              "Type": "PlistSubImage",
-              "Path": "eightBall_Panel_Back.png",
-              "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-            },
-            "Scale9OriginX": 217,
-            "Scale9OriginY": 129,
-            "Scale9Width": 225,
-            "Scale9Height": 134,
-            "AnchorPoint": {
-              "ScaleX": 0.5,
-              "ScaleY": 0.5
-            },
-            "Position": {
-              "X": 640.0,
-              "Y": 360.0
-            },
-            "Scale": {
-              "ScaleX": 1.0,
-              "ScaleY": 1.0
-            },
-            "CColor": {},
-            "IconVisible": false,
-            "PrePosition": {
-              "X": 0.5,
-              "Y": 0.5
-            },
-            "PreSize": {
-              "X": 0.5148,
-              "Y": 0.5444
-            },
-            "LeftMargin": 310.5,
-            "RightMargin": 310.5,
-            "TopMargin": 164.0,
-            "BottomMargin": 164.0,
-            "Tag": 279,
-            "Children": [
-              {
-                "FontSize": 14,
-                "ButtonText": "",
-                "TextColor": {
-                  "R": 65,
-                  "G": 65,
-                  "B": 70
-                },
-                "DisabledFileData": {
-                  "Type": "Default",
-                  "Path": "Default/Button_Disable.png",
-                  "Plist": ""
-                },
-                "PressedFileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Btn_Close.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "NormalFileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Btn_Close.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "Scale9Enable": true,
-                "Scale9OriginX": 15,
-                "Scale9OriginY": 11,
-                "Scale9Width": 35,
-                "Scale9Height": 48,
-                "OutlineColor": {
-                  "G": 0,
-                  "B": 0
-                },
-                "ShadowColor": {
-                  "R": 110,
-                  "G": 110,
-                  "B": 110
-                },
-                "ShadowOffsetX": 2.0,
-                "ShadowOffsetY": -2.0,
-                "TouchEnable": true,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 666.0,
-                  "Y": 402.0
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 1.0106,
-                  "Y": 1.0255
-                },
-                "PreSize": {
-                  "X": 0.0986,
-                  "Y": 0.1786
-                },
-                "LeftMargin": 633.5,
-                "RightMargin": -39.5,
-                "TopMargin": -45.0,
-                "BottomMargin": 367.0,
-                "Tag": 280,
-                "ActionTag": -1951903012,
-                "Size": {
-                  "X": 65.0,
-                  "Y": 70.0
-                },
-                "Name": "Button_Close",
-                "ctype": "ButtonObjectData"
-              },
-              {
-                "FileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Line_CommonLayer.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "Scale9OriginX": 217,
-                "Scale9OriginY": 1,
-                "Scale9Width": 224,
-                "Scale9Height": 2,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 331.1738,
-                  "Y": 261.3
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.5025,
-                  "Y": 0.6666
-                },
-                "PreSize": {
-                  "X": 0.9985,
-                  "Y": 0.0102
-                },
-                "LeftMargin": 2.1738,
-                "RightMargin": -1.1738,
-                "TopMargin": 128.7,
-                "BottomMargin": 259.3,
-                "Tag": 281,
-                "ActionTag": -1564176379,
-                "Size": {
-                  "X": 658.0,
-                  "Y": 4.0
-                },
-                "VisibleForFrame": false,
-                "Name": "Image_6",
-                "ctype": "ImageViewObjectData"
-              },
-              {
-                "FileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Line_CommonLayer.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "Scale9OriginX": 217,
-                "Scale9OriginY": 1,
-                "Scale9Width": 224,
-                "Scale9Height": 2,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 336.9998,
-                  "Y": 191.67
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.5114,
-                  "Y": 0.489
-                },
-                "PreSize": {
-                  "X": 0.9985,
-                  "Y": 0.0102
-                },
-                "LeftMargin": 7.9998,
-                "RightMargin": -6.9998,
-                "TopMargin": 198.33,
-                "BottomMargin": 189.67,
-                "Tag": 282,
-                "ActionTag": -889292726,
-                "Size": {
-                  "X": 658.0,
-                  "Y": 4.0
-                },
-                "Name": "Image_6",
-                "ctype": "ImageViewObjectData"
-              },
-              {
-                "FontSize": 45,
-                "LabelText": "震动",
-                "FontResource": {
-                  "Type": "Normal",
-                  "Path": "fonts/FZY4JW.TTF",
-                  "Plist": ""
-                },
-                "OutlineColor": {
-                  "G": 0,
-                  "B": 0
-                },
-                "ShadowColor": {
-                  "R": 110,
-                  "G": 110,
-                  "B": 110
-                },
-                "ShadowOffsetX": 2.0,
-                "ShadowOffsetY": -2.0,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 151.999,
-                  "Y": 322.9981
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.2307,
-                  "Y": 0.824
-                },
-                "PreSize": {
-                  "X": 0.1381,
-                  "Y": 0.1352
-                },
-                "LeftMargin": 106.499,
-                "RightMargin": 461.501,
-                "TopMargin": 42.5019,
-                "BottomMargin": 296.4981,
-                "Tag": 283,
-                "ActionTag": -1158873332,
-                "Size": {
-                  "X": 91.0,
-                  "Y": 53.0
-                },
-                "VisibleForFrame": false,
-                "Name": "Text_2",
-                "ctype": "TextObjectData"
-              },
-              {
-                "FontSize": 45,
-                "LabelText": "背景音乐",
-                "FontResource": {
-                  "Type": "Normal",
-                  "Path": "fonts/FZY4JW.TTF",
-                  "Plist": ""
-                },
-                "OutlineColor": {
-                  "G": 0,
-                  "B": 0
-                },
-                "ShadowColor": {
-                  "R": 110,
-                  "G": 110,
-                  "B": 110
-                },
-                "ShadowOffsetX": 2.0,
-                "ShadowOffsetY": -2.0,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 160.9989,
-                  "Y": 259.9979
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.2443,
-                  "Y": 0.6633
-                },
-                "PreSize": {
-                  "X": 0.2762,
-                  "Y": 0.1352
-                },
-                "LeftMargin": 69.9989,
-                "RightMargin": 407.0011,
-                "TopMargin": 105.5021,
-                "BottomMargin": 233.4979,
-                "Tag": 284,
-                "ActionTag": 840506053,
-                "Size": {
-                  "X": 182.0,
-                  "Y": 53.0
-                },
-                "Name": "Text_2_0",
-                "ctype": "TextObjectData"
-              },
-              {
-                "FontSize": 45,
-                "LabelText": "游戏音效",
-                "FontResource": {
-                  "Type": "Normal",
-                  "Path": "fonts/FZY4JW.TTF",
-                  "Plist": ""
-                },
-                "OutlineColor": {
-                  "G": 0,
-                  "B": 0
-                },
-                "ShadowColor": {
-                  "R": 110,
-                  "G": 110,
-                  "B": 110
-                },
-                "ShadowOffsetX": 2.0,
-                "ShadowOffsetY": -2.0,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 161.9978,
-                  "Y": 128.998
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.2458,
-                  "Y": 0.3291
-                },
-                "PreSize": {
-                  "X": 0.2762,
-                  "Y": 0.1352
-                },
-                "LeftMargin": 70.9978,
-                "RightMargin": 406.0022,
-                "TopMargin": 236.502,
-                "BottomMargin": 102.498,
-                "Tag": 285,
-                "ActionTag": 1056984562,
-                "Size": {
-                  "X": 182.0,
-                  "Y": 53.0
-                },
-                "Name": "Text_2_1",
-                "ctype": "TextObjectData"
-              },
-              {
-                "FileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Btn_OpenClose.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "Scale9OriginX": 40,
-                "Scale9OriginY": 17,
-                "Scale9Width": 42,
-                "Scale9Height": 19,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 461.9964,
-                  "Y": 319.9998
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.7011,
-                  "Y": 0.8163
-                },
-                "PreSize": {
-                  "X": 0.1851,
-                  "Y": 0.1352
-                },
-                "LeftMargin": 400.9964,
-                "RightMargin": 136.0036,
-                "TopMargin": 45.5002,
-                "BottomMargin": 293.4998,
-                "Tag": 286,
-                "Children": [
-                  {
-                    "FileData": {
-                      "Type": "PlistSubImage",
-                      "Path": "eightBall_Setting_Btn_Circle.png",
-                      "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                    },
-                    "Scale9OriginX": 15,
-                    "Scale9OriginY": 16,
-                    "Scale9Width": 18,
-                    "Scale9Height": 19,
-                    "AnchorPoint": {
-                      "ScaleX": 0.5,
-                      "ScaleY": 0.5
-                    },
-                    "Position": {
-                      "X": 28.0002,
-                      "Y": 24.0009
-                    },
-                    "Scale": {
-                      "ScaleX": 1.0,
-                      "ScaleY": 1.0
-                    },
-                    "CColor": {},
-                    "IconVisible": false,
-                    "PrePosition": {
-                      "X": 0.2295,
-                      "Y": 0.4528
-                    },
-                    "PreSize": {
-                      "X": 0.3934,
-                      "Y": 0.9623
-                    },
-                    "LeftMargin": 4.0002,
-                    "RightMargin": 69.9998,
-                    "TopMargin": 3.4991,
-                    "BottomMargin": -1.4991,
-                    "Tag": 287,
-                    "ActionTag": 882010700,
-                    "Size": {
-                      "X": 48.0,
-                      "Y": 51.0
-                    },
-                    "Name": "Image_15",
-                    "ctype": "ImageViewObjectData"
-                  }
-                ],
-                "ActionTag": 1373131793,
-                "Size": {
-                  "X": 122.0,
-                  "Y": 53.0
-                },
-                "VisibleForFrame": false,
-                "Name": "Viberate",
-                "ctype": "ImageViewObjectData"
-              },
-              {
-                "FileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Btn_OpenClose.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "Scale9OriginX": 40,
-                "Scale9OriginY": 17,
-                "Scale9Width": 42,
-                "Scale9Height": 19,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 469.0,
-                  "Y": 252.9985
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.7117,
-                  "Y": 0.6454
-                },
-                "PreSize": {
-                  "X": 0.1851,
-                  "Y": 0.1352
-                },
-                "LeftMargin": 408.0,
-                "RightMargin": 129.0,
-                "TopMargin": 112.5015,
-                "BottomMargin": 226.4985,
-                "Tag": 288,
-                "Children": [
-                  {
-                    "FileData": {
-                      "Type": "PlistSubImage",
-                      "Path": "eightBall_Setting_Btn_Circle.png",
-                      "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                    },
-                    "Scale9OriginX": 15,
-                    "Scale9OriginY": 16,
-                    "Scale9Width": 18,
-                    "Scale9Height": 19,
-                    "AnchorPoint": {
-                      "ScaleX": 0.5,
-                      "ScaleY": 0.5
-                    },
-                    "Position": {
-                      "X": 28.0,
-                      "Y": 24.0
-                    },
-                    "Scale": {
-                      "ScaleX": 1.0,
-                      "ScaleY": 1.0
-                    },
-                    "CColor": {},
-                    "IconVisible": false,
-                    "PrePosition": {
-                      "X": 0.2295,
-                      "Y": 0.4528
-                    },
-                    "PreSize": {
-                      "X": 0.3934,
-                      "Y": 0.9623
-                    },
-                    "LeftMargin": 4.0,
-                    "RightMargin": 70.0,
-                    "TopMargin": 3.5,
-                    "BottomMargin": -1.5,
-                    "Tag": 289,
-                    "ActionTag": -2077279269,
-                    "Size": {
-                      "X": 48.0,
-                      "Y": 51.0
-                    },
-                    "Name": "Image_15_0",
-                    "ctype": "ImageViewObjectData"
-                  }
-                ],
-                "ActionTag": -2048652282,
-                "Size": {
-                  "X": 122.0,
-                  "Y": 53.0
-                },
-                "Name": "Music",
-                "ctype": "ImageViewObjectData"
-              },
-              {
-                "FileData": {
-                  "Type": "PlistSubImage",
-                  "Path": "eightBall_Btn_OpenClose.png",
-                  "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                },
-                "Scale9OriginX": 40,
-                "Scale9OriginY": 17,
-                "Scale9Width": 42,
-                "Scale9Height": 19,
-                "AnchorPoint": {
-                  "ScaleX": 0.5,
-                  "ScaleY": 0.5
-                },
-                "Position": {
-                  "X": 468.9996,
-                  "Y": 122.9994
-                },
-                "Scale": {
-                  "ScaleX": 1.0,
-                  "ScaleY": 1.0
-                },
-                "CColor": {},
-                "IconVisible": false,
-                "PrePosition": {
-                  "X": 0.7117,
-                  "Y": 0.3138
-                },
-                "PreSize": {
-                  "X": 0.1851,
-                  "Y": 0.1352
-                },
-                "LeftMargin": 407.9996,
-                "RightMargin": 129.0004,
-                "TopMargin": 242.5006,
-                "BottomMargin": 96.4994,
-                "Tag": 290,
-                "Children": [
-                  {
-                    "FileData": {
-                      "Type": "PlistSubImage",
-                      "Path": "eightBall_Setting_Btn_Circle.png",
-                      "Plist": "gameBilliards/plist/BilliardsCommon.plist"
-                    },
-                    "Scale9OriginX": 15,
-                    "Scale9OriginY": 16,
-                    "Scale9Width": 18,
-                    "Scale9Height": 19,
-                    "AnchorPoint": {
-                      "ScaleX": 0.5,
-                      "ScaleY": 0.5
-                    },
-                    "Position": {
-                      "X": 28.0,
-                      "Y": 24.0
-                    },
-                    "Scale": {
-                      "ScaleX": 1.0,
-                      "ScaleY": 1.0
-                    },
-                    "CColor": {},
-                    "IconVisible": false,
-                    "PrePosition": {
-                      "X": 0.2295,
-                      "Y": 0.4528
-                    },
-                    "PreSize": {
-                      "X": 0.3934,
-                      "Y": 0.9623
-                    },
-                    "LeftMargin": 4.0,
-                    "RightMargin": 70.0,
-                    "TopMargin": 3.5,
-                    "BottomMargin": -1.5,
-                    "Tag": 291,
-                    "ActionTag": -2121783762,
-                    "Size": {
-                      "X": 48.0,
-                      "Y": 51.0
-                    },
-                    "Name": "Image_15_0",
-                    "ctype": "ImageViewObjectData"
-                  }
-                ],
-                "ActionTag": -1529851741,
-                "Size": {
-                  "X": 122.0,
-                  "Y": 53.0
-                },
-                "Name": "Effect",
-                "ctype": "ImageViewObjectData"
-              }
-            ],
-            "ActionTag": -1196115755,
-            "Size": {
-              "X": 659.0,
-              "Y": 392.0
-            },
-            "Name": "Main",
-            "ctype": "ImageViewObjectData"
-          }
-        ],
-        "Size": {
-          "X": 1280.0,
-          "Y": 720.0
-        },
-        "Name": "Scene",
-        "ctype": "SingleNodeObjectData"
-      },
-      "UsedResources": [
-        "Default/Button_Disable.png",
-        "fonts/FZY4JW.TTF",
-        "gameBilliards/plist/BilliardsCommon.plist",
-        "gameBilliards/plist/BilliardsCommon.png"
-      ],
-      "ctype": "GameFileData"
-    }
-  },
-  "Type": "Scene"
+"ID": "2f763cc0-de89-444e-9781-0134edd0585d",
+"Version": "2.3.4",
+"Name": "SettingDialog",
+"Content": {
+	"Content": {
+		"Animation": {
+			"Duration": 0,
+			"Speed": 1.0,
+			"Timelines": [],
+			"ctype": "TimelineActionData"
+		},
+		"AnimationList": [],
+		"ObjectData": {
+			"Tag": 278,
+			"Children": [
+				{
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "eightBall_Panel_Bg.png",
+						"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+					},
+					"Scale9OriginX": 229,
+					"Scale9OriginY": 141,
+					"Scale9Width": 237,
+					"Scale9Height": 148,
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 640.0,
+						"Y": 360.0
+					},
+					"Scale": {
+						"ScaleX": 1.0,
+						"ScaleY": 1.0
+					},
+					"CColor": {},
+					"IconVisible": false,
+					"PrePosition": {
+						"X": 0.5,
+						"Y": 0.5
+					},
+					"PreSize": {
+						"X": 0.543,
+						"Y": 0.5972
+					},
+					"LeftMargin": 292.5,
+					"RightMargin": 292.5,
+					"TopMargin": 145.0,
+					"BottomMargin": 145.0,
+					"Tag": 292,
+					"ActionTag": 2108105671,
+					"Size": {
+						"X": 695.0,
+						"Y": 430.0
+					},
+					"Name": "Image_4",
+					"ctype": "ImageViewObjectData"
+				},
+				{
+					"FileData": {
+						"Type": "PlistSubImage",
+						"Path": "eightBall_Panel_Back.png",
+						"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+					},
+					"Scale9OriginX": 217,
+					"Scale9OriginY": 129,
+					"Scale9Width": 225,
+					"Scale9Height": 134,
+					"AnchorPoint": {
+						"ScaleX": 0.5,
+						"ScaleY": 0.5
+					},
+					"Position": {
+						"X": 640.0,
+						"Y": 360.0
+					},
+					"Scale": {
+						"ScaleX": 1.0,
+						"ScaleY": 1.0
+					},
+					"CColor": {},
+					"IconVisible": false,
+					"PrePosition": {
+						"X": 0.5,
+						"Y": 0.5
+					},
+					"PreSize": {
+						"X": 0.5148,
+						"Y": 0.5444
+					},
+					"LeftMargin": 310.5,
+					"RightMargin": 310.5,
+					"TopMargin": 164.0,
+					"BottomMargin": 164.0,
+					"Tag": 279,
+					"Children": [
+						{
+							"FontSize": 14,
+							"ButtonText": "",
+							"TextColor": {
+								"R": 65,
+								"G": 65,
+								"B": 70
+							},
+							"DisabledFileData": {
+								"Type": "Default",
+								"Path": "cocos/Default/Button_Disable.png",
+								"Plist": ""
+							},
+							"PressedFileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Btn_Close.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"NormalFileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Btn_Close.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"Scale9Enable": true,
+							"Scale9OriginX": 15,
+							"Scale9OriginY": 11,
+							"Scale9Width": 35,
+							"Scale9Height": 48,
+							"OutlineColor": {
+								"G": 0,
+								"B": 0
+							},
+							"ShadowColor": {
+								"R": 110,
+								"G": 110,
+								"B": 110
+							},
+							"ShadowOffsetX": 2.0,
+							"ShadowOffsetY": -2.0,
+							"TouchEnable": true,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 666.0,
+								"Y": 402.0
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 1.0106,
+								"Y": 1.0255
+							},
+							"PreSize": {
+								"X": 0.0986,
+								"Y": 0.1786
+							},
+							"LeftMargin": 633.5,
+							"RightMargin": -39.5,
+							"TopMargin": -45.0,
+							"BottomMargin": 367.0,
+							"Tag": 280,
+							"ActionTag": -1951903012,
+							"Size": {
+								"X": 65.0,
+								"Y": 70.0
+							},
+							"Name": "Button_Close",
+							"ctype": "ButtonObjectData"
+						},
+						{
+							"FileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Line_CommonLayer.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"Scale9OriginX": 217,
+							"Scale9OriginY": 1,
+							"Scale9Width": 224,
+							"Scale9Height": 2,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 331.1738,
+								"Y": 261.3
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.5025,
+								"Y": 0.6666
+							},
+							"PreSize": {
+								"X": 0.9985,
+								"Y": 0.0102
+							},
+							"LeftMargin": 2.1738,
+							"RightMargin": -1.1738,
+							"TopMargin": 128.7,
+							"BottomMargin": 259.3,
+							"Tag": 281,
+							"ActionTag": -1564176379,
+							"Size": {
+								"X": 658.0,
+								"Y": 4.0
+							},
+							"VisibleForFrame": false,
+							"Name": "Image_6",
+							"ctype": "ImageViewObjectData"
+						},
+						{
+							"FileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Line_CommonLayer.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"Scale9OriginX": 217,
+							"Scale9OriginY": 1,
+							"Scale9Width": 224,
+							"Scale9Height": 2,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 336.9998,
+								"Y": 191.67
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.5114,
+								"Y": 0.489
+							},
+							"PreSize": {
+								"X": 0.9985,
+								"Y": 0.0102
+							},
+							"LeftMargin": 7.9998,
+							"RightMargin": -6.9998,
+							"TopMargin": 198.33,
+							"BottomMargin": 189.67,
+							"Tag": 282,
+							"ActionTag": -889292726,
+							"Size": {
+								"X": 658.0,
+								"Y": 4.0
+							},
+							"Name": "Image_6",
+							"ctype": "ImageViewObjectData"
+						},
+						{
+							"FontSize": 45,
+							"LabelText": "震动",
+							"FontResource": {
+								"Type": "Normal",
+								"Path": "cocos/fonts/FZY4JW.TTF",
+								"Plist": ""
+							},
+							"OutlineColor": {
+								"G": 0,
+								"B": 0
+							},
+							"ShadowColor": {
+								"R": 110,
+								"G": 110,
+								"B": 110
+							},
+							"ShadowOffsetX": 2.0,
+							"ShadowOffsetY": -2.0,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 151.999,
+								"Y": 322.9981
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.2307,
+								"Y": 0.824
+							},
+							"PreSize": {
+								"X": 0.1381,
+								"Y": 0.1352
+							},
+							"LeftMargin": 106.499,
+							"RightMargin": 461.501,
+							"TopMargin": 42.5019,
+							"BottomMargin": 296.4981,
+							"Tag": 283,
+							"ActionTag": -1158873332,
+							"Size": {
+								"X": 91.0,
+								"Y": 53.0
+							},
+							"VisibleForFrame": false,
+							"Name": "Text_2",
+							"ctype": "TextObjectData"
+						},
+						{
+							"FontSize": 45,
+							"LabelText": "背景音乐",
+							"FontResource": {
+								"Type": "Normal",
+								"Path": "cocos/fonts/FZY4JW.TTF",
+								"Plist": ""
+							},
+							"OutlineColor": {
+								"G": 0,
+								"B": 0
+							},
+							"ShadowColor": {
+								"R": 110,
+								"G": 110,
+								"B": 110
+							},
+							"ShadowOffsetX": 2.0,
+							"ShadowOffsetY": -2.0,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.2443,
+								"Y": 0.6633
+							},
+							"PreSize": {
+								"X": 0.2762,
+								"Y": 0.1352
+							},
+							"LeftMargin": 69.9989,
+							"RightMargin": 407.0011,
+							"TopMargin": 105.5021,
+							"BottomMargin": 233.4979,
+							"Tag": 284,
+							"ActionTag": 840506053,
+							"Size": {
+								"X": 182.0,
+								"Y": 53.0
+							},
+							"Name": "Text_2_0",
+							"ctype": "TextObjectData",
+							"Position": {
+								"X": 195.73,
+								"Y": 275.28
+							}
+						},
+						{
+							"FontSize": 45,
+							"LabelText": "游戏音效",
+							"FontResource": {
+								"Type": "Normal",
+								"Path": "cocos/fonts/FZY4JW.TTF",
+								"Plist": ""
+							},
+							"OutlineColor": {
+								"G": 0,
+								"B": 0
+							},
+							"ShadowColor": {
+								"R": 110,
+								"G": 110,
+								"B": 110
+							},
+							"ShadowOffsetX": 2.0,
+							"ShadowOffsetY": -2.0,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 161.9978,
+								"Y": 128.998
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.2458,
+								"Y": 0.3291
+							},
+							"PreSize": {
+								"X": 0.2762,
+								"Y": 0.1352
+							},
+							"LeftMargin": 70.9978,
+							"RightMargin": 406.0022,
+							"TopMargin": 236.502,
+							"BottomMargin": 102.498,
+							"Tag": 285,
+							"ActionTag": 1056984562,
+							"Size": {
+								"X": 182.0,
+								"Y": 53.0
+							},
+							"Name": "Text_2_1",
+							"ctype": "TextObjectData"
+						},
+						{
+							"FileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Btn_OpenClose.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"Scale9OriginX": 40,
+							"Scale9OriginY": 17,
+							"Scale9Width": 42,
+							"Scale9Height": 19,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 461.9964,
+								"Y": 319.9998
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.7011,
+								"Y": 0.8163
+							},
+							"PreSize": {
+								"X": 0.1851,
+								"Y": 0.1352
+							},
+							"LeftMargin": 400.9964,
+							"RightMargin": 136.0036,
+							"TopMargin": 45.5002,
+							"BottomMargin": 293.4998,
+							"Tag": 286,
+							"Children": [
+								{
+									"FileData": {
+										"Type": "PlistSubImage",
+										"Path": "eightBall_Setting_Btn_Circle.png",
+										"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+									},
+									"Scale9OriginX": 15,
+									"Scale9OriginY": 16,
+									"Scale9Width": 18,
+									"Scale9Height": 19,
+									"AnchorPoint": {
+										"ScaleX": 0.5,
+										"ScaleY": 0.5
+									},
+									"Position": {
+										"X": 28.0002,
+										"Y": 24.0009
+									},
+									"Scale": {
+										"ScaleX": 1.0,
+										"ScaleY": 1.0
+									},
+									"CColor": {},
+									"IconVisible": false,
+									"PrePosition": {
+										"X": 0.2295,
+										"Y": 0.4528
+									},
+									"PreSize": {
+										"X": 0.3934,
+										"Y": 0.9623
+									},
+									"LeftMargin": 4.0002,
+									"RightMargin": 69.9998,
+									"TopMargin": 3.4991,
+									"BottomMargin": -1.4991,
+									"Tag": 287,
+									"ActionTag": 882010700,
+									"Size": {
+										"X": 48.0,
+										"Y": 51.0
+									},
+									"Name": "Image_15",
+									"ctype": "ImageViewObjectData"
+								}
+							],
+							"ActionTag": 1373131793,
+							"Size": {
+								"X": 122.0,
+								"Y": 53.0
+							},
+							"VisibleForFrame": false,
+							"Name": "Viberate",
+							"ctype": "ImageViewObjectData"
+						},
+						{
+							"FileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Btn_OpenClose.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"Scale9OriginX": 40,
+							"Scale9OriginY": 17,
+							"Scale9Width": 42,
+							"Scale9Height": 19,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 469.0,
+								"Y": 252.9985
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.7117,
+								"Y": 0.6454
+							},
+							"PreSize": {
+								"X": 0.1851,
+								"Y": 0.1352
+							},
+							"LeftMargin": 408.0,
+							"RightMargin": 129.0,
+							"TopMargin": 112.5015,
+							"BottomMargin": 226.4985,
+							"Tag": 288,
+							"Children": [
+								{
+									"FileData": {
+										"Type": "PlistSubImage",
+										"Path": "eightBall_Setting_Btn_Circle.png",
+										"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+									},
+									"Scale9OriginX": 15,
+									"Scale9OriginY": 16,
+									"Scale9Width": 18,
+									"Scale9Height": 19,
+									"AnchorPoint": {
+										"ScaleX": 0.5,
+										"ScaleY": 0.5
+									},
+									"Position": {
+										"X": 28.0,
+										"Y": 24.0
+									},
+									"Scale": {
+										"ScaleX": 1.0,
+										"ScaleY": 1.0
+									},
+									"CColor": {},
+									"IconVisible": false,
+									"PrePosition": {
+										"X": 0.2295,
+										"Y": 0.4528
+									},
+									"PreSize": {
+										"X": 0.3934,
+										"Y": 0.9623
+									},
+									"LeftMargin": 4.0,
+									"RightMargin": 70.0,
+									"TopMargin": 3.5,
+									"BottomMargin": -1.5,
+									"Tag": 289,
+									"ActionTag": -2077279269,
+									"Size": {
+										"X": 48.0,
+										"Y": 51.0
+									},
+									"Name": "Image_15_0",
+									"ctype": "ImageViewObjectData"
+								}
+							],
+							"ActionTag": -2048652282,
+							"Size": {
+								"X": 122.0,
+								"Y": 53.0
+							},
+							"Name": "Music",
+							"ctype": "ImageViewObjectData"
+						},
+						{
+							"FileData": {
+								"Type": "PlistSubImage",
+								"Path": "eightBall_Btn_OpenClose.png",
+								"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+							},
+							"Scale9OriginX": 40,
+							"Scale9OriginY": 17,
+							"Scale9Width": 42,
+							"Scale9Height": 19,
+							"AnchorPoint": {
+								"ScaleX": 0.5,
+								"ScaleY": 0.5
+							},
+							"Position": {
+								"X": 468.9996,
+								"Y": 122.9994
+							},
+							"Scale": {
+								"ScaleX": 1.0,
+								"ScaleY": 1.0
+							},
+							"CColor": {},
+							"IconVisible": false,
+							"PrePosition": {
+								"X": 0.7117,
+								"Y": 0.3138
+							},
+							"PreSize": {
+								"X": 0.1851,
+								"Y": 0.1352
+							},
+							"LeftMargin": 407.9996,
+							"RightMargin": 129.0004,
+							"TopMargin": 242.5006,
+							"BottomMargin": 96.4994,
+							"Tag": 290,
+							"Children": [
+								{
+									"FileData": {
+										"Type": "PlistSubImage",
+										"Path": "eightBall_Setting_Btn_Circle.png",
+										"Plist": "cocos/gameBilliards/plist/BilliardsCommon.plist"
+									},
+									"Scale9OriginX": 15,
+									"Scale9OriginY": 16,
+									"Scale9Width": 18,
+									"Scale9Height": 19,
+									"AnchorPoint": {
+										"ScaleX": 0.5,
+										"ScaleY": 0.5
+									},
+									"Position": {
+										"X": 28.0,
+										"Y": 24.0
+									},
+									"Scale": {
+										"ScaleX": 1.0,
+										"ScaleY": 1.0
+									},
+									"CColor": {},
+									"IconVisible": false,
+									"PrePosition": {
+										"X": 0.2295,
+										"Y": 0.4528
+									},
+									"PreSize": {
+										"X": 0.3934,
+										"Y": 0.9623
+									},
+									"LeftMargin": 4.0,
+									"RightMargin": 70.0,
+									"TopMargin": 3.5,
+									"BottomMargin": -1.5,
+									"Tag": 291,
+									"ActionTag": -2121783762,
+									"Size": {
+										"X": 48.0,
+										"Y": 51.0
+									},
+									"Name": "Image_15_0",
+									"ctype": "ImageViewObjectData"
+								}
+							],
+							"ActionTag": -1529851741,
+							"Size": {
+								"X": 122.0,
+								"Y": 53.0
+							},
+							"Name": "Effect",
+							"ctype": "ImageViewObjectData"
+						}
+					],
+					"ActionTag": -1196115755,
+					"Size": {
+						"X": 659.0,
+						"Y": 392.0
+					},
+					"Name": "Main",
+					"ctype": "ImageViewObjectData"
+				}
+			],
+			"Size": {
+				"X": 1280.0,
+				"Y": 720.0
+			},
+			"Name": "Scene",
+			"ctype": "SingleNodeObjectData"
+		},
+		"UsedResources": [
+			"cocos/Default/Button_Disable.png",
+			"cocos/fonts/FZY4JW.TTF",
+			"cocos/gameBilliards/plist/BilliardsCommon.plist",
+			"cocos/gameBilliards/plist/BilliardsCommon.png"
+		],
+		"ctype": "GameFileData"
+	}
+},
+"Type": "Scene",
+"ResourceRoot": "assets"
 }
