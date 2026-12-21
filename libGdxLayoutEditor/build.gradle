@@ -40,7 +40,10 @@ tasks.register('checkLayouts', JavaExec) {
 def jpackageBin = new File(System.getProperty('java.home'),
         'bin/' + (System.getProperty('os.name').toLowerCase().contains('windows') ? 'jpackage.exe' : 'jpackage'))
 def jpackageInput = layout.buildDirectory.dir('jpackage/input').get().asFile
-def jpackageOut = layout.buildDirectory.dir('jpackage/dist').get().asFile
+def jpackageOutput = providers.gradleProperty('jpackageOutputDir')
+def jpackageOut = jpackageOutput.isPresent()
+        ? file(jpackageOutput.get())
+        : layout.buildDirectory.dir('jpackage/dist').get().asFile
 def jpackageIcon = rootProject.file('libGdxLayoutEditor/icons/layout-studio.ico')
 
 tasks.register('stageJpackage', Copy) {
@@ -88,5 +91,5 @@ tasks.register('zipJpackage', Zip) {
     dependsOn distJpackage
     from(new File(jpackageOut, 'LibGdxLayoutEditor'))
     archiveFileName = "LibGdxLayoutEditor-${version}-windows-x64.zip"
-    destinationDirectory = layout.buildDirectory.dir('jpackage/dist')
+    destinationDirectory = jpackageOut
 }

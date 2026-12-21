@@ -3,6 +3,7 @@ import static com.kw.gdx.layout.ui.Style.BACK;
 import static com.kw.gdx.layout.ui.Style.BLUE;
 import static com.kw.gdx.layout.ui.Style.BOLD;
 import static com.kw.gdx.layout.ui.Style.DIM;
+import static com.kw.gdx.layout.ui.Style.FIELD;
 import static com.kw.gdx.layout.ui.Style.GOLD;
 import static com.kw.gdx.layout.ui.Style.LINE;
 import static com.kw.gdx.layout.ui.Style.MINT;
@@ -34,9 +35,11 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.Transferable;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -46,6 +49,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
+import javax.swing.DropMode;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -61,6 +65,7 @@ import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
+import javax.swing.TransferHandler;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -132,6 +137,9 @@ public final class AnimationEditor extends JPanel {
     public final JComboBox<String> interpCombo = combo();
     public final JComboBox<String> interpYCombo = combo();
     private JLabel interpLabel;
+    private AnimationTimeline timeline;
+    final JComboBox<String> rootMode = combo();
+    private final JButton switchGroup = button("切换线性 / 并行");
     private JPanel curveBox;
     private JPanel curveYRow;
     public final JTextArea hintArea = new JTextArea();
@@ -233,7 +241,10 @@ public final class AnimationEditor extends JPanel {
 
         JPanel listHead = new JPanel(new BorderLayout());
         listHead.setOpaque(false);
-        listHead.add(label("动画树（线性顺序 / 并行同步）", SMALL.deriveFont(Font.BOLD), DIM), BorderLayout.WEST);
+        rootMode.addItem("线性执行");
+        rootMode.addItem("并行执行");
+        rootMode.setToolTipText("设置最外层步骤是依次播放还是同时开始");
+        listHead.add(fieldLine("根节点", rootMode), BorderLayout.WEST);
         listHead.add(total, BorderLayout.EAST);
         left.add(listHead, BorderLayout.NORTH);
 
@@ -241,7 +252,11 @@ public final class AnimationEditor extends JPanel {
         JScrollPane treeScroll = scroll(tree);
         treeScroll.setBorder(BorderFactory.createLineBorder(LINE, 1, true));
         treeScroll.setPreferredSize(new Dimension(390, 340));
-        left.add(treeScroll, BorderLayout.CENTER);
+        timeline = new AnimationTimeline(this::selectNode, this::moveOnTimeline, this::resizeOnTimeline);
+        javax.swing.JTabbedPane views = new javax.swing.JTabbedPane();
+        views.addTab("动画树", treeScroll);
+        views.addTab("时间轴", scroll(timeline));
+        left.add(views, BorderLayout.CENTER);
 
         addMove.setToolTipText("添加平移动画：选中分组时加到该组末尾；选中步骤时插到它后面");
         addScale.setToolTipText("添加缩放动画：选中分组时加到该组末尾；选中步骤时插到它后面");
@@ -259,7 +274,7 @@ public final class AnimationEditor extends JPanel {
         stepButtons.setOpaque(false);
         stepButtons.add(row(addMove, addScale, addRotate, addAlpha));
         stepButtons.add(row(addDelay, addSequence, addParallel));
-        stepButtons.add(row(nodeRemove, nodeUp, nodeDown, nodeOut));
+        stepButtons.add(row(nodeRemove, nodeUp, nodeDown, nodeOut, switchGroup));
         left.add(stepButtons, BorderLayout.SOUTH);
 
         JPanel right = new JPanel(new BorderLayout(0, 10));
@@ -279,10 +294,12 @@ public final class AnimationEditor extends JPanel {
         JPanel common = stack();
         interpCombo.setPreferredSize(new Dimension(190, 28));
         for (String s : LayoutAnim.INTERPOLATION_LABELS) interpCombo.addItem(s);
+        interpCombo.addItem("自定义曲线…");
         interpCombo.setSelectedIndex(3);
         interpCombo.setToolTipText("动作的缓动曲线（Interpolation）；平移 / 缩放开启 X / Y 分开设置后可分别设置 X 与 Y 的曲线");
         interpYCombo.setPreferredSize(new Dimension(190, 28));
         for (String s : LayoutAnim.INTERPOLATION_LABELS) interpYCombo.addItem(s);
+        interpYCombo.addItem("自定义曲线…");
         interpYCombo.setSelectedIndex(3);
         interpYCombo.setToolTipText("分开设置时 Y 轴单独使用的缓动曲线（Interpolation）；未改动时跟随 X 曲线");
         interpLabel = label("缓动", SMALL, DIM);
@@ -297,10 +314,18 @@ public final class AnimationEditor extends JPanel {
         curveBox.setOpaque(false);
         curveBox.setAlignmentX(Component.LEFT_ALIGNMENT);
         JPanel curveXRow = fieldLine(interpLabel, interpCombo);
+        JButton editXCurve = button("编辑曲线…");
+        curveXRow.add(editXCurve, BorderLayout.EAST);
+        editXCurve.addActionListener(e -> {
+            if (step != null && step.type != LayoutAnim.Type.DELAY) editCurve(false);
+        });
         curveXRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         curveXRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, curveXRow.getPreferredSize().height));
         curveBox.add(curveXRow);
         curveYRow = fieldLine(label("Y 缓动", SMALL, DIM), interpYCombo);
+        JButton editYCurve = button("编辑曲线…");
+        editYCurve.addActionListener(e -> { if (step != null) editCurve(true); });
+        curveYRow.add(editYCurve, BorderLayout.EAST);
         curveYRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         curveYRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, curveYRow.getPreferredSize().height));
         curveYRow.setBorder(new EmptyBorder(8, 0, 0, 0));
@@ -337,6 +362,48 @@ public final class AnimationEditor extends JPanel {
         return split;
     }
 
+    private void configureTreeDrag() {
+        if (!GraphicsEnvironment.isHeadless()) tree.setDragEnabled(true);
+        tree.setDropMode(DropMode.ON_OR_INSERT);
+        tree.setTransferHandler(new TransferHandler() {
+            private LayoutAnim.AnimNode source;
+
+            @Override public int getSourceActions(JComponent component) {
+                return MOVE;
+            }
+
+            @Override protected Transferable createTransferable(JComponent component) {
+                source = node;
+                return source == null ? null : new StringSelection(LayoutAnim.summary(source));
+            }
+
+            @Override public boolean canImport(TransferSupport support) {
+                if (!support.isDrop() || source == null) return false;
+                JTree.DropLocation drop = (JTree.DropLocation) support.getDropLocation();
+                return canMoveNode(source, dropParent(drop));
+            }
+
+            @Override public boolean importData(TransferSupport support) {
+                if (!canImport(support)) return false;
+                JTree.DropLocation drop = (JTree.DropLocation) support.getDropLocation();
+                LayoutAnim.AnimNode parent = dropParent(drop);
+                int index = drop.getChildIndex() < 0 ? parent.children.size() : drop.getChildIndex();
+                return moveNodeTo(source, parent, index);
+            }
+
+            @Override protected void exportDone(JComponent component, Transferable data, int action) {
+                source = null;
+            }
+
+            private LayoutAnim.AnimNode dropParent(JTree.DropLocation drop) {
+                if (clip == null || drop.getPath() == null) return null;
+                DefaultMutableTreeNode target = (DefaultMutableTreeNode) drop.getPath().getLastPathComponent();
+                if (target == treeRoot) return clip.root;
+                return (LayoutAnim.AnimNode) target.getUserObject();
+            }
+        });
+    }
+
     private void configureTree() {
         tree.setModel(treeModel);
         tree.setRootVisible(true);
@@ -345,6 +412,7 @@ public final class AnimationEditor extends JPanel {
         tree.setFont(SMALL);
         tree.setRowHeight(28);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+        configureTreeDrag();
         tree.setCellRenderer((t, value, selected, expanded, leaf, rowIndex, focus) -> {
             Object key = ((DefaultMutableTreeNode) value).getUserObject();
             String text;
@@ -353,10 +421,11 @@ public final class AnimationEditor extends JPanel {
             String tip;
             if (key instanceof LayoutAnim.Clip) {
                 LayoutAnim.Clip c = (LayoutAnim.Clip) key;
-                text = "时间线 · " + (c.name == null ? "" : c.name) + "（线性根）";
-                kind = "seq";
-                color = MINT;
-                tip = "根时间线按线性顺序执行；选中根节点后添加的步骤会排在最外层末尾";
+                boolean sequential = c.root.kind == LayoutAnim.AnimNode.Kind.SEQUENCE;
+                text = "根时间线 · " + c.root.kind.label + " · " + c.name;
+                kind = sequential ? "seq" : "par";
+                color = sequential ? MINT : BLUE;
+                tip = "拖到根节点可把步骤或分组移到最外层";
             } else if (key instanceof LayoutAnim.AnimNode) {
                 LayoutAnim.AnimNode n = (LayoutAnim.AnimNode) key;
                 if (n.isStep()) {
@@ -384,7 +453,14 @@ public final class AnimationEditor extends JPanel {
                 color = DIM;
                 tip = "点击上方「+ 新建」创建动画方案";
             }
-            JLabel cell = label(text, SMALL, selected ? MINT : color);
+            JTree.DropLocation drop = t.getDropLocation();
+            boolean dropTarget = drop != null && drop.getChildIndex() == -1
+                    && drop.getPath() != null && drop.getPath().getLastPathComponent() == value;
+            JLabel cell = label(text, SMALL, selected || dropTarget ? MINT : color);
+            if (dropTarget) {
+                cell.setOpaque(true);
+                cell.setBackground(FIELD);
+            }
             cell.setIcon(treeIcon(kind, selected ? MINT : color));
             cell.setBorder(new EmptyBorder(0, 2, 0, 6));
             cell.setToolTipText(tip);
@@ -601,6 +677,7 @@ public final class AnimationEditor extends JPanel {
         interpCombo.addActionListener(e -> {
             if (sync || step == null || step.type == LayoutAnim.Type.DELAY) return;
             int i = interpCombo.getSelectedIndex();
+            if (i == LayoutAnim.INTERPOLATIONS.length) { editCurve(false); return; }
             if (i >= 0 && i < LayoutAnim.INTERPOLATIONS.length) {
                 step.interpolation = LayoutAnim.INTERPOLATIONS[i];
                 // 未单独指定 Y 曲线时跟随 X，界面同步显示
@@ -612,9 +689,21 @@ public final class AnimationEditor extends JPanel {
             if (sync || step == null || step.type == LayoutAnim.Type.DELAY) return;
             if (!step.supportsSeparate() || !step.separate) return;
             int i = interpYCombo.getSelectedIndex();
+            if (i == LayoutAnim.INTERPOLATIONS.length) { editCurve(true); return; }
             if (i >= 0 && i < LayoutAnim.INTERPOLATIONS.length) step.interpolationY = LayoutAnim.INTERPOLATIONS[i];
             refreshSummary();
         });
+        rootMode.addActionListener(e -> {
+            if (sync || clip == null) return;
+            LayoutAnim.AnimNode.Kind kind = rootMode.getSelectedIndex() == 1
+                    ? LayoutAnim.AnimNode.Kind.PARALLEL : LayoutAnim.AnimNode.Kind.SEQUENCE;
+            if (clip.root.kind == kind) return;
+            clip.root = groupWithKind(clip.root, kind);
+            rebuildTree();
+            selectNode(node);
+            updateTotal();
+        });
+        switchGroup.addActionListener(e -> switchGroupKind());
         generate.addActionListener(e -> showCode());
         cancel.addActionListener(e -> close.run());
     }
@@ -769,7 +858,7 @@ public final class AnimationEditor extends JPanel {
 
     // 选中动作树中的某个节点并刷新右侧表单。
     public void selectNode(LayoutAnim.AnimNode n) {
-        if (clip == null) n = null;
+        if (clip == null || n == clip.root) n = null;
         boolean was = sync;
         sync = true;
         node = n;
@@ -937,12 +1026,21 @@ public final class AnimationEditor extends JPanel {
 
     private void updateButtons() {
         boolean hasClip = clip != null;
+        rootMode.setEnabled(hasClip);
+        boolean wasSync = sync;
+        sync = true;
+        try {
+            rootMode.setSelectedIndex(hasClip && clip.root.kind == LayoutAnim.AnimNode.Kind.PARALLEL ? 1 : 0);
+        } finally {
+            sync = wasSync;
+        }
         clipRename.setEnabled(hasClip);
         clipRemove.setEnabled(hasClip);
         for (JButton b : stepAdds) b.setEnabled(hasClip);
         for (JButton b : groupAdds) b.setEnabled(hasClip);
         boolean hasNode = hasClip && node != null;
         nodeRemove.setEnabled(hasNode);
+        switchGroup.setEnabled(hasNode && node.isGroup());
         LayoutAnim.AnimNode parent = hasNode ? LayoutAnim.parentOf(clip.root, node) : null;
         int idx = parent == null ? -1 : parent.children.indexOf(node);
         nodeUp.setEnabled(hasNode && parent != null && idx > 0);
@@ -950,8 +1048,91 @@ public final class AnimationEditor extends JPanel {
         nodeOut.setEnabled(hasNode && parent != null && parent != clip.root);
     }
 
-    // 根据所有步骤重新计算动画总时长。
+    private static LayoutAnim.AnimNode groupWithKind(LayoutAnim.AnimNode group, LayoutAnim.AnimNode.Kind kind) {
+        LayoutAnim.AnimNode replacement = kind == LayoutAnim.AnimNode.Kind.SEQUENCE
+                ? LayoutAnim.AnimNode.sequence() : LayoutAnim.AnimNode.parallel();
+        replacement.children.addAll(group.children);
+        return replacement;
+    }
+
+    private void switchGroupKind() {
+        if (clip == null || node == null || !node.isGroup()) return;
+        LayoutAnim.AnimNode parent = LayoutAnim.parentOf(clip.root, node);
+        if (parent == null) return;
+        LayoutAnim.AnimNode.Kind kind = node.kind == LayoutAnim.AnimNode.Kind.SEQUENCE
+                ? LayoutAnim.AnimNode.Kind.PARALLEL : LayoutAnim.AnimNode.Kind.SEQUENCE;
+        LayoutAnim.AnimNode replacement = groupWithKind(node, kind);
+        parent.children.set(parent.children.indexOf(node), replacement);
+        rebuildTree();
+        selectNode(replacement);
+        updateTotal();
+    }
+
+    private void moveOnTimeline(LayoutAnim.AnimNode source, LayoutAnim.AnimNode destination, int placement) {
+        if (clip == null || source == destination) return;
+        LayoutAnim.AnimNode parent = placement == 0 ? destination : LayoutAnim.parentOf(clip.root, destination);
+        if (parent == null || !parent.isGroup()) return;
+        int index = placement == 0 ? parent.children.size() : parent.children.indexOf(destination) + (placement > 0 ? 1 : 0);
+        moveNodeTo(source, parent, index);
+    }
+
+    private boolean canMoveNode(LayoutAnim.AnimNode source, LayoutAnim.AnimNode parent) {
+        return clip != null && parent != null && parent.isGroup() && source != parent
+                && LayoutAnim.parentOf(clip.root, source) != null
+                && (parent == clip.root || LayoutAnim.parentOf(clip.root, parent) != null)
+                && LayoutAnim.parentOf(source, parent) == null;
+    }
+
+    boolean moveNodeTo(LayoutAnim.AnimNode source, LayoutAnim.AnimNode parent, int index) {
+        if (!canMoveNode(source, parent) || index < 0 || index > parent.children.size()) return false;
+        LayoutAnim.AnimNode oldParent = LayoutAnim.parentOf(clip.root, source);
+        int oldIndex = oldParent.children.indexOf(source);
+        if (oldParent == parent) {
+            if (oldIndex < index) index--;
+            if (oldIndex == index) return false;
+        }
+        oldParent.children.remove(oldIndex);
+        parent.children.add(index, source);
+        if (oldParent != parent && oldParent.children.isEmpty() && oldParent != clip.root) {
+            LayoutAnim.AnimNode empty = oldParent;
+            while (empty != clip.root && empty.children.isEmpty()) {
+                LayoutAnim.AnimNode ancestor = LayoutAnim.parentOf(clip.root, empty);
+                ancestor.children.remove(empty);
+                empty = ancestor;
+            }
+        }
+        rebuildTree();
+        selectNode(source);
+        updateTotal();
+        return true;
+    }
+
+    private void resizeOnTimeline(LayoutAnim.AnimNode target, float duration) {
+        target.step.durationX = duration;
+        selectNode(target);
+        refreshSummary();
+    }
+
+    private void editCurve(boolean y) {
+        String value = y ? step.curveY() : step.interpolation;
+        String chosen = CurveEditor.show(this, value);
+        if (chosen != null) {
+            if (y) step.interpolationY = chosen;
+            else step.interpolation = chosen;
+        }
+        boolean wasSync = sync;
+        sync = true;
+        try {
+            interpCombo.setSelectedIndex(interpolationIndex(step.interpolation));
+            interpYCombo.setSelectedIndex(interpolationIndex(step.curveY()));
+        } finally {
+            sync = wasSync;
+        }
+        refreshSummary();
+    }
+
     private void updateTotal() {
+        if (timeline != null) timeline.setRoot(clip == null ? null : clip.root);
         if (clip == null) {
             total.setText("");
             return;
@@ -980,9 +1161,8 @@ public final class AnimationEditor extends JPanel {
                 emptyHint.setText("尚未选择动画方案");
                 hintArea.setText("点击上方「+ 新建」创建动画方案，再在左侧树中添加线性 / 并行分组与动画步骤。");
             } else if (node == null) {
-                emptyHint.setText("根时间线按线性顺序执行。选中分组或步骤可编辑属性。");
-                hintArea.setText("根时间线是线性执行的：点击下方「+ 平移 / + 缩放 / ...」把步骤加到末尾；"
-                        + "点击「+ 并行」新建并行分组后，随后添加的步骤会进入该并行分组。");
+                emptyHint.setText("根时间线 · " + clip.root.kind.label);
+                hintArea.setText("可在左上方设置根节点的执行方式。把步骤或分组拖到目标分组上可移入，拖到行间可插入。");
             } else {
                 boolean seq = node.kind == LayoutAnim.AnimNode.Kind.SEQUENCE;
                 emptyHint.setText(seq ? "当前选中的是「线性执行」分组，继续添加的步骤会进入该组。"
@@ -1012,7 +1192,7 @@ public final class AnimationEditor extends JPanel {
             return;
         }
         if (node == null) {
-            typeTitle.setText("根时间线 · 线性执行");
+            typeTitle.setText("根时间线 · " + clip.root.kind.label);
             return;
         }
         typeTitle.setText((node.kind == LayoutAnim.AnimNode.Kind.SEQUENCE ? "分组 · 线性执行" : "分组 · 并行执行")
@@ -1066,6 +1246,7 @@ public final class AnimationEditor extends JPanel {
     }
 
     private static int interpolationIndex(String value) {
+        if (LayoutAnim.curvePoints(value) != null) return LayoutAnim.INTERPOLATIONS.length;
         String target = value == null ? LayoutAnim.DEFAULT_INTERPOLATION : value;
         for (int i = 0; i < LayoutAnim.INTERPOLATIONS.length; i++)
             if (LayoutAnim.INTERPOLATIONS[i].equals(target)) return i;

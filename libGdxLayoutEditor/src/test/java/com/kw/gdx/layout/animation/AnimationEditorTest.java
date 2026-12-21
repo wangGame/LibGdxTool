@@ -1,4 +1,5 @@
 package com.kw.gdx.layout.animation;
+import com.badlogic.gdx.utils.JsonValue;
 import com.kw.gdx.layout.core.LayoutAnim.Type;
 import com.kw.gdx.layout.core.LayoutAnim.Step;
 import com.kw.gdx.layout.core.LayoutAnim.AnimNode;
@@ -29,6 +30,56 @@ public class AnimationEditorTest {
 
     private static LayoutAnim.Initial initial(float x, float y) {
         return new LayoutAnim.Initial(x, y, 1, 1, 0, 1);
+    }
+
+    @Test
+    public void movingAcrossGroupsAndSwitchingRootSurviveSaveAndReload() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AnimationEditor editor = new AnimationEditor("panel", initial(0, 0), null);
+            Clip clip = editor.clips.get(0);
+
+            editor.addParallel.doClick(0);
+            AnimNode parallel = editor.node;
+            editor.addMove.doClick(0);
+            AnimNode move = editor.node;
+            editor.addAlpha.doClick(0);
+            AnimNode alpha = editor.node;
+            editor.selectNode(null);
+            editor.addSequence.doClick(0);
+            AnimNode sequence = editor.node;
+            editor.addScale.doClick(0);
+            AnimNode scale = editor.node;
+
+            assertEquals(javax.swing.DropMode.ON_OR_INSERT, editor.tree.getDropMode());
+            assertFalse(editor.moveNodeTo(sequence, scale, 0));
+            assertTrue(editor.moveNodeTo(move, sequence, 0));
+            assertSame(move, sequence.children.get(0));
+            assertSame(scale, sequence.children.get(1));
+            assertSame(alpha, parallel.children.get(0));
+            assertSame(move, editor.node);
+
+            assertTrue(editor.moveNodeTo(alpha, clip.root, clip.root.children.size()));
+            assertEquals(2, clip.root.children.size());
+            assertSame(sequence, clip.root.children.get(0));
+            assertSame(alpha, clip.root.children.get(1));
+            assertEquals(.9f, LayoutAnim.duration(clip), .0001f);
+
+            editor.rootMode.setSelectedIndex(1);
+            assertEquals(Kind.PARALLEL, clip.root.kind);
+            assertEquals(.6f, LayoutAnim.duration(clip), .0001f);
+            assertTrue(editor.code().indexOf("Actions.parallel(") < editor.code().indexOf("Actions.sequence("));
+            JsonValue data = new JsonValue(JsonValue.ValueType.object);
+            data.addChild(LayoutAnim.KEY, LayoutAnim.write(editor.clips));
+            List<Clip> reloaded = LayoutAnim.read(data);
+            assertEquals(Kind.PARALLEL, reloaded.get(0).root.kind);
+            assertEquals(Kind.SEQUENCE, reloaded.get(0).root.children.get(0).kind);
+
+            AnimationEditor reopened = new AnimationEditor("panel", initial(0, 0), reloaded);
+            assertEquals(1, reopened.rootMode.getSelectedIndex());
+            reopened.rootMode.setSelectedIndex(0);
+            assertEquals(Kind.SEQUENCE, reopened.clips.get(0).root.kind);
+            assertEquals(.9f, LayoutAnim.duration(reopened.clips.get(0)), .0001f);
+        });
     }
 
     @Test

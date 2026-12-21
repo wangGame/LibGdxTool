@@ -11,7 +11,6 @@ import com.badlogic.gdx.utils.JsonWriter.OutputType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -232,10 +231,10 @@ public final class LayoutAnim {
         }
     }
 
-    /** 一组动画方案（一个可触发的动作序列）；根节点始终为线性分组。 */
+    /** 一组动画方案（一个可触发的动作序列），根节点可按线性或并行执行。 */
     public static final class Clip {
         public String name;
-        public final AnimNode root = AnimNode.sequence();
+        public AnimNode root = AnimNode.sequence();
 
         public Clip(String name) {
             this.name = name;
@@ -243,7 +242,7 @@ public final class LayoutAnim {
 
         public Clip copy() {
             Clip c = new Clip(name);
-            for (AnimNode n : root.children) c.root.children.add(n.copy());
+            c.root = root.copy();
             return c;
         }
     }
@@ -332,8 +331,32 @@ public final class LayoutAnim {
     }
 
     private static String validInterpolation(String value) {
+        if (curvePoints(value) != null) return value;
         if (value != null) for (String s : INTERPOLATIONS) if (s.equals(value)) return s;
         return DEFAULT_INTERPOLATION;
+    }
+
+    public static float[] curvePoints(String value) {
+        if (value == null || !value.startsWith("bezier:")) return null;
+        String[] parts = value.substring(7).split(",", -1);
+        if (parts.length != 4) return null;
+        float[] points = new float[4];
+        try {
+            for (int i = 0; i < points.length; i++) {
+                points[i] = Float.parseFloat(parts[i]);
+                if (!Float.isFinite(points[i]) || points[i] < 0 || points[i] > 1) return null;
+            }
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+        return points;
+    }
+
+    private static String interpolationCode(String value) {
+        float[] p = curvePoints(value);
+        if (p == null) return "Interpolation." + validInterpolation(value);
+        return "new com.kw.gdx.besier.BseInterpolation(" + plain(p[0]) + "f, " + plain(p[1])
+                + "f, " + plain(p[2]) + "f, " + plain(p[3]) + "f)";
     }
 
     private static JsonValue num(float v) {
@@ -355,7 +378,7 @@ public final class LayoutAnim {
             if (tree != null) {
                 AnimNode parsed = readNode(tree);
                 if (parsed != null) {
-                    if (parsed.kind == AnimNode.Kind.SEQUENCE) clip.root.children.addAll(parsed.children);
+                    if (parsed.isGroup()) clip.root = parsed;
                     else clip.root.children.add(parsed);
                 }
             } else {
@@ -545,10 +568,10 @@ public final class LayoutAnim {
                 default:
                     break;
             }
-            if (s.type != Type.DELAY && !Arrays.asList(INTERPOLATIONS).contains(s.interpolation))
+            if (s.type != Type.DELAY && !Objects.equals(validInterpolation(s.interpolation), s.interpolation))
                 return at + "缓动类型无效";
             if (s.supportsSeparate() && s.separate && s.interpolationY != null
-                    && !Arrays.asList(INTERPOLATIONS).contains(s.interpolationY))
+                    && !Objects.equals(validInterpolation(s.interpolationY), s.interpolationY))
                 return at + "Y 缓动类型无效";
             return null;
         }
@@ -807,12 +830,12 @@ public final class LayoutAnim {
 
     private static String call(String method, float a, float b, float duration, String interpolation) {
         return method + "(" + plain(a) + "f, " + plain(b) + "f, " + plain(duration)
-                + "f, Interpolation." + interpolation + ")";
+                + "f, " + interpolationCode(interpolation) + ")";
     }
 
     private static String call(String method, float value, float duration, String interpolation) {
         return method + "(" + plain(value) + "f, " + plain(duration)
-                + "f, Interpolation." + interpolation + ")";
+                + "f, " + interpolationCode(interpolation) + ")";
     }
 
     private static List<Act> stepActions(Step s, State start, State combined) {

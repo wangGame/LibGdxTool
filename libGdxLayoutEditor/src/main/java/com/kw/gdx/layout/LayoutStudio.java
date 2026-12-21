@@ -332,6 +332,8 @@ public final class LayoutStudio extends JFrame {
         menuItem(formatMenu, "恢复草稿…", "打开上次异常退出时自动保存的布局副本", () -> recover(false));
         menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（纯 Java，不烘焙图层样式）", this::importPsd);
         menuItem(formatMenu, "PS 切图（烘焙效果）", "后台调用本机 Photoshop 切图：投影 / 内阴影 / 描边等图层样式由 PS 原生烘焙进 PNG，无需手动打开 PS", this::importPsdViaPhotoshop);
+        formatMenu.addSeparator();
+        menuItem(formatMenu, "动画预览…", "预览 Spine 动画与粒子特效", this::animationPreview);
         JButton formatMore = button("导入导出 ▾");
         formatMore.setToolTipText("格式互转：导入 / 导出 CSD、导入 PSD");
         formatMore.addActionListener(e -> formatMenu.show(formatMore, 0, formatMore.getHeight()));
@@ -403,14 +405,12 @@ public final class LayoutStudio extends JFrame {
         guides.setToolTipText("显示 / 隐藏参考线。点「参考线位置…」可输入精确坐标添加 / 修改 / 删除；从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除；拖动参考线会吸附到画布和节点边缘/中心，移动节点也会吸附到参考线");
         JButton animate = button("动画…", this::animation);
         animate.setToolTipText("为选中节点配置动画（平移 / 缩放 / 旋转 / 透明度），保存到节点 JSON 并生成 Java Action 代码");
-        JButton previewButton = button("动画预览…", this::animationPreview);
-        previewButton.setToolTipText("弹窗播放 Spine 动画与粒子特效：可设置布局尺寸、切换动画 / 皮肤、替换附件贴图（updateAttribute），按布局大小查看显示效果");
         JButton wrap = button("包裹", this::wrapGroup);
         wrap.setToolTipText("选中的分组重新包裹全部可见子节点：隐藏（可见=false）的节点不撑大范围；子节点保持原位；选中的文本节点则收紧尺寸贴合文字实际大小，锚点位置不变");
         JButton groupButton = button("分组", () -> arrange(-1));
         groupButton.setToolTipText("把选中的节点包进一个新的父 Group；单个节点也可以分组，画布位置保持不变");
         JPanel actions = row(snap, align, groupButton, wrap, button("九宫格", this::ninePatch),
-                animate, previewButton, prefab, button("分辨率", this::resolution), divider(), guides,
+                animate, prefab, button("分辨率", this::resolution), divider(), guides,
                 button("参考线位置…", this::editGuides), divider(), check);
         actions.setBorder(new EmptyBorder(0, 6, 7, 0));
         commands.add(actions);
