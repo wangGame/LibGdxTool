@@ -61,7 +61,7 @@ public final class FinalExport {
             }
         }
 
-        private Path target(Path relative) throws IOException {
+        Path target(Path relative) throws IOException {
             Path target = out.resolve(relative);
             for (Path p = target; !p.equals(out); p = p.getParent()) {
                 if (Files.isSymbolicLink(p) || (Files.exists(p) &&
@@ -103,6 +103,13 @@ public final class FinalExport {
     }
 
     public static Plan plan(Collection<Path> layouts, Path root, Path destination) throws IOException {
+        Plan plan = dependencies(layouts, root, destination);
+        plan.inspect(plan.resources);
+        plan.inspect(plan.layouts);
+        return plan;
+    }
+
+    static Plan dependencies(Collection<Path> layouts, Path root, Path destination) throws IOException {
         Path base = root.toAbsolutePath().normalize();
         Path out = destination.toAbsolutePath().normalize();
         Path ancestor = out;
@@ -134,8 +141,6 @@ public final class FinalExport {
         // 多个布局共享的合图和字体只解析一次。
         for (Path file : dependencies) collect(file, base, plan.resources, plan.missing);
         plan.resources.keySet().removeAll(plan.layouts.keySet());
-        plan.inspect(plan.resources);
-        plan.inspect(plan.layouts);
         return plan;
     }
 

@@ -90,6 +90,20 @@ public class FinalExportTest {
         AssetIndex index = new AssetIndex(root);
         FinalExport.Result result = FinalExport.export(index, out);
 
+        Path csd = Files.createTempDirectory("csd-assets");
+        CsdFormat.ExportResult batch = CsdFormat.exportAll(root, index.layouts, csd, false);
+        assertTrue(batch.errors.toString(), batch.errors.isEmpty());
+        assertTrue(batch.resources == result.resources);
+        String xml = new String(Files.readAllBytes(csd.resolve("cocos/page.csd")), StandardCharsets.UTF_8);
+        assertTrue(xml.contains("images/bg.png") && !xml.contains("../images"));
+        assertTrue(xml.contains("atlas/ui.plist"));
+        assertTrue(Files.isRegularFile(csd.resolve("atlas/ui.png")));
+        assertFalse(Files.exists(csd.resolve("images/unused.png")));
+        Files.delete(csd.resolve("images/bg.png"));
+        CsdFormat.ExportResult retry = CsdFormat.exportAll(root, index.layouts, csd, false);
+        assertTrue(retry.skipped == batch.written && retry.resources == 1);
+        assertTrue(Files.isRegularFile(csd.resolve("images/bg.png")));
+
         assertTrue(result.layouts >= 2);
         assertTrue(result.missing.isEmpty());
         assertTrue(Files.isRegularFile(out.resolve("cocos/page.json")));

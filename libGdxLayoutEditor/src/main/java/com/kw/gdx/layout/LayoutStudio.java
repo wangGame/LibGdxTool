@@ -173,7 +173,9 @@ public final class LayoutStudio extends JFrame {
     private final LwjglCanvas gl;
     private final Library library;
     private final Board board = new Board(this::select, this::error, this::zoomChanged);
-    private final LayoutBrowser layouts = new LayoutBrowser(this::open);
+    private final LayoutBrowser layouts = new LayoutBrowser(path -> {
+        if (!this.welcomeShown && (this.file == null || !path.equals(this.file.path))) open(path);
+    }, () -> this.loading);
     private final SceneTree tree = new SceneTree(this::focusNode);
     private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
     private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
@@ -328,6 +330,7 @@ public final class LayoutStudio extends JFrame {
         formatMenu.setLightWeightPopupEnabled(false);
         menuItem(formatMenu, "导入 CSD", "把 Cocos Studio .csd 转成当前可编辑的布局 JSON", this::importCsd);
         menuItem(formatMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
+        menuItem(formatMenu, "全部导出 CSD", "按项目资源目录结构导出所有布局", this::exportAllCsd);
         formatMenu.addSeparator();
         menuItem(formatMenu, "恢复草稿…", "打开上次异常退出时自动保存的布局副本", () -> recover(false));
         menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（纯 Java，不烘焙图层样式）", this::importPsd);
@@ -1019,7 +1022,7 @@ public final class LayoutStudio extends JFrame {
             filter.setText("");
             refreshFiles();
         }
-        layouts.reveal(target);
+        layouts.revealLoaded(target);
     }
 
     // 弹出目录选择器，把当前布局移动到选中的目录。
@@ -2508,12 +2511,7 @@ public final class LayoutStudio extends JFrame {
             warning("请先打开一个项目，再完成导出");
             return;
         }
-        if (!ready()) return;
-        if (board.history.dirty()) {
-            int choice = Dialogs.choose(this, "导出前保存", "当前布局有未保存的修改。导出只读取磁盘文件。",
-                    new String[]{"保存并继续", "使用磁盘版本", "取消"}, 0, true);
-            if (choice != 1 && (choice != 0 || !save(false))) return;
-        }
+        if (!prepareDiskExport()) return;
         java.io.File picked = Dialogs.chooseDirectory(this, "完成导出：选择输出目录（建议空目录）",
                 index.projectRoot().toFile());
         if (picked == null) return;
@@ -2589,6 +2587,58 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
+    private boolean prepareDiskExport() {
+        if (!ready()) return false;
+        if (!board.history.dirty()) return true;
+        int choice = Dialogs.choose(this, "导出前保存", "当前布局有未保存的修改。导出只读取磁盘文件。",
+                new String[]{"保存并继续", "使用磁盘版本", "取消"}, 0, true);
+        return choice == 1 || (choice == 0 && save(false));
+    }
+
+    private void exportAllCsd() {
+        if (loading) return;
+        if (index == null) {
+            warning("请先打开项目");
+            return;
+        }
+        if (!prepareDiskExport()) return;
+        List<Path> layouts = new ArrayList<>(index.layouts);
+        if (layouts.isEmpty()) {
+            warning("项目中没有可导出的布局");
+            return;
+        }
+        Path root = index.root;
+        java.io.File picked = Dialogs.chooseDirectory(this, "全部导出 CSD · 选择输出目录", index.projectRoot().toFile());
+        if (picked == null) return;
+        Path out = picked.toPath().toAbsolutePath().normalize();
+        int choice = Dialogs.choose(this, "全部导出 CSD", "按资源目录结构导出 " + layouts.size()
+                + " 个布局及引用的图片、合图和字体到\n" + out + "\n同名 CSD 和资源文件如何处理？",
+                new String[]{"跳过已有文件", "覆盖已有文件", "取消"}, 0, true);
+        if (choice != 0 && choice != 1) return;
+        board.blocked = loading = true;
+        message("正在导出 " + layouts.size() + " 个 CSD 布局…");
+        new SwingWorker<CsdFormat.ExportResult, Void>() {
+            protected CsdFormat.ExportResult doInBackground() {
+                return CsdFormat.exportAll(root, layouts, out, choice == 1);
+            }
+
+            protected void done() {
+                board.blocked = loading = false;
+                refreshInfo();
+                try {
+                    CsdFormat.ExportResult result = get();
+                    String summary = "CSD " + result.written + "（跳过 " + result.skipped + "）    资源 "
+                            + result.resources + "（跳过 " + result.skippedResources + "）    问题 " + result.errors.size();
+                    message(summary + "    " + out);
+                    if (!result.errors.isEmpty()) Dialogs.showContent(LayoutStudio.this, "布局或资源导出问题",
+                            summary, AuditReport.page(result.errors), "关闭");
+                } catch (Exception ex) {
+                    warning("批量导出失败    " + ex.getMessage());
+                }
+            }
+        }.execute();
+    }
+
     /** 把当前布局导出为 Cocos Studio 的 .csd（XML）。保留当前 JSON 布局不变。 */
     private void exportCsd() {
         if (!ready() || file == null || file.path == null) {
@@ -2604,20 +2654,10 @@ public final class LayoutStudio extends JFrame {
         Path target = picked.toPath().toAbsolutePath().normalize();
         if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".csd"))
             target = target.resolveSibling(target.getFileName() + ".csd");
-        if (Files.exists(target) && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + " ？", "覆盖", true)) return;
+        boolean exists = Files.exists(target);
+        if (exists && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + " ？", "覆盖", true)) return;
         try {
-            byte[] bytes = CsdFormat.jsonFileToCsd(current);
-            Path tmp = Files.createTempFile(target.getParent(), ".csd-out-", ".tmp");
-            try {
-                Files.write(tmp, bytes);
-                // 导出自检：重新解析转换结果必须是合法 JSON 结构
-                CsdFormat.csdToJsonBytes(bytes, current.getParent());
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(tmp);
-            }
+            CsdFormat.exportFile(current, target, exists);
             message("已导出 Cocos Studio 布局  " + target);
         } catch (Exception ex) {
             error("导出 CSD 失败    " + ex.getMessage());
@@ -3657,7 +3697,7 @@ public final class LayoutStudio extends JFrame {
         }
         board.blocked = loading = false;
         if (board.scene != null) properties.refresh();
-        layouts.reveal(file == null ? null : file.path);
+        layouts.revealLoaded(file == null ? null : file.path);
         message("加载失败    " + text);
         status.setForeground(GOLD);
         refreshInfo();

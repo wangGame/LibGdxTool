@@ -12,6 +12,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import com.kw.gdx.layout.core.LayoutDocument;
+import com.kw.gdx.layout.core.LayoutFile;
+import com.kw.gdx.layout.asset.AtlasManifest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -460,6 +464,106 @@ public final class CsdFormat {
         JsonValue json = fromCsd(csd, base);
         String text = json.prettyPrint(JsonWriter.OutputType.json, 0) + "\n";
         return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** 校验转换结果后再替换目标文件。 */
+    public static void exportFile(Path source, Path target, boolean replace) throws IOException {
+        writeChecked(jsonFileToCsd(source), source.getParent(), target, replace);
+    }
+
+    private static void writeChecked(byte[] bytes, Path base, Path target, boolean replace) throws IOException {
+        csdToJsonBytes(bytes, base);
+        Files.createDirectories(target.getParent());
+        Path tmp = Files.createTempFile(target.getParent(), ".csd-out-", ".tmp");
+        try {
+            Files.write(tmp, bytes);
+            if (!replace) Files.move(tmp, target);
+            else {
+                try {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    public static final class ExportResult {
+        public int written, skipped, resources, skippedResources;
+        public final List<String> errors = new ArrayList<>();
+    }
+
+    /** 输入为项目资源索引的相对路径，单个文件失败时继续导出其余布局。 */
+    public static ExportResult exportAll(Path root, List<Path> layouts, Path out, boolean replace) {
+        root = root.toAbsolutePath().normalize();
+        out = out.toAbsolutePath().normalize();
+        ExportResult result = new ExportResult();
+        List<Path> sources = new ArrayList<>();
+        for (Path rel : layouts) {
+            if (rel.isAbsolute() || rel.normalize().startsWith("..") ||
+                    !rel.toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+                result.errors.add("布局路径无效    " + rel);
+            else sources.add(root.resolve(rel).normalize());
+        }
+        FinalExport.Plan plan;
+        try {
+            plan = FinalExport.dependencies(sources, root, out);
+        } catch (IOException ex) {
+            result.errors.add(ex.getMessage());
+            return result;
+        }
+        result.errors.addAll(plan.missing);
+        for (java.util.Map.Entry<Path, Path> entry : plan.resources.entrySet()) {
+            try {
+                Path target = plan.target(entry.getValue());
+                boolean exists = Files.exists(target);
+                if (exists && !replace) {
+                    result.skippedResources++;
+                    continue;
+                }
+                Files.createDirectories(target.getParent());
+                if (exists) Files.copy(entry.getKey(), target, StandardCopyOption.REPLACE_EXISTING);
+                else Files.copy(entry.getKey(), target);
+                result.resources++;
+            } catch (Exception ex) {
+                result.errors.add(entry.getValue() + "    " + ex.getMessage());
+            }
+        }
+        java.util.Set<Path> targets = new java.util.HashSet<>();
+        for (Path rel : plan.layouts.values()) {
+            try {
+                Path target = plan.target(rel.resolveSibling(rel.getFileName().toString().replaceFirst("(?i)[.]json$", ".csd")));
+                if (!targets.add(target)) throw new IOException("输出文件重名");
+                boolean exists = Files.exists(target);
+                if (exists && !replace) {
+                    result.skipped++;
+                    continue;
+                }
+                writeChecked(projectCsd(root.resolve(rel), root), root, target, exists);
+                result.written++;
+            } catch (Exception ex) {
+                result.errors.add(rel + "    " + ex.getMessage());
+            }
+        }
+        return result;
+    }
+
+    private static byte[] projectCsd(Path source, Path root) throws IOException {
+        LayoutDocument doc = LayoutDocument.read(source);
+        byte[] encoded = new LayoutFile(doc, doc.resourceBase()).encode(root);
+        JsonValue json = new JsonReader().parse(new String(encoded, StandardCharsets.UTF_8));
+        JsonValue content = json.get("Content").get("Content");
+        // Cocos Studio 使用生成的 plist，子图名保持不变。
+        java.util.function.Consumer<JsonValue> convert = item -> {
+            Path path = root.resolve(item.asString());
+            if (AtlasManifest.isManifest(path))
+                item.set(root.relativize(AtlasManifest.atlasPath(path)).toString().replace('\\', '/'));
+        };
+        LayoutDocument.resourcePaths(content.get("ObjectData"), convert);
+        for (JsonValue item : content.get("UsedResources")) convert.accept(item);
+        return toCsd(json);
     }
 
     /** 从布局 JSON 文件生成 .csd 字节。 */

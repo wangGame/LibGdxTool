@@ -52,14 +52,21 @@ public final class LayoutBrowser {
     private AssetIndex project;
     private Path selection;
 
-    /** 单击文件后延迟打开：给拖拽留出取消窗口，避免 load() 重建树打断拖拽手势。 */
+    /** 鼠标释放后合并连续选择，键盘选择走同一队列。 */
+    private final java.util.function.BooleanSupplier busy;
+    private TreePath pressed;
     private final javax.swing.Timer openTimer;
     private Path pendingOpen;
     private final Consumer<Path> opener;
 
     public LayoutBrowser(Consumer<Path> open) {
+        this(open, () -> false);
+    }
+
+    public LayoutBrowser(Consumer<Path> open, java.util.function.BooleanSupplier busy) {
+        this.busy = busy;
         opener = open;
-        openTimer = new javax.swing.Timer(320, e -> flushOpen());
+        openTimer = new javax.swing.Timer(90, e -> flushOpen());
         openTimer.setRepeats(false);
         tree.setModel(null);
         tree.setRowHeight(26);
@@ -82,18 +89,33 @@ public final class LayoutBrowser {
         tree.addTreeSelectionListener(e -> {
             if (updating) return;
             DefaultMutableTreeNode n = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-            if (n == null) return;
+            if (n == null) {
+                cancelOpen();
+                return;
+            }
             selection = (Path) n.getUserObject();
-            if (!n.getAllowsChildren()) {
+            if (!n.getAllowsChildren() && pressed == null) {
                 pendingOpen = selection;
                 openTimer.restart();
             } else cancelOpen();
         });
-        // 拖拽一旦开始就取消待打开的布局：否则 load() 会重建树模型，打断拖拽手势。
-        tree.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+        tree.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
-            public void mouseDragged(java.awt.event.MouseEvent e) {
+            public void mousePressed(java.awt.event.MouseEvent e) {
                 cancelOpen();
+                pressed = javax.swing.SwingUtilities.isLeftMouseButton(e)
+                        ? tree.getPathForLocation(e.getX(), e.getY()) : null;
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                TreePath start = pressed;
+                pressed = null;
+                if (start == null || !javax.swing.SwingUtilities.isLeftMouseButton(e)
+                        || !start.equals(tree.getPathForLocation(e.getX(), e.getY()))
+                        || !start.equals(tree.getSelectionPath())) return;
+                pendingOpen = selectedFile();
+                if (pendingOpen != null) openTimer.restart();
             }
         });
     }
@@ -106,6 +128,10 @@ public final class LayoutBrowser {
 
     /** 立即提交待打开的布局（Timer 回调与测试共用）。 */
     public void flushOpen() {
+        if (pendingOpen != null && busy.getAsBoolean()) {
+            openTimer.restart();
+            return;
+        }
         Path target = pendingOpen;
         pendingOpen = null;
         openTimer.stop();
@@ -211,6 +237,7 @@ public final class LayoutBrowser {
 
             @Override
             protected java.awt.datatransfer.Transferable createTransferable(JComponent c) {
+                pressed = null;
                 cancelOpen();
                 source = selectedFile();
                 return source == null ? null : new java.awt.datatransfer.StringSelection(source.getFileName().toString());
@@ -253,6 +280,8 @@ public final class LayoutBrowser {
 
     // 用 AssetIndex 重建布局树，同时应用搜索过滤。
     public void refresh(AssetIndex index, String search) {
+        pressed = null;
+        cancelOpen();
         updating = true;
         try {
             if (project != index) {
@@ -319,6 +348,11 @@ public final class LayoutBrowser {
     }
 
     // 在树里展开并选中指定布局文件。
+    /** 上一次加载结束时不能覆盖用户刚选择的下一个文件。 */
+    public void revealLoaded(Path path) {
+        if (pressed == null && pendingOpen == null) reveal(path);
+    }
+
     public void reveal(Path path) {
         cancelOpen();
         boolean previous = updating;

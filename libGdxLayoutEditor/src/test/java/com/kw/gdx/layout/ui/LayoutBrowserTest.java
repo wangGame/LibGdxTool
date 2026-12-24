@@ -7,6 +7,7 @@ import com.kw.gdx.layout.ui.LayoutBrowser;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import java.awt.event.MouseEvent;
 import javax.swing.SwingUtilities;
 import java.nio.file.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,6 +54,40 @@ public class LayoutBrowserTest {
             browser.refresh(index,"");
             assertEquals(scene,browser.tree.getLastSelectedPathComponent() instanceof javax.swing.tree.DefaultMutableTreeNode?
                 ((javax.swing.tree.DefaultMutableTreeNode)browser.tree.getLastSelectedPathComponent()).getUserObject():null);
+        });
+    }
+
+    @Test public void latestClickSurvivesLoadingAndSameRowCanBeRetried() throws Exception {
+        Path root = tmp.newFolder("assets").toPath();
+        Path a = root.resolve("A.json"), b = root.resolve("B.json"), c = root.resolve("C.json");
+        for (Path path : java.util.Arrays.asList(a,b,c)) LayoutBrowser.createScene(path,200,200);
+        AssetIndex index = new AssetIndex(root);
+        SwingUtilities.invokeAndWait(() -> {
+            java.util.List<Path> opened = new java.util.ArrayList<>();
+            boolean[] busy = {true};
+            LayoutBrowser browser = new LayoutBrowser(opened::add, () -> busy[0]);
+            browser.refresh(index, "");
+            browser.tree.setSize(400,400);
+            browser.reveal(a);
+            int first = browser.tree.getLeadSelectionRow();
+            browser.tree.setSelectionRow(first+1);
+            browser.flushOpen();
+            browser.tree.setSelectionRow(first+2);
+            browser.revealLoaded(a);
+            browser.flushOpen();
+            assertTrue(opened.isEmpty());
+            busy[0] = false;
+            browser.flushOpen();
+            assertEquals(java.util.Collections.singletonList(c), opened);
+            java.awt.Rectangle row = browser.tree.getRowBounds(first+2);
+            for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_DRAGGED, MouseEvent.MOUSE_RELEASED}) {
+                MouseEvent event = new MouseEvent(browser.tree,id,1,0,
+                        row.x+5+(id==MouseEvent.MOUSE_PRESSED ? 0 : 1),row.y+8,1,false,
+                        id==MouseEvent.MOUSE_DRAGGED ? MouseEvent.NOBUTTON : MouseEvent.BUTTON1);
+                browser.tree.dispatchEvent(event);
+            }
+            browser.flushOpen();
+            assertEquals(java.util.Arrays.asList(c,c),opened);
         });
     }
 

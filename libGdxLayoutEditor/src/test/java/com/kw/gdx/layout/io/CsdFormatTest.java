@@ -18,6 +18,30 @@ import static org.junit.Assert.*;
 
 /** .csd (XML) 与 cocos 运行时 JSON 的双向转换测试。 */
 public class CsdFormatTest {
+    @Test public void batchKeepsFoldersAndContinuesAfterFailure() throws Exception {
+        Path root = Files.createTempDirectory("csd-layouts");
+        Path out = Files.createTempDirectory("csd-output");
+        java.util.List<Path> files = java.util.Arrays.asList(Paths.get("a/ui.json"),
+                Paths.get("bad.json"), Paths.get("b/ui.json"));
+        for (Path rel : files) {
+            Files.createDirectories(root.resolve(rel).getParent());
+            com.kw.gdx.layout.ui.LayoutBrowser.createScene(root.resolve(rel), 320, 480);
+        }
+        Files.write(root.resolve("bad.json"), new byte[0]);
+        Path existing = Files.createDirectories(out.resolve("a")).resolve("ui.csd");
+        Files.write(existing, new byte[]{42});
+        CsdFormat.ExportResult first = CsdFormat.exportAll(root,files,out,false);
+        assertEquals(1,first.written);
+        assertEquals(1,first.skipped);
+        assertEquals(1,first.errors.size());
+        assertArrayEquals(new byte[]{42}, Files.readAllBytes(existing));
+        assertTrue(Files.exists(out.resolve("b/ui.csd")));
+        Files.write(out.resolve("bad.csd"), new byte[]{7});
+        assertEquals(2,CsdFormat.exportAll(root,files,out,true).written);
+        assertArrayEquals(new byte[]{7},Files.readAllBytes(out.resolve("bad.csd")));
+        assertNotNull(CsdFormat.fromCsd(Files.readAllBytes(existing)));
+    }
+
     private static final Path PROJECT = Paths.get("D:/java/cocosstudio");
 
     private static byte[] csd(String name) throws IOException {
