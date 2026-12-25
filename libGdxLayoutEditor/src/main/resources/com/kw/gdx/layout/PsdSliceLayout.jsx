@@ -9,7 +9,7 @@
 //      值用 URI 编码以支持中文路径。完成后写 done 标记并退出 PS。
 //
 // 效果烘焙：图层样式（投影 / 内阴影 / 发光 / 描边）不会被 getImage 或 rasterizeAll
-// 正确烘焙。本脚本对每个图层：隔离 -> mergeVisible（让 PS 把样式渲染进像素）-> crop
+// 正确烘焙。本脚本在文档副本内对每个图层：隔离 -> mergeVisible（让 PS 把样式渲染进像素）-> crop
 // 到 layer.bounds -> 导出。layer.bounds 本身包含效果扩散的边距，因此切图带完整效果。
 // 坐标按左下原点写入 Position / Size，与 Cocos 一致。
 
@@ -40,8 +40,13 @@ function runBatch(cfgFile) {
             try {
                 var psdFile = new File(batchConfig.psds[i]);
                 if (!psdFile.exists) throw new Error("PSD 不存在：" + psdFile.fsName);
-                originalDoc = app.open(psdFile);
-                var r = convertCurrentDoc(true);
+                var sourceDoc = openBatchDocument(psdFile);
+                try {
+                    originalDoc = sourceDoc;
+                    var r = convertCurrentDoc(true);
+                } finally {
+                    sourceDoc.close(SaveOptions.DONOTSAVECHANGES);
+                }
                 ok++; images += r.images; nodes += r.nodes;
                 log("PSD_OK " + psdFile.fsName + " images=" + r.images + " nodes=" + r.nodes);
             } catch (e) {
@@ -55,6 +60,16 @@ function runBatch(cfgFile) {
     writeDone((failed == 0 ? "OK" : "ERROR") + "|" + ok + "|" + failed + "|" + images + "|" + nodes);
     try { closeAllDocuments(); } catch (ignored) { }
     try { app.quit(); } catch (ignored) { }
+}
+
+function openBatchDocument(file) {
+    var savedDialogs = app.displayDialogs;
+    try {
+        app.displayDialogs = DialogModes.NO;
+        return app.open(file);
+    } finally {
+        app.displayDialogs = savedDialogs;
+    }
 }
 
 function readConfig(file) {
@@ -98,8 +113,18 @@ function closeAllDocuments() {
 
 function convertCurrentDoc(usePinyin) {
     var savedUnits = app.preferences.rulerUnits;
-    app.preferences.rulerUnits = Units.PIXELS;
+    var savedDialogs = app.displayDialogs;
+    try {
+        app.preferences.rulerUnits = Units.PIXELS;
+        app.displayDialogs = DialogModes.NO;
+        return exportLayers(usePinyin);
+    } finally {
+        app.displayDialogs = savedDialogs;
+        app.preferences.rulerUnits = savedUnits;
+    }
+}
 
+function exportLayers(usePinyin) {
     var baseName = stripSuffix(decodeURI(originalDoc.name), ".psd");
     var projectDir = originalDoc.path;
     var imagesFolder = new Folder(projectDir.fsName + "/" + baseName);
@@ -124,7 +149,6 @@ function convertCurrentDoc(usePinyin) {
             bottom: Math.round(b[3].as("px"))
         });
     }
-    originalDoc.close(SaveOptions.DONOTSAVECHANGES);
 
     var children = [];
     var childCount = 0;
@@ -136,44 +160,47 @@ function convertCurrentDoc(usePinyin) {
         var h = info.bottom - info.top;
         if (w <= 0 || h <= 0) continue;
 
-        // 每次从原 PSD 重新打开，避免上一次 crop / merge 污染状态
-        var work = app.open(new File(projectDir.fsName + "/" + baseName + ".psd"));
-        app.activeDocument = work;
-
-        var leaves = [];
-        collectLeaves(work, leaves);
-        // 重开同一个 PSD 后，可见叶子图层的顺序与读取边界时一致。
-        var target = leaves[n];
-        if (target == null) { work.close(SaveOptions.DONOTSAVECHANGES); continue; }
-
-        // 隔离目标图层
-        for (var m = 0; m < leaves.length; m++) leaves[m].visible = false;
-        target.visible = true;
-        showChain(target, work);
-        work.activeLayer = target;
-
-        // 让 Photoshop 把图层样式烘焙进像素
-        try {
-            executeAction(stringIDToTypeID("mergeVisible"), new ActionDescriptor(), DialogModes.NO);
-        } catch (e) { log("MERGE_ERR " + info.name + " :: " + e); }
-
-        // 裁剪到图层真实边界（含效果扩散），导出
-        try {
-            var rect = [
-                new UnitValue(info.left, "px"), new UnitValue(info.top, "px"),
-                new UnitValue(info.right, "px"), new UnitValue(info.bottom, "px")
-            ];
-            work.crop(rect);
-        } catch (e) { log("CROP_ERR " + info.name + " :: " + e); }
-
+        // 复制已打开的文档，避免旧版 Photoshop 每次重开 PSD 都弹出兼容性提示。
         var savename = uniqueName(info.name, used, usePinyin);
-        var opts = new ExportOptionsSaveForWeb();
-        opts.format = SaveDocumentType.PNG;
-        opts.PNG8 = false;
-        opts.quality = 100;
-        work.exportDocument(new File(imagesFolder.fsName + "/" + savename + ".png"),
-            ExportType.SAVEFORWEB, opts);
-        work.close(SaveOptions.DONOTSAVECHANGES);
+        app.activeDocument = originalDoc;
+        var work = originalDoc.duplicate();
+        try {
+            app.activeDocument = work;
+            var leaves = [];
+            collectLeaves(work, leaves);
+            // 副本保留原文档中的图层顺序。
+            var target = leaves[n];
+            if (target == null) throw new Error("文档副本中找不到图层：" + info.name);
+
+            // 隔离目标图层
+            for (var m = 0; m < leaves.length; m++) leaves[m].visible = false;
+            target.visible = true;
+            showChain(target, work);
+            work.activeLayer = target;
+
+            // 让 Photoshop 把图层样式烘焙进像素
+            try {
+                executeAction(stringIDToTypeID("mergeVisible"), new ActionDescriptor(), DialogModes.NO);
+            } catch (e) { log("MERGE_ERR " + info.name + " :: " + e); }
+
+            // 裁剪到图层真实边界（含效果扩散），导出
+            try {
+                var rect = [
+                    new UnitValue(info.left, "px"), new UnitValue(info.top, "px"),
+                    new UnitValue(info.right, "px"), new UnitValue(info.bottom, "px")
+                ];
+                work.crop(rect);
+            } catch (e) { log("CROP_ERR " + info.name + " :: " + e); }
+
+            var opts = new ExportOptionsSaveForWeb();
+            opts.format = SaveDocumentType.PNG;
+            opts.PNG8 = false;
+            opts.quality = 100;
+            work.exportDocument(new File(imagesFolder.fsName + "/" + savename + ".png"),
+                ExportType.SAVEFORWEB, opts);
+        } finally {
+            work.close(SaveOptions.DONOTSAVECHANGES);
+        }
 
         var cx = info.left + w / 2;
         var cy = canvasH - info.top - h / 2;   // PSD 左上原点 -> Cocos 左下原点
@@ -217,7 +244,6 @@ function convertCurrentDoc(usePinyin) {
     layoutFile.write(json);
     layoutFile.close();
 
-    app.preferences.rulerUnits = savedUnits;
     return { images: childCount, nodes: childCount };
 }
 
