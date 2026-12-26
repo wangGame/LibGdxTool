@@ -160,10 +160,6 @@
 							"AnchorPoint": {
 								"ScaleX": 0.5
 							},
-							"Position": {
-								"X": 333.0,
-								"Y": 48.0
-							},
 							"Scale": {
 								"ScaleX": 1.0,
 								"ScaleY": 1.0
@@ -189,7 +185,11 @@
 								"Y": 88.0
 							},
 							"Name": "ok",
-							"ctype": "SpriteObjectData"
+							"ctype": "SpriteObjectData",
+							"Position": {
+								"X": 363.7,
+								"Y": 49.33
+							}
 						}
 					],
 					"ActionTag": 1100643954,
@@ -208,13 +208,13 @@
 			"Name": "Scene",
 			"ctype": "SingleNodeObjectData"
 		},
+		"ctype": "GameFileData",
 		"UsedResources": [
 			"cocos/noads.plist",
 			"cocos/noads.png",
 			"cocos/otherplist.plist",
 			"cocos/otherplist.png"
-		],
-		"ctype": "GameFileData"
+		]
 	}
 },
 "Type": "Scene",

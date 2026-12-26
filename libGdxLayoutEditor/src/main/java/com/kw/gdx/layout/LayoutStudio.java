@@ -329,6 +329,8 @@ public final class LayoutStudio extends JFrame {
         JPopupMenu formatMenu = new JPopupMenu();
         formatMenu.setLightWeightPopupEnabled(false);
         menuItem(formatMenu, "导入 CSD", "把 Cocos Studio .csd 转成当前可编辑的布局 JSON", this::importCsd);
+        menuItem(formatMenu, "导出当前 JSON…", "导出当前画布副本，或连同引用资源一起导出", this::exportCurrentJson);
+        formatMenu.addSeparator();
         menuItem(formatMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
         menuItem(formatMenu, "全部导出 CSD", "按项目资源目录结构导出所有布局", this::exportAllCsd);
         formatMenu.addSeparator();
@@ -338,7 +340,7 @@ public final class LayoutStudio extends JFrame {
         formatMenu.addSeparator();
         menuItem(formatMenu, "动画预览…", "预览 Spine 动画与粒子特效", this::animationPreview);
         JButton formatMore = button("导入导出 ▾");
-        formatMore.setToolTipText("格式互转：导入 / 导出 CSD、导入 PSD");
+        formatMore.setToolTipText("导出当前 JSON、导入 / 导出 CSD、导入 PSD");
         formatMore.addActionListener(e -> formatMenu.show(formatMore, 0, formatMore.getHeight()));
         JButton finish = button("完成导出", this::finishExport);
         finish.setToolTipText("把所有布局 JSON 与实际用到的资源复制到输出目录：合图整张带走、位图字体连贴图一起带走；建议选择空目录，已存在的无关文件不会被删除");
@@ -2506,13 +2508,59 @@ public final class LayoutStudio extends JFrame {
      * 合图会把整张图集页一起复制；没有被引用的图片不会导出。
      */
     private void finishExport() {
+        exportJsonFolder(false);
+    }
+
+    private void exportCurrentJson() {
+        if (!ready()) return;
+        int choice = Dialogs.choose(this, "导出当前 JSON",
+                "仅导出 JSON 会生成当前画布的副本。连同资源导出会读取磁盘版本，并保留项目目录结构。",
+                new String[]{"仅导出 JSON", "JSON 和资源", "取消"}, 0, false);
+        if (choice == 1) {
+            exportJsonFolder(true);
+            return;
+        }
+        if (choice != 0) return;
+        Path dir = file.path == null ? board.scene.base : file.path.getParent();
+        String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
+        java.io.File picked = Dialogs.saveFile(this, "导出当前 JSON 副本", dir.toFile(),
+                dir.resolve("Copy_" + name).toFile(),
+                new javax.swing.filechooser.FileNameExtensionFilter("布局 JSON", "json"), "导出");
+        if (picked == null) return;
+        Path target = picked.toPath().toAbsolutePath().normalize();
+        if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+            target = target.resolveSibling(target.getFileName() + ".json");
+        try {
+            boolean exists = Files.exists(target);
+            if (target.equals(file.path) || (exists && file.path != null && Files.exists(file.path)
+                    && Files.isSameFile(file.path, target))) {
+                warning("请为副本选择其他文件名，更新原文件请用保存");
+                return;
+            }
+            if (exists && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + "？", "覆盖", true)) return;
+            new LayoutFile(board.scene.doc, board.scene.base).save(target, exists);
+            message("已导出当前布局副本    " + target);
+        } catch (Exception ex) {
+            warning("导出 JSON 失败    " + ex.getMessage());
+        }
+    }
+
+    private void exportJsonFolder(boolean single) {
         if (loading) return;
         if (index == null) {
             warning("请先打开一个项目，再完成导出");
             return;
         }
-        if (!prepareDiskExport()) return;
-        java.io.File picked = Dialogs.chooseDirectory(this, "完成导出：选择输出目录（建议空目录）",
+        if (single && file != null && file.path == null) {
+            if (!save(false)) return;
+        } else if (!prepareDiskExport()) return;
+        Path current = single ? file.path : null;
+        AssetIndex projectIndex = index;
+        if (single && !current.startsWith(projectIndex.root)) {
+            warning("请先将布局保存到本项目资源目录内");
+            return;
+        }
+        java.io.File picked = Dialogs.chooseDirectory(this, single ? "导出当前 JSON 和资源" : "完成导出：选择输出目录（建议空目录）",
                 index.projectRoot().toFile());
         if (picked == null) return;
         Path out = picked.toPath().toAbsolutePath().normalize();
@@ -2524,7 +2572,8 @@ public final class LayoutStudio extends JFrame {
         message("正在检查布局、合图和字体依赖…");
         new SwingWorker<FinalExport.Plan, Void>() {
             protected FinalExport.Plan doInBackground() throws Exception {
-                return FinalExport.plan(index, out);
+                return single ? FinalExport.plan(Collections.singletonList(current), projectIndex.root, out)
+                        : FinalExport.plan(projectIndex, out);
             }
 
             protected void done() {

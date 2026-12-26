@@ -90,6 +90,15 @@ public class FinalExportTest {
         AssetIndex index = new AssetIndex(root);
         FinalExport.Result result = FinalExport.export(index, out);
 
+        Path single = Files.createTempDirectory("single-json");
+        FinalExport.Plan plan = FinalExport.plan(java.util.Collections.singletonList(
+                root.resolve("cocos/other.json")), root, single);
+        assertTrue(plan.write().layouts == 1);
+        assertTrue(Files.exists(single.resolve("cocos/other.json")));
+        assertTrue(Files.exists(single.resolve("images/bg.png")));
+        assertFalse(Files.exists(single.resolve("cocos/page.json")));
+        assertFalse(Files.exists(single.resolve("atlas/ui.png")));
+
         Path csd = Files.createTempDirectory("csd-assets");
         CsdFormat.ExportResult batch = CsdFormat.exportAll(root, index.layouts, csd, false);
         assertTrue(batch.errors.toString(), batch.errors.isEmpty());

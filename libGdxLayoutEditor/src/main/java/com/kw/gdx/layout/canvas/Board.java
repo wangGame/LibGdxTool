@@ -67,6 +67,9 @@ public final class Board extends ApplicationAdapter {
     private Stage stage;
     private Canvas canvas;
     private float scale = 1, cx, cy;
+    private float focusX, focusY, fromX, fromY;
+    private long focusStart, pageStart, selectionStart;
+    private Node highlighted;
     private boolean fitted = true;
     private Gesture gesture;
 
@@ -93,6 +96,7 @@ public final class Board extends ApplicationAdapter {
         @Override
         // libGDX 输入：按下时先判断是否点中参考线 / 选中框，再进入移动或框选。
         public boolean touchDown(int x, int y, int pointer, int button) {
+            focusStart = pageStart = 0;
             lastX = x;
             lastY = y;
             mouseX = x;
@@ -550,9 +554,13 @@ public final class Board extends ApplicationAdapter {
             return;
         }
         Actor a = scene.actors.get(selected);
+        if (a == null) return;
         Vector2 center = a.localToStageCoordinates(new Vector2(a.getWidth() / 2, a.getHeight() / 2));
-        cx = center.x;
-        cy = center.y;
+        fromX = cx;
+        fromY = cy;
+        focusX = center.x;
+        focusY = center.y;
+        focusStart = System.nanoTime();
         fitted = false;
     }
 
@@ -569,6 +577,7 @@ public final class Board extends ApplicationAdapter {
 
     // 按倍率设置画布缩放，保持中心点不变。
     public void zoom(float value) {
+        focusStart = 0;
         fitted = false;
         scale = Math.max(.01f, Math.min(8, value));
         zoomText.accept(Math.round(scale * 100) + "%");
@@ -594,6 +603,7 @@ public final class Board extends ApplicationAdapter {
             multi.clear();
             fit();
             ready.run();
+            pageStart = System.nanoTime();
         });
     }
 
@@ -679,6 +689,18 @@ public final class Board extends ApplicationAdapter {
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         }
         if (scene == null || Gdx.graphics.getWidth() <= 0 || Gdx.graphics.getHeight() <= 0) return;
+        long now = System.nanoTime();
+        if (focusStart != 0) {
+            float t = ease(now - focusStart, 180);
+            cx = lerp(fromX, focusX, t);
+            cy = lerp(fromY, focusY, t);
+            if (t >= 1) focusStart = 0;
+            fireView();
+        }
+        if (highlighted != selected) {
+            highlighted = selected;
+            selectionStart = now;
+        }
         OrthographicCamera camera = (OrthographicCamera) stage.getCamera();
         camera.zoom = 1 / scale;
         camera.position.set(cx, cy, 0);
@@ -725,6 +747,11 @@ public final class Board extends ApplicationAdapter {
         } finally {
             Gdx.gl.glDisable(GL20.GL_BLEND);
         }
+    }
+
+    static float ease(long elapsedNanos, int millis) {
+        float left = 1f - Math.min(1f, Math.max(0f, elapsedNanos / (millis * 1000000f)));
+        return 1f - left * left * left;
     }
 
     private static float lerp(float a, float b, float t) {
@@ -844,6 +871,19 @@ public final class Board extends ApplicationAdapter {
 
     /** 绘制选中节点（及多选）的边框；handles=true 时附带拖动/旋转手柄。 */
     private void drawSelection(float px, boolean handles) {
+        long now = System.nanoTime();
+        if (pageStart != 0) {
+            float t = ease(now - pageStart, 160);
+            if (t >= 1) pageStart = 0;
+            else {
+                Gdx.gl.glEnable(GL20.GL_BLEND);
+                Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                shapes.setColor(.04f, .07f, .1f, .45f * (1 - t));
+                shapes.rect(0, 0, scene.doc.width, scene.doc.height);
+                shapes.end();
+            }
+        }
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(.48f, .7f, 1, 1);
         for (Node n : multi) {
@@ -866,14 +906,16 @@ public final class Board extends ApplicationAdapter {
         }
         if (a != null && a != scene.root) {
             Vector2[] corners = Gesture.handles(a, px);
-            shapes.setColor(.28f, .94f, .79f, 1);
+            float pulse = 1 - ease(now - selectionStart, 220);
+            shapes.setColor(.28f + .72f * pulse, .94f, .79f + .21f * pulse, 1);
             for (int i = 0; i < 8; i += 2) shapes.line(corners[i], corners[(i + 2) % 8]);
             if (handles) {
                 shapes.line(corners[5], corners[Gesture.ROTATE]);
                 shapes.end();
                 shapes.begin(ShapeRenderer.ShapeType.Filled);
+                float radius = (4 + 1.5f * pulse) * px;
                 for (int i = 0; i < 8; i++)
-                    shapes.rect(corners[i].x - 4 * px, corners[i].y - 4 * px, 8 * px, 8 * px);
+                    shapes.rect(corners[i].x - radius, corners[i].y - radius, 2 * radius, 2 * radius);
                 Vector2 r = corners[Gesture.ROTATE], origin = corners[Gesture.ANCHOR];
                 shapes.circle(r.x, r.y, 7 * px, 20);
                 shapes.setColor(.08f, .12f, .16f, 1);
