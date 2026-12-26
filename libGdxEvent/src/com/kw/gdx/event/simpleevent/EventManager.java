@@ -5,43 +5,96 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 目前事件包括延迟和单词，如果有需要在进行添加
- *
- * 还不支持跨screen的事件， 目前只支持单个screen的事件
- *
- * 有需要在添加
- *
- * TODO 下来要添加单个事件   和   多个事件
- *
- * 也就是eventName 只对应一个listener  和  eventName 对应多个listener
+ * 简单事件总线。getInstance() 为跨屏全局总线；createScoped() 可创建随屏幕销毁的局部总线。
+ * 线程安全：监听列表的增删与派发互不干扰，允许在回调中注销监听。
  */
 public class EventManager {
-    private Map<String, ArrayList<EventListener>> delayEventListenerMap = new ConcurrentHashMap<>();
+    private final Map<String, ArrayList<EventListener>> listeners = new ConcurrentHashMap<String, ArrayList<EventListener>>();
 
     public static EventManager getInstance() {
         return Singleton.getInstance(EventManager.class);
     }
 
-    /**
-     * 比如加金币  存在多个地方， 所以需要通过
-     * @param name
-     * @param eventListener
-     * @param <T>
-     */
-    public <T> void addEventListener(String name,EventListener<T> eventListener){
-        ArrayList<EventListener> eventListeners = this.delayEventListenerMap.get(name);
-        if (eventListeners == null){
-            eventListeners = new ArrayList<>();
-            this.delayEventListenerMap.put(name,eventListeners);
+    /** 创建独立的局部事件总线（例如每个 Screen 一个，切屏时直接 clear）。 */
+    public static EventManager createScoped() {
+        return new EventManager();
+    }
+
+    public <T> void addEventListener(String name, EventListener<T> eventListener) {
+        if (name == null || eventListener == null) {
+            return;
         }
-        if (!eventListeners.contains(eventListener)){
-            eventListeners.add(eventListener);
+        ArrayList<EventListener> eventListeners = listeners.get(name);
+        if (eventListeners == null) {
+            eventListeners = new ArrayList<EventListener>();
+            ArrayList<EventListener> existing = listeners.putIfAbsent(name, eventListeners);
+            if (existing != null) {
+                eventListeners = existing;
+            }
+        }
+        synchronized (eventListeners) {
+            if (!eventListeners.contains(eventListener)) {
+                eventListeners.add(eventListener);
+            }
         }
     }
 
-    public <T> void submit(String name,T t) {
-        ArrayList<EventListener> eventListeners = this.delayEventListenerMap.get(name);
-        if (eventListeners!=null){
+    /** 注销单个监听；回调中调用也安全。 */
+    public void removeEventListener(String name, EventListener<?> eventListener) {
+        if (name == null || eventListener == null) {
+            return;
+        }
+        ArrayList<EventListener> eventListeners = listeners.get(name);
+        if (eventListeners == null) {
+            return;
+        }
+        synchronized (eventListeners) {
+            eventListeners.remove(eventListener);
+            if (eventListeners.isEmpty()) {
+                listeners.remove(name, eventListeners);
+            }
+        }
+    }
+
+    /** 注销某事件名下的全部监听。 */
+    public void clear(String name) {
+        if (name == null) {
+            return;
+        }
+        listeners.remove(name);
+    }
+
+    /** 清空全部监听（例如屏幕退出时释放局部总线）。 */
+    public void clear() {
+        listeners.clear();
+    }
+
+    public int getListenerCount(String name) {
+        ArrayList<EventListener> eventListeners = listeners.get(name);
+        if (eventListeners == null) {
+            return 0;
+        }
+        synchronized (eventListeners) {
+            return eventListeners.size();
+        }
+    }
+
+    private ArrayList<EventListener> snapshot(String name) {
+        ArrayList<EventListener> eventListeners = listeners.get(name);
+        if (eventListeners == null) {
+            return null;
+        }
+        synchronized (eventListeners) {
+            if (eventListeners.isEmpty()) {
+                return null;
+            }
+            return new ArrayList<EventListener>(eventListeners);
+        }
+    }
+
+    public <T> void submit(String name, T t) {
+        ArrayList<EventListener> eventListeners = snapshot(name);
+        if (eventListeners != null) {
             for (EventListener eventListener : eventListeners) {
                 eventListener.listener(t);
             }
@@ -49,20 +102,25 @@ public class EventManager {
     }
 
     public <T> void submit(String keyName, SubTaskManager<T> subTaskManager) {
-        ArrayList<EventListener> eventListeners = this.delayEventListenerMap.get(keyName);
-        if (eventListeners!=null){
+        ArrayList<EventListener> eventListeners = snapshot(keyName);
+        if (eventListeners != null) {
             for (EventListener eventListener : eventListeners) {
                 eventListener.addSubTaskManagers(subTaskManager);
             }
         }
     }
 
-    public void update(float dt){
-        if (delayEventListenerMap.size()>0) {
-            for (ArrayList<EventListener> value : delayEventListenerMap.values()) {
-                for (EventListener delayEventListener : value) {
-                    delayEventListener.update(dt);
-                }
+    public void update(float dt) {
+        if (listeners.isEmpty()) {
+            return;
+        }
+        for (ArrayList<EventListener> value : listeners.values()) {
+            ArrayList<EventListener> snapshot;
+            synchronized (value) {
+                snapshot = new ArrayList<EventListener>(value);
+            }
+            for (EventListener delayEventListener : snapshot) {
+                delayEventListener.update(dt);
             }
         }
     }

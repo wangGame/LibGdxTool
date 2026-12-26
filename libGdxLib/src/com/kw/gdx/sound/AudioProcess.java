@@ -6,6 +6,9 @@ import com.kw.gdx.constant.Constant;
 import com.kw.gdx.resource.annotation.AnnotationInfo;
 import com.kw.gdx.resource.annotation.AudioResource;
 import com.badlogic.gdx.assets.AssetManager;
+import com.badlogic.gdx.audio.Music;
+import com.badlogic.gdx.audio.Sound;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Array;
 import com.kw.gdx.utils.log.NLog;
 
@@ -21,6 +24,7 @@ public class AudioProcess {
     private static HashSet<String> currSoundLoop = new HashSet<>();
     private static boolean onFocus = true;
     private static boolean prepared = false;
+    private static final HashMap<Long, SoundAsset> activeSoundIds = new HashMap<Long, SoundAsset>();
 
 //    private static Array<SoundAsset> soundAssetTemp = new Array<>();
     private static Array<Long> soundLong = new Array<>();
@@ -156,6 +160,7 @@ public class AudioProcess {
             }
         }
         currSoundLoop.clear();
+        activeSoundIds.clear();
     }
 
 
@@ -197,7 +202,6 @@ public class AudioProcess {
     }
 
     public static void playsound(String name,float v,boolean isLoop) {
-        NLog.e(name +" is ogg name ！");
         if (!Constant.isSound)return;
         SoundAsset sa = getSoundAsset(name);
         if (sa!=null) {
@@ -221,17 +225,51 @@ public class AudioProcess {
         return soundAssets.get(name);
     }
 
+    /** 播放并返回 voice id，供 AudioManager 做分总线音量、限流与淡出控制。 */
+    public static long playSoundId(String name, float v, boolean loop) {
+        if (!Constant.isSound || name == null) {
+            return -1;
+        }
+        SoundAsset sa = getSoundAsset(name);
+        if (sa == null) {
+            return -1;
+        }
+        long id = loop ? sa.loop(v) : sa.play(v);
+        if (id >= 0) {
+            activeSoundIds.put(id, sa);
+        }
+        return id;
+    }
+
+    public static void setSoundVolume(long id, float volume) {
+        SoundAsset sa = activeSoundIds.get(id);
+        if (sa != null) {
+            sa.setVolume(id, volume);
+        }
+    }
+
+    public static void stopSoundId(long id) {
+        SoundAsset sa = activeSoundIds.remove(id);
+        if (sa != null) {
+            sa.stop(id);
+        }
+    }
+
 
     public static void clear() {
         soundAssets.clear();
         musicAssets.clear();
+        activeSoundIds.clear();
         prepared = false;
         currMusic = "";
     }
 
     public static void resumeMusic() {
         if (currMusic == null || currMusic.equals("")) return;
-        musicAssets.get(currMusic).resumeMusic();
+        MusicAsset musicAsset = musicAssets.get(currMusic);
+        if (musicAsset != null) {
+            musicAsset.resumeMusic();
+        }
     }
 
     private static void pausemusic(String musicName) {
@@ -253,9 +291,13 @@ public class AudioProcess {
     }
 
     private static void stopmusic(String musicName) {
-        if (musicAssets.get(musicName) != null) {
-            musicAssets.get(musicName).stopMusic();
-            if (assetManager.isLoaded(musicName)) {
+        if (musicName == null || musicName.length() == 0) {
+            return;
+        }
+        MusicAsset musicAsset = musicAssets.get(musicName);
+        if (musicAsset != null) {
+            musicAsset.stopMusic();
+            if (assetManager != null && assetManager.isLoaded(musicName)) {
                 assetManager.unload(musicName);
             }
         }
@@ -276,35 +318,61 @@ public class AudioProcess {
         currMusic = "";
     }
 
+    /** 停止全部音频并释放由 AssetManager 管理的音频资源。 */
     public static void destory() {
-        for (int i = 0; i < musicAssets.size(); i++) {
-            musicAssets.get(i).music.dispose();
+        stopAllSound();
+        stopAllMusic();
+        if (assetManager != null) {
+            for (SoundAsset asset : soundAssets.values()) {
+                if (assetManager.isLoaded(asset.getName(), Sound.class)) {
+                    assetManager.unload(asset.getName());
+                }
+            }
+            for (MusicAsset asset : musicAssets.values()) {
+                if (assetManager.isLoaded(asset.getName(), Music.class)) {
+                    assetManager.unload(asset.getName());
+                }
+            }
         }
-
-        for (int i = 0; i < soundAssets.size(); i++) {
-            soundAssets.get(i).sound.dispose();
-        }
+        clear();
+        currSoundLoop.clear();
+        onFocus = true;
     }
 
     public static void playMusic(String musicName){
-        if(!Constant.isMusic) return;
-        if(musicName.equals(currMusic)) return;
-        stopmusic(currMusic);
-        currMusic = musicName;
-        musicAssets.get(musicName).playMusicLoop(1F);
+        playMusicVolume(musicName, 1f);
+    }
+
+    /** 按指定音量播放背景音乐，资源不存在时安全返回。 */
+    public static void playMusicVolume(String musicName, float volume) {
+        if (!Constant.isMusic || musicName == null || musicName.length() == 0) {
+            return;
+        }
+        MusicAsset asset = musicAssets.get(musicName);
+        if (asset == null) {
+            return;
+        }
+        if (!musicName.equals(currMusic)) {
+            stopmusic(currMusic);
+            currMusic = musicName;
+        }
+        asset.playMusicLoop(MathUtils.clamp(volume, 0f, 1f));
+    }
+
+    public static String getCurrMusic() {
+        return currMusic;
     }
 
     public static void setMusicValue(float value){
         try {
             MusicAsset musicAsset = musicAssets.get(currMusic);
             if (musicAsset == null){
-                System.out.println("gun ");
-            }else {
-                musicAssets.get(currMusic).setVolume(value);
-
+                NLog.d("No active music to set volume");
+            } else {
+                musicAsset.setVolume(value);
             }
         }catch (Exception e){
-            System.out.println("merr");
+            NLog.e("Failed to set music volume: %s", e.getMessage());
         }
     }
 

@@ -176,6 +176,7 @@ public final class Style {
 
     private static JButton button(String text, Runnable action, boolean primary) {
         JButton b = new JButton(text);
+        Hover hover = new Hover(b);
         b.setUI(new BasicButtonUI() {
             @Override
             public void paint(Graphics g, JComponent c) {
@@ -183,7 +184,7 @@ public final class Style {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 AbstractButton btn = (AbstractButton) c;
                 boolean enabled = btn.isEnabled();
-                boolean rollover = btn.getModel().isRollover();
+                float amount = hover.amount;
                 boolean pressed = btn.getModel().isPressed();
                 Color fill;
                 Color stroke;
@@ -191,11 +192,11 @@ public final class Style {
                     fill = FIELD;
                     stroke = LINE;
                 } else if (primary) {
-                    fill = pressed ? MINT_DARK : rollover ? MINT.brighter() : MINT;
+                    fill = pressed ? MINT_DARK : blend(MINT, MINT.brighter(), amount);
                     stroke = pressed ? MINT_DARK : fill;
                 } else {
-                    fill = pressed ? ACTIVE.darker() : rollover ? ACTIVE : FIELD;
-                    stroke = rollover || pressed ? MINT_DARK : LINE;
+                    fill = pressed ? ACTIVE.darker() : blend(FIELD, ACTIVE, amount);
+                    stroke = pressed ? MINT_DARK : blend(LINE, MINT_DARK, amount);
                 }
                 g2.setColor(fill);
                 g2.fillRoundRect(0, 0, c.getWidth(), c.getHeight(), 9, 9);
@@ -208,7 +209,9 @@ public final class Style {
                     g2.drawRoundRect(2, 2, c.getWidth() - 5, c.getHeight() - 5, 7, 7);
                 }
                 g2.dispose();
+                if (pressed && enabled) g.translate(0, 1);
                 super.paint(g, c);
+                if (pressed && enabled) g.translate(0, -1);
             }
         });
         b.setFont(primary ? BODY.deriveFont(Font.BOLD) : BODY);
@@ -221,6 +224,41 @@ public final class Style {
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         if (action != null) b.addActionListener(e -> action.run());
         return b;
+    }
+
+    private static Color blend(Color a, Color b, float t) {
+        if (t <= 0) return a;
+        if (t >= 1) return b;
+        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
+    }
+
+    /** 仅在鼠标进入或离开的短暂过渡期重绘，按下立即反馈。 */
+    private static final class Hover {
+        float amount;
+        private boolean inside;
+        private long last;
+
+        Hover(JButton button) {
+            javax.swing.Timer timer = new javax.swing.Timer(16, e -> {
+                long now = System.nanoTime();
+                float delta = (now - last) / 100_000_000f;
+                last = now;
+                amount = inside ? Math.min(1, amount + delta) : Math.max(0, amount - delta);
+                if (amount == 0 || amount == 1 || !button.isShowing())
+                    ((javax.swing.Timer)e.getSource()).stop();
+                button.repaint();
+            });
+            button.addChangeListener(e -> {
+                boolean next = button.isEnabled() && button.getModel().isRollover();
+                if (next == inside) return;
+                inside = next;
+                last = System.nanoTime();
+                if (button.isShowing()) timer.start();
+                else amount = inside ? 1 : 0;
+            });
+        }
     }
 
     /**

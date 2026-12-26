@@ -38,6 +38,9 @@ public class Constant {
     //标准尺寸
     public static final float STDWIDTH = 1080;
     public static final float STDHIGHT = 1920;
+    /** ExtendViewport 最大世界尺寸，0 表示不限制。 */
+    public static float MAXWIDTH = 0;
+    public static float MAXHIGHT = 0;
     //实际使用
     public static float GAMEWIDTH = 1080;
     public static float GAMEHIGHT = 1920;
@@ -61,6 +64,8 @@ public class Constant {
         Constant.HIGHT = info.height();
         Constant.batchType = info.batch();
         Constant.viewportType = info.viewportType();
+        Constant.MAXWIDTH = info.maxWidth();
+        Constant.MAXHIGHT = info.maxHeight();
     }
 
     public static void updateSize(Viewport stageViewport) {

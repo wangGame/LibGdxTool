@@ -34,6 +34,12 @@ public final class SceneTree extends JTree {
     /** 行尾锁图标的可点击宽度（像素），渲染器与命中检测共用。 */
     public static final int LOCK_WIDTH = 28;
     private int hover = -1;
+    private long selectionStart;
+    private final javax.swing.Timer selectionTimer = new javax.swing.Timer(16, e -> {
+        if (!isShowing() || System.nanoTime() - selectionStart >= 130_000_000L)
+            ((javax.swing.Timer) e.getSource()).stop();
+        repaintRow(getLeadSelectionRow());
+    });
     private Predicate<TreePath> selectable = path -> true;
     private Predicate<TreePath> lockable = path -> false;
     private Predicate<TreePath> locked = path -> false;
@@ -82,24 +88,35 @@ public final class SceneTree extends JTree {
                 if (kept.length > 0) super.addSelectionPaths(kept);
             }
         });
+        addTreeSelectionListener(e -> {
+            if (!isShowing() || e.getNewLeadSelectionPath() == null) return;
+            selectionStart = System.nanoTime();
+            selectionTimer.restart();
+        });
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
-                int row = getClosestRowForLocation(e.getX(), e.getY());
+                int row = getRowForLocation(e.getX(), e.getY());
                 if (row != hover) {
+                    repaintRow(hover);
                     hover = row;
-                    repaint();
+                    repaintRow(hover);
                 }
             }
 
             @Override
             public void mouseExited(MouseEvent e) {
+                repaintRow(hover);
                 hover = -1;
-                repaint();
             }
         };
         addMouseMotionListener(mouse);
         addMouseListener(mouse);
+    }
+
+    private void repaintRow(int row) {
+        Rectangle bounds = row < 0 ? null : getRowBounds(row);
+        if (bounds != null) repaint(0, bounds.y, getWidth(), bounds.height);
     }
 
     //双击节点数,居中显示
@@ -225,7 +242,10 @@ public final class SceneTree extends JTree {
             g.fillRect(clip.x, r.y, clip.width, r.height);
             if (isRowSelected(i)) {
                 g.setColor(MINT);
-                g.fillRect(clip.x, r.y + 3, 3, r.height - 6);
+                float t = i == getLeadSelectionRow() && selectionTimer.isRunning()
+                        ? Board.ease(System.nanoTime() - selectionStart, 130) : 1f;
+                int h = Math.round((r.height - 6) * (.4f + .6f * t));
+                g.fillRect(getVisibleRect().x, r.y + (r.height - h) / 2, 3, h);
             }
         }
         super.paintComponent(g);

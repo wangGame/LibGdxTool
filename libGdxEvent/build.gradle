@@ -6,6 +6,8 @@ sourceCompatibility = 1.8
 sourceSets.main.java.srcDirs = [
         "src/","utilssrc",
 ]
+sourceSets.main.java.exclude("test/**")
+sourceSets.test.java.srcDirs = ["src/test/java"]
 
 dependencies {
 

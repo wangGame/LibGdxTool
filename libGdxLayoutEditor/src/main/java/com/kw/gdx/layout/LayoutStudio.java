@@ -64,6 +64,7 @@ import com.kw.gdx.layout.ui.Library;
 import com.kw.gdx.layout.ui.PropertiesPanel;
 import com.kw.gdx.layout.ui.RuntimePanel;
 import com.kw.gdx.layout.ui.Style;
+import com.kw.gdx.layout.ui.ToolRow;
 import com.kw.gdx.layout.ui.WelcomePanel;
 import com.kw.gdx.layout.util.AutoSave;
 import com.kw.gdx.layout.util.ImeGuard;
@@ -153,7 +154,6 @@ import javax.swing.tree.TreeSelectionModel;
  * 码生成等完整流程。
  */
 public final class LayoutStudio extends JFrame {
-    private final JLabel project = label("选择项目或 assets 目录", BODY, DIM);
     private final JLabel title = label("未命名", BOLD, TEXT);
     private final JLabel zoom = label("100%", BODY, MINT);
     private final JLabel status = label("滚轮缩放   ·   按住右键或中键平移", SMALL, DIM);
@@ -252,8 +252,8 @@ public final class LayoutStudio extends JFrame {
         properties.restore.addActionListener(e -> restoreSize());
         board.locked = node -> locked.contains(node);
         board.live = () -> {
-            properties.refresh();
-            refreshInfo();
+            properties.refreshGeometry();
+            if (board.scene != null) refreshSelectionInfo(board.scene.doc);
         };
         board.validate = properties::apply;
         board.committed = () -> {
@@ -304,8 +304,8 @@ public final class LayoutStudio extends JFrame {
         JPanel main = panel(BACK, 1);
 
         //top bar
-        JPanel bar = panel(PANEL, 14);
-        bar.setBorder(new EmptyBorder(10, 12, 10, 12));
+        JPanel bar = panel(PANEL, 6);
+        bar.setBorder(new EmptyBorder(8, 8, 8, 10));
         //editor name
         JLabel brand = label("◆  Layout Studio", BOLD, MINT);
         brand.setBorder(new EmptyBorder(0, 4, 0, 10));
@@ -313,16 +313,7 @@ public final class LayoutStudio extends JFrame {
         home.setToolTipText("返回首页：创建项目 / 打开已有项目，并查看最近打开的项目");
         JButton create = button("创建项目", this::createProject);
         create.setToolTipText("输入项目名称并选择存放目录，在该目录下新建项目并打开");
-        bar.add(
-                row(
-                        brand, divider(),
-                        home,
-                        create,
-                        button("打开 JSON", () -> choose(false)),
-                        button("空白画布", () -> open(null))
-                ),
-                BorderLayout.WEST);
-        bar.add(project);
+        bar.add(row(brand, divider()), BorderLayout.WEST);
         JButton refresh = button("刷新目录", this::refreshProject);
         refresh.setToolTipText("重新扫描项目目录（F5）：外部新增 / 删除的图片、布局、字体等会立即出现在资源与布局列表中；当前画布不会被重新加载");
         // 只把 PSD / CSD 这类格式互转收进二级菜单，其余操作仍直接放在顶部。
@@ -337,17 +328,15 @@ public final class LayoutStudio extends JFrame {
         menuItem(formatMenu, "恢复草稿…", "打开上次异常退出时自动保存的布局副本", () -> recover(false));
         menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（纯 Java，不烘焙图层样式）", this::importPsd);
         menuItem(formatMenu, "PS 切图（烘焙效果）", "后台调用本机 Photoshop 切图：投影 / 内阴影 / 描边等图层样式由 PS 原生烘焙进 PNG，无需手动打开 PS", this::importPsdViaPhotoshop);
-        formatMenu.addSeparator();
-        menuItem(formatMenu, "动画预览…", "预览 Spine 动画与粒子特效", this::animationPreview);
-        JButton formatMore = button("导入导出 ▾");
+        JButton formatMore = button("导入导出…");
         formatMore.setToolTipText("导出当前 JSON、导入 / 导出 CSD、导入 PSD");
-        formatMore.addActionListener(e -> formatMenu.show(formatMore, 0, formatMore.getHeight()));
+        formatMore.addActionListener(e -> ToolRow.popup(formatMore, formatMenu));
         JButton finish = button("完成导出", this::finishExport);
         finish.setToolTipText("把所有布局 JSON 与实际用到的资源复制到输出目录：合图整张带走、位图字体连贴图一起带走；建议选择空目录，已存在的无关文件不会被删除");
         JButton genCode = button("生成代码", this::generateCode);
         genCode.setToolTipText("为当前布局生成 dominoes 风格 Java 代码：只对属性面板标记过的节点输出 findActor；「加点击监听」生成空点击回调，「加动画调用」生成 addAction（完整 Dialog 类 + initView 片段）");
-        bar.add(
-                row(
+        bar.add(new ToolRow(home, create, button("打开 JSON", () -> choose(false)),
+                        button("空白画布", () -> open(null)),
                         button("Inspector", () -> {
                             if (!ready()) return;
                             if (runtime == null) {
@@ -357,21 +346,17 @@ public final class LayoutStudio extends JFrame {
                             runtime.setVisible(true);
                             runtime.toFront();
                         }),
-                        divider(),
                         button("+  Group", () -> place(null, null)),
                         undo,
                         redo,
-                        divider(),
                         save,
                         refresh,
                         button("另存为", () -> save(true)),
-                        button("导出合图", this::exportAtlas),
                         formatMore,
-                        button("导入切图", this::importSlices),
                         finish,
-                        genCode),
-                BorderLayout.EAST
-        );
+                        button("导出合图", this::exportAtlas),
+                        button("导入切图", this::importSlices),
+                        genCode));
         main.add(bar, BorderLayout.NORTH);
 
         JPanel browser = left();
@@ -394,7 +379,7 @@ public final class LayoutStudio extends JFrame {
             item.addActionListener(e -> arrange(mode));
             menu.add(item);
         }
-        align.addActionListener(e -> menu.show(align, 0, align.getHeight()));
+        align.addActionListener(e -> ToolRow.popup(align, menu));
 
         JCheckBox snap = Style.check("吸附", true);
         snap.addActionListener(e -> board.snapping = snap.isSelected());
@@ -404,20 +389,22 @@ public final class LayoutStudio extends JFrame {
         components.setLightWeightPopupEnabled(false);
         components.add("保存选中节点…").addActionListener(e -> prefab(true));
         components.add("插入独立副本…").addActionListener(e -> prefab(false));
-        prefab.addActionListener(e -> components.show(prefab, 0, prefab.getHeight()));
+        prefab.addActionListener(e -> ToolRow.popup(prefab, components));
         JCheckBox guides = Style.check("参考线", board.guidesVisible());
         guides.addActionListener(e -> board.setGuidesVisible(guides.isSelected()));
         guides.setToolTipText("显示 / 隐藏参考线。点「参考线位置…」可输入精确坐标添加 / 修改 / 删除；从标尺拖入画布可新建，Alt + 拖动可移动，拖出画布或双击标尺手柄删除；拖动参考线会吸附到画布和节点边缘/中心，移动节点也会吸附到参考线");
         JButton animate = button("动画…", this::animation);
         animate.setToolTipText("为选中节点配置动画（平移 / 缩放 / 旋转 / 透明度），保存到节点 JSON 并生成 Java Action 代码");
+        JButton previewButton = button("动画预览…", this::animationPreview);
+        previewButton.setToolTipText("弹窗播放 Spine 动画与粒子特效：可设置布局尺寸、切换动画 / 皮肤、替换附件贴图（updateAttribute），按布局大小查看显示效果");
         JButton wrap = button("包裹", this::wrapGroup);
         wrap.setToolTipText("选中的分组重新包裹全部可见子节点：隐藏（可见=false）的节点不撑大范围；子节点保持原位；选中的文本节点则收紧尺寸贴合文字实际大小，锚点位置不变");
         JButton groupButton = button("分组", () -> arrange(-1));
         groupButton.setToolTipText("把选中的节点包进一个新的父 Group；单个节点也可以分组，画布位置保持不变");
-        JPanel actions = row(snap, align, groupButton, wrap, button("九宫格", this::ninePatch),
-                animate, prefab, button("分辨率", this::resolution), divider(), guides,
-                button("参考线位置…", this::editGuides), divider(), check);
-        actions.setBorder(new EmptyBorder(0, 6, 7, 0));
+        JPanel actions = new ToolRow(snap, align, groupButton, wrap, button("九宫格", this::ninePatch),
+                animate, previewButton, prefab, button("分辨率", this::resolution), guides,
+                button("参考线位置…", this::editGuides), check);
+        actions.setBorder(new EmptyBorder(0, 12, 7, 10));
         commands.add(actions);
         middle.add(commands, BorderLayout.NORTH);
         // 画布周围包一圈标尺：上=水平，左=垂直，左上角为交叉区。
@@ -451,9 +438,10 @@ public final class LayoutStudio extends JFrame {
         canvasWithRulers.add(rulerHeader, BorderLayout.NORTH);
         canvasWithRulers.add(rulerBody, BorderLayout.CENTER);
         middle.add(canvasWithRulers);
-        middle.setMinimumSize(new Dimension(actions.getPreferredSize().width, 260));
+        middle.setMinimumSize(new Dimension(355, 260));
+        middle.setPreferredSize(new Dimension(470, 500));
         browser.setMinimumSize(new Dimension(205, 260));
-        properties.setPreferredSize(new Dimension(308, 346));
+        properties.setPreferredSize(new Dimension(278, 350));
         properties.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, LINE),
                 new EmptyBorder(12, 14, 12, 14)));
         // The viewport fills spare height. Keep the grid at its preferred height.
@@ -465,7 +453,8 @@ public final class LayoutStudio extends JFrame {
         inspector.getVerticalScrollBar().setUnitIncrement(22);
         library.setMinimumSize(new Dimension(230, 150));
         JSplitPane right = split(false, inspector, library, 0);
-        right.setPreferredSize(new Dimension(320, 500));
+        right.setPreferredSize(new Dimension(340, 500));
+        right.setMinimumSize(new Dimension(294, 270));
         JSplitPane work = split(true, middle, right, 1);
         main.add(split(true, browser, work, 0));
         // 底部两行：上行是编辑器信息条（项目/布局/画布/选中/节点/缩放/状态），下行是消息与快捷提示
@@ -486,7 +475,9 @@ public final class LayoutStudio extends JFrame {
         statusRow.setBorder(new EmptyBorder(3, 14, 5, 10));
         statusRow.add(status);
         problems.setVisible(false);
-        statusRow.add(row(problems, label("Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组    F5 刷新目录    右键平移", SMALL, DIM)), BorderLayout.EAST);
+        JLabel hints = label("空格拖动画布    方向键微调    Shift 多选 / 缩放    Alt 移锚点    Ctrl+G 分组", SMALL, DIM);
+        hints.setToolTipText("画布方向键移动 1，Shift + 方向键移动 10。右键 / 中键拖动也可平移。F5 刷新目录");
+        statusRow.add(row(problems, hints), BorderLayout.EAST);
         bottom.add(infoBar, BorderLayout.NORTH);
         bottom.add(statusRow, BorderLayout.CENTER);
         main.add(bottom, BorderLayout.SOUTH);
@@ -617,7 +608,6 @@ public final class LayoutStudio extends JFrame {
         files.setBorder(new EmptyBorder(12, 12, 0, 10));
         JPanel header = panel(PANEL, 8);
         JPanel title = panel(PANEL, 4);
-        title.add(label("布局", BOLD, TEXT));
         JButton folder = button("+ 目录", () -> createLayoutItem(false));
         JButton scene = button("+ 场景", () -> createLayoutItem(true));
         folder.setToolTipText("在选中的目录下新建文件夹");
@@ -627,7 +617,7 @@ public final class LayoutStudio extends JFrame {
         for (JButton b : new JButton[]{folder, scene, move, rename})
             b.setBorder(new EmptyBorder(6, 6, 6, 6));
         rename.setToolTipText("重命名选中的布局 JSON 或目录，F2 也可以");
-        title.add(row(folder, scene, move, rename), BorderLayout.EAST);
+        title.add(new ToolRow(folder, scene, move, rename), BorderLayout.CENTER);
         layouts.enableMove(this::moveLayout);
         layouts.tree.registerKeyboardAction(e -> renameLayout(), KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
         JPopupMenu fileMenu = new JPopupMenu();
@@ -680,7 +670,8 @@ public final class LayoutStudio extends JFrame {
         });
         layouts.tree.setComponentPopupMenu(fileMenu);
         header.add(title, BorderLayout.NORTH);
-        header.add(label("搜索", SMALL, DIM), BorderLayout.WEST);
+        header.add(label("布局", BOLD, TEXT), BorderLayout.WEST);
+        filter.setToolTipText("搜索布局名称或目录");
         header.add(filter);
         files.add(header, BorderLayout.NORTH);
         filter.getDocument().addDocumentListener(new DocumentListener() {
@@ -1020,7 +1011,6 @@ public final class LayoutStudio extends JFrame {
             Collections.sort(index.layouts);
             for (Path dir = target.getParent(); dir != null && dir.startsWith(index.layoutRoot); dir = dir.getParent())
                 index.layoutFolders.add(dir);
-            project.setText(index.projectRoot().getFileName() + "    /    " + index.layouts.size() + " 个布局");
             filter.setText("");
             refreshFiles();
         }
@@ -1622,10 +1612,10 @@ public final class LayoutStudio extends JFrame {
             infoProject.setText("未选择项目");
             infoProject.setToolTipText(null);
         } else {
-            Path root = current.root;
+            Path root = current.projectRoot();
             Path name = root.getFileName();
-            infoProject.setText(name == null ? root.toString() : name.toString());
-            infoProject.setToolTipText(root.toString());
+            infoProject.setText(brief(name == null ? root.toString() : name.toString(), 18));
+            infoProject.setToolTipText(current.root + "    /    " + current.layouts.size() + " 个布局");
         }
         if (loading) {
             infoLayout.setText("加载中…");
@@ -1656,13 +1646,8 @@ public final class LayoutStudio extends JFrame {
         boolean preview = board.device != null;
         infoCanvas.setText((int) doc.width + " × " + (int) doc.height + (preview ? "    ·    预览 " + board.device : ""));
         infoCanvas.setToolTipText(preview ? "分辨率预览  " + board.device : "画布尺寸 " + (int) doc.width + " × " + (int) doc.height);
+        refreshSelectionInfo(doc);
         Node selected = board.selected;
-        float[] box = null;
-        if (board.multi.size() <= 1 && selected != null && selected != doc.root) {
-            com.badlogic.gdx.scenes.scene2d.Actor actor = scene.actors.get(selected);
-            if (actor != null) box = new float[]{actor.getX(), actor.getY(), actor.getWidth(), actor.getHeight()};
-        }
-        infoSelection.setText(selectionInfo(selected, doc.root, board.multi.size(), doc.width, doc.height, box));
         boolean picked = board.multi.size() > 1 || (selected != null && selected != doc.root);
         infoSelection.setForeground(picked ? MINT : DIM);
         infoSelection.setToolTipText(selected == null ? null : selected.kind() + (selected.name.isEmpty() ? "" : "  " + selected.name));
@@ -1677,6 +1662,16 @@ public final class LayoutStudio extends JFrame {
             infoState.setText("已保存");
             infoState.setForeground(MINT);
         }
+    }
+
+    private void refreshSelectionInfo(LayoutDocument doc) {
+        Node selected = board.selected;
+        float[] box = null;
+        if (board.multi.size() <= 1 && selected != null && selected != doc.root) {
+            com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(selected);
+            if (actor != null) box = new float[]{actor.getX(), actor.getY(), actor.getWidth(), actor.getHeight()};
+        }
+        infoSelection.setText(selectionInfo(selected, doc.root, board.multi.size(), doc.width, doc.height, box));
     }
 
     private void updateHistory() {
@@ -2863,10 +2858,6 @@ public final class LayoutStudio extends JFrame {
                 try {
                     AssetIndex next = get();
                     index = next;
-                    Path folder = index.root.endsWith("assets") && index.root.getParent() != null
-                            ? index.root.getParent() : index.root;
-                    project.setText(folder.getFileName() + "    /    " + index.layouts.size() + " 个布局");
-                    project.setToolTipText(index.root.toString());
                     library.open(index);
                     refreshFiles();
                     if (current != null) layouts.reveal(current);
@@ -2946,9 +2937,6 @@ public final class LayoutStudio extends JFrame {
             board.open(doc, base, () -> {
                 if (next != index) {
                     index = next;
-                    Path folder = index.root.endsWith("assets") && index.root.getParent() != null ? index.root.getParent() : index.root;
-                    project.setText(folder.getFileName() + "    /    " + index.layouts.size() + " 个布局");
-                    project.setToolTipText(index.root.toString());
                     library.open(index);
                     filter.setText("");
                     refreshFiles();

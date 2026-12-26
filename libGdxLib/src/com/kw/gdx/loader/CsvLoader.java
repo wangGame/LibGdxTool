@@ -10,8 +10,12 @@ import com.kw.gdx.loader.bean.ArrayResult;
 import com.kw.gdx.loader.bean.CsvBeanParamter;
 import com.kw.gdx.resource.csvanddata.demo.CsvUtils;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 public class CsvLoader<T> extends AsynchronousAssetLoader<ArrayResult<T>, CsvBeanParamter<T>> {
-    private ArrayResult<T> arrayResult;
+    private final Map<String, ArrayResult<T>> pendingResults = new ConcurrentHashMap<String, ArrayResult<T>>();
+
     public CsvLoader(FileHandleResolver resolver) {
         super(resolver);
     }
@@ -21,13 +25,14 @@ public class CsvLoader<T> extends AsynchronousAssetLoader<ArrayResult<T>, CsvBea
         if (parameter == null || parameter.csvBean == null) {
             throw new IllegalArgumentException("CSV bean class is required: " + fileName);
         }
-        arrayResult = new ArrayResult<>();
-        arrayResult.array = CsvUtils.common(file, parameter.csvBean);
+        ArrayResult<T> result = new ArrayResult<T>();
+        result.array = CsvUtils.common(file, parameter.csvBean);
+        pendingResults.put(fileName, result);
     }
 
     @Override
     public ArrayResult<T> loadSync(AssetManager manager, String fileName, FileHandle file, CsvBeanParamter<T> parameter) {
-        return arrayResult;
+        return pendingResults.remove(fileName);
     }
 
     @Override

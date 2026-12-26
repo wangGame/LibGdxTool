@@ -59,6 +59,25 @@ public class PropertyWheelTest {
             0,2,2,2,2,0,false,MouseWheelEvent.WHEEL_UNIT_SCROLL,3,(int)turns,turns));
     }
 
+    @Test public void altWheelTemporarilyUsesOneTenthStep() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Board board = new Board(n -> {}, s -> fail(s), s -> {});
+            board.scene = new PreviewScene(LayoutDocument.blank(), Paths.get("."));
+            board.scene.create();
+            board.selected = board.scene.insert(board.scene.doc.root, null, null, null);
+            PropertiesPanel panel = new PropertiesPanel(board, s -> fail(s));
+            board.committed = panel::refresh;
+            panel.refresh();
+            JTextField x = controls(panel, JTextField.class).get(1);
+            float start = Float.parseFloat(x.getText());
+            x.dispatchEvent(new MouseWheelEvent(x, MouseWheelEvent.MOUSE_WHEEL, System.currentTimeMillis(),
+                    MouseWheelEvent.ALT_DOWN_MASK, 2,2,2,2,0,false, MouseWheelEvent.WHEEL_UNIT_SCROLL,3,-1,-1));
+            assertEquals(start + .1f, Float.parseFloat(x.getText()), .001f);
+            roll(x, -1);
+            assertEquals(start + 1.1f, Float.parseFloat(x.getText()), .001f);
+        });
+    }
+
     @Test public void wheelEditsLivePoseAndSupportsUndo() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             Board board=new Board(n -> {},s -> fail(s),s -> {});

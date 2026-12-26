@@ -95,13 +95,14 @@ public final class PropertiesPanel extends JPanel {
     private final JPanel fontLine = line("字体", font);
     private final JComboBox<String> texture = combo();
     private final JButton locate = button("定位", this::locateTexture);
-    private final JPanel textureLine = line("纹理", texture, locate);
+    private final JPanel textureLine = line("纹理", texture);
     private final List<AssetIndex.Art> textureItems = new ArrayList<>();
     private List<AssetIndex.Art> textureCacheSource;
     private Path textureCacheBase;
     private List<String> textureCacheLabels;
-    private int textureCacheVersion;
-    private String textureSignature;
+    private final java.util.Map<String, Integer> textureIndex = new java.util.HashMap<>();
+    private String texturePlaceholder;
+    private boolean textureModelReady;
     private final ColorSwatch swatch = new ColorSwatch(28, 22, this::openColorPicker);
     private ColorPicker colorPicker;
     private JDialog colorDialog;
@@ -156,7 +157,7 @@ public final class PropertiesPanel extends JPanel {
         for (int i = 0; i < choices.length; i++) {
             int index = i;
             steps[i] = button(choices[i], () -> chooseStep(index));
-            steps[i].setToolTipText("鼠标悬停在数值框上，向上滚动增加，向下滚动减少");
+            steps[i].setToolTipText("悬停数值框滚动调整，按住 Alt 临时使用十分之一步长");
         }
         chooseStep(2);
         top.add(line("步长", steps));
@@ -252,6 +253,7 @@ public final class PropertiesPanel extends JPanel {
             apply();
         });
         // 仅显示字体文件名，完整相对路径仍作为选项值传给回调；缺失/无法加载的字体用金色「缺失」标出
+        sizeResourceList(font);
         font.setRenderer((JList<? extends String> list, String value, int index, boolean selected, boolean focus) -> {
             String raw = value == null ? "" : value;
             String name = raw;
@@ -277,6 +279,9 @@ public final class PropertiesPanel extends JPanel {
         });
         installFontDrop();
         // 纹理选择器：只显示简短名称，完整路径放在悬停提示；选中项通过并行列表映射回资源对象
+        textureLine.add(locate, BorderLayout.EAST);
+        locate.setBorder(new EmptyBorder(2, 7, 2, 7));
+        sizeResourceList(texture);
         texture.setRenderer((JList<? extends String> list, String value, int index, boolean selected, boolean focus) -> {
             JLabel cell = Style.comboCell(value == null ? "" : value, SMALL, selected, texture.isEnabled());
             if (index >= 0 && index < textureItems.size()) {
@@ -308,6 +313,18 @@ public final class PropertiesPanel extends JPanel {
     }
 
     /** 纹理行的「定位」按钮：把当前节点的纹理在资源面板里展开并选中。 */
+    // BasicListUI 在选中项改变时会重新测量整个下拉列表。固定行高和首选宽度，
+    // 让 Swing 只为实际可见的资源创建渲染单元，避免几千张贴图拖慢画布选中。
+    private static void sizeResourceList(JComboBox<String> combo) {
+        combo.setPrototypeDisplayValue("resource_name.png");
+        Object child = combo.getUI().getAccessibleChild(combo, 0);
+        if (child instanceof javax.swing.plaf.basic.ComboPopup) {
+            JList<?> list = ((javax.swing.plaf.basic.ComboPopup) child).getList();
+            list.setFixedCellHeight(combo.getFontMetrics(combo.getFont()).getHeight() + 8);
+            list.setFixedCellWidth(100);
+        }
+    }
+
     private void locateTexture() {
         if (node == null || board.blocked) return;
         textureLocate.accept(node);
@@ -504,7 +521,8 @@ public final class PropertiesPanel extends JPanel {
         boolean wasPending = pending;
         try {
             BigDecimal current = new BigDecimal(Float.toString(value(input)));
-            float next = current.add(step.multiply(BigDecimal.valueOf(ticks))).floatValue();
+            BigDecimal unit = event.isAltDown() ? step.movePointLeft(1) : step;
+            float next = current.add(unit.multiply(BigDecimal.valueOf(ticks))).floatValue();
             if (input == w || input == h) next = Math.max(0, next);
             if (next == current.floatValue()) return;
             if ((input == sx || input == sy) && next == 0) {
@@ -591,35 +609,27 @@ public final class PropertiesPanel extends JPanel {
             List<AssetIndex.Art> sources = textureSources.get();
             if (sources == null) sources = java.util.Collections.emptyList();
             prepareTextureCache(sources, base);
-            int match = -1;
-            for (int i = 0; i < sources.size(); i++)
-                if (AssetIndex.matchesTexture(sources.get(i), currentPath, currentPlist, base)) {
-                    match = i;
-                    break;
-                }
-            // 列表或当前纹理变化才重建，避免拖动时刷新打断下拉框
-            String signature = textureCacheVersion + "\u0000" + currentPath + "\u0000" + currentPlist + "\u0000" + match;
-            if (!signature.equals(textureSignature)) {
-                textureSignature = signature;
-                texture.removeAllItems();
+            String pack = AssetIndex.normalizePath(currentPlist);
+            String path = AssetIndex.normalizePath(currentPath);
+            String region = pack.isEmpty() ? "" : path.replaceFirst("(?i)\\.png$", "");
+            int match = textureIndex.getOrDefault(textureKey(pack.isEmpty() ? path : pack, region), -1);
+            String placeholder = match >= 0 ? null : path.isEmpty() ? "未设置"
+                    : pack.isEmpty() ? path.substring(path.lastIndexOf('/') + 1)
+                    : region + "  ·  " + pack.substring(pack.lastIndexOf('/') + 1);
+            if (placeholder != null && textureCacheLabels.contains(placeholder)) placeholder = "缺失 · " + path;
+            // 已收录的图片之间切换只更改选中项，不再逐个删除并插入上千条纹理。
+            if (!textureModelReady || !java.util.Objects.equals(placeholder, texturePlaceholder)) {
+                texturePlaceholder = placeholder;
                 textureItems.clear();
-                if (match < 0) {
-                    String placeholder = currentPath.isEmpty() ? "未设置"
-                            : AssetIndex.normalizePath(currentPlist).isEmpty()
-                            ? baseName(currentPath)
-                            : currentPath.replaceFirst("(?i)\\.png$", "") + "  ·  " + baseName(currentPlist);
-                    texture.addItem(placeholder);
+                List<String> labels = new ArrayList<>(sources.size() + 1);
+                if (placeholder != null) {
                     textureItems.add(null);
-                    for (int i = 0; i < sources.size(); i++) {
-                        texture.addItem(textureCacheLabels.get(i));
-                        textureItems.add(sources.get(i));
-                    }
-                } else {
-                    for (int i = 0; i < sources.size(); i++) {
-                        texture.addItem(textureCacheLabels.get(i));
-                        textureItems.add(sources.get(i));
-                    }
+                    labels.add(placeholder);
                 }
+                textureItems.addAll(sources);
+                labels.addAll(textureCacheLabels);
+                texture.setModel(new javax.swing.DefaultComboBoxModel<>(labels.toArray(new String[0])));
+                textureModelReady = true;
             }
             int selected = match < 0 ? 0 : match;
             if (texture.getItemCount() > selected && texture.getSelectedIndex() != selected)
@@ -640,16 +650,31 @@ public final class PropertiesPanel extends JPanel {
                 && java.util.Objects.equals(base, textureCacheBase)) return;
         textureCacheSource = sources;
         textureCacheBase = base;
-        textureCacheVersion++;
+        textureModelReady = false;
+        textureIndex.clear();
         List<String> labels = new ArrayList<>(sources.size());
-        for (AssetIndex.Art art : sources) labels.add(AssetIndex.textureName(art, base));
+        java.util.Set<String> seen = new java.util.HashSet<>(), duplicates = new java.util.HashSet<>();
+        for (AssetIndex.Art art : sources) {
+            String filename = AssetIndex.relative(base, art.file);
+            textureIndex.putIfAbsent(textureKey(filename, art.region == null ? "" : art.region), labels.size());
+            String label = AssetIndex.textureName(art, base);
+            if (!seen.add(label)) duplicates.add(label);
+            labels.add(label);
+        }
+        // JComboBox 按值查找选中项。同名资源补齐目录，防止点到另一个文件。
+        for (int i = 0; i < sources.size(); i++) {
+            if (!duplicates.contains(labels.get(i))) continue;
+            AssetIndex.Art art = sources.get(i);
+            String filename = AssetIndex.relative(base, art.file);
+            labels.set(i, art.region == null ? filename : art.region + "  ·  " + filename);
+        }
         textureCacheLabels = labels;
     }
 
-    private static String baseName(String path) {
-        String p = AssetIndex.normalizePath(path);
-        return p.substring(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+    private static String textureKey(String file, String region) {
+        return file + '\0' + region;
     }
+
 
     // 当前节点是否为允许替换纹理的图片节点。
     private boolean editableTexture(Node imageNode) {
@@ -715,6 +740,34 @@ public final class PropertiesPanel extends JPanel {
         apply();
     }
 
+    /** 拖动只刷新几何值，不重排整块面板，不触发纹理和字体查询。 */
+    public void refreshGeometry() {
+        if (node == null || board.selected != node || board.scene == null || pending) return;
+        Actor actor = board.scene.actors.get(node);
+        if (actor == null) return;
+        Pose p = new Pose(node, actor);
+        boolean prev = updating;
+        updating = true;
+        try {
+            float[] values = {p.x + p.ax * p.w, p.y + p.ay * p.h, p.w, p.h, p.sx, p.sy, p.rotation, p.ax, p.ay};
+            for (int i = 0; i < numeric.length; i++) {
+                String displayed = number(values[i]);
+                if (!displayed.equals(numeric[i].getText())) numeric[i].setText(displayed);
+            }
+            refreshPivots(p, !board.blocked && node.parent != null);
+        } finally {
+            updating = prev;
+        }
+    }
+
+    private void refreshPivots(Pose p, boolean editable) {
+        for (int i = 0; i < 9; i++) {
+            boolean active = Math.abs(p.ax - i % 3 * .5f) < .0001 && Math.abs(p.ay - (1 - i / 3 * .5f)) < .0001;
+            pivots[i].setBackground(active ? GOLD : LINE.brighter());
+            pivots[i].setEnabled(editable);
+        }
+    }
+
     // 用当前节点 JSON 重新填充所有属性控件，并同步代码生成标记按钮的高亮。
     public void refresh() {
         if (node != board.selected) remainder = 0;
@@ -774,13 +827,10 @@ public final class PropertiesPanel extends JPanel {
             String tip = input.getText();
             if (input == x || input == y) tip = "锚点位置（与布局 JSON 的 Position 一致），不是左下角坐标";
             if (rootEditable && sizeField) tip += "    ·    当前布局 JSON 的画布尺寸，滚轮 ↑ 增加 / ↓ 减少";
-            else if (editable) tip += "    ·    滚轮 ↑ 增加 / ↓ 减少";
+            else if (editable) tip += "    ·    滚轮 ↑ 增加 / ↓ 减少，Alt 微调";
             input.setToolTipText(tip);
         }
-        for (int i = 0; i < 9; i++) {
-            pivots[i].setBackground(Math.abs(p.ax - i % 3 * .5f) < .0001 && Math.abs(p.ay - (1 - i / 3 * .5f)) < .0001 ? GOLD : LINE.brighter());
-            pivots[i].setEnabled(editable);
-        }
+        refreshPivots(p, editable);
         visible.setSelected(p.visible);
         touch.setSelected(p.touch);
         visible.setEnabled(editable);

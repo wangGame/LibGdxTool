@@ -8,6 +8,7 @@ import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
+import com.kw.gdx.asset.Asset;
 import com.kw.gdx.constant.Configuration;
 import com.kw.gdx.constant.Constant;
 import com.kw.gdx.listener.OrdinaryButtonListener;
@@ -42,6 +43,7 @@ public class BaseDialog extends Group {
     protected boolean entered = false;
     protected boolean closeFlag = false;
     protected boolean closed;
+    private final String assetOwner = "dialog:" + getClass().getName() + "@" + System.identityHashCode(this);
 
     public void setFont(boolean font) {
         isFont = font;
@@ -63,7 +65,9 @@ public class BaseDialog extends Group {
 
         ScreenResource annotation = AnnotationInfo.checkClassAnnotation(this, ScreenResource.class);
         closeBg = new Actor();
-        debugAll();
+        if (Constant.DEBUG) {
+            debugAll();
+        }
         if (annotation!=null){
             if (annotation.userMain()) {
                 viewpath = annotation.mainValue();
@@ -74,6 +78,7 @@ public class BaseDialog extends Group {
                 dialogGroup = new Group();
                 dialogGroup.setSize(Constant.GAMEWIDTH,Constant.GAMEHIGHT);
             }else {
+                Asset.getAsset().retain(assetOwner, viewpath);
                 dialogGroup = CocosResource.loadFile(viewpath);
             }
         }else {
@@ -120,6 +125,7 @@ public class BaseDialog extends Group {
                         Actions.run(()->{
                             removeBefore();
                             remove();
+                            hideRootView();
                         })
                     ), Actions.sequence(Actions.alpha(0,0.2333F * timeScale))
                 )
@@ -262,12 +268,8 @@ public class BaseDialog extends Group {
     }
 
     protected void hideRootView() {
-        ScreenResource annotation = AnnotationInfo.checkClassAnnotation(this, ScreenResource.class);
-        if (annotation!=null){
-            viewpath = annotation.mainValue();
-            if (Configuration.device_state == Configuration.DeviceState.good) {
-                CocosResource.unLoadFile(viewpath);
-            }
+        if (Configuration.device_state == Configuration.DeviceState.good) {
+            Asset.getAsset().release(assetOwner);
         }
     }
 

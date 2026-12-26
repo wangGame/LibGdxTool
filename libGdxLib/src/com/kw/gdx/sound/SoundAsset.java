@@ -125,9 +125,17 @@ public class SoundAsset extends AAsset {
     }
 
     public long play(float v) {
-        v = MathUtils.clamp(v,0,1);
-        soundId = this.sound.play(v);
-        return soundId;
+        v = MathUtils.clamp(v, 0, 1);
+        if (sound == null) {
+            return -1;
+        }
+        try {
+            soundId = this.sound.play(v);
+            return soundId;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return -1;
+        }
     }
 
     public void setPitch(float pitch) {

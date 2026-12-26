@@ -29,6 +29,7 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 
 import java.awt.Canvas;
+import java.awt.Cursor;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -69,6 +70,11 @@ public final class Board extends ApplicationAdapter {
     private float scale = 1, cx, cy;
     private float focusX, focusY, fromX, fromY;
     private long focusStart, pageStart, selectionStart;
+    private long zoomStart;
+    private float zoomFrom, zoomTarget, pivotX, pivotY, offsetX, offsetY;
+    private int panButton = -1;
+    private boolean geometryDirty;
+    private Arrange.Snap.Targets snapTargets;
     private Node highlighted;
     private boolean fitted = true;
     private Gesture gesture;
@@ -96,13 +102,20 @@ public final class Board extends ApplicationAdapter {
         @Override
         // libGDX 输入：按下时先判断是否点中参考线 / 选中框，再进入移动或框选。
         public boolean touchDown(int x, int y, int pointer, int button) {
-            focusStart = pageStart = 0;
+            focusStart = pageStart = zoomStart = 0;
             lastX = x;
             lastY = y;
             mouseX = x;
             mouseY = y;
             fireView();
-            if (!blocked && scene != null && button == Input.Buttons.LEFT) {
+            if (blocked || scene == null || panButton >= 0) return false;
+            if (gesture == null && dragGuideAxis < 0 && (button == Input.Buttons.MIDDLE ||
+                    button == Input.Buttons.RIGHT || (button == Input.Buttons.LEFT && Gdx.input.isKeyPressed(Input.Keys.SPACE)))) {
+                panButton = button;
+                cursor(Cursor.MOVE_CURSOR);
+                return true;
+            }
+            if (button == Input.Buttons.LEFT) {
                 pressX = x;
                 pressY = y;
                 // 参考线拖动优先于节点选择：Alt + 左键靠近参考线
@@ -123,16 +136,37 @@ public final class Board extends ApplicationAdapter {
         @Override
         public boolean keyDown(int key) {
             if (key == Input.Keys.ESCAPE) {
+                panButton = -1;
+                focusStart = zoomStart = 0;
+                cursor(Cursor.DEFAULT_CURSOR);
                 finish(false);
+            } else if (key == Input.Keys.SPACE && gesture == null && panButton < 0) {
+                cursor(Cursor.HAND_CURSOR);
             } else if ((key == Input.Keys.FORWARD_DEL || ctrl()) && !blocked && scene != null) {
                 shortcut.accept(key);
+            } else if (key == Input.Keys.LEFT || key == Input.Keys.RIGHT || key == Input.Keys.UP || key == Input.Keys.DOWN) {
+                int step = shift() ? 10 : 1;
+                nudge(key == Input.Keys.LEFT ? -step : key == Input.Keys.RIGHT ? step : 0,
+                        key == Input.Keys.DOWN ? -step : key == Input.Keys.UP ? step : 0);
             }
             return true;
         }
 
         @Override
+        public boolean keyUp(int key) {
+            if (key == Input.Keys.SPACE && panButton < 0) cursor(Cursor.DEFAULT_CURSOR);
+            return false;
+        }
+
+        @Override
         // 抬起时结束拖动；根据是否移动决定提交 History 还是仅切换选中。
         public boolean touchUp(int x, int y, int pointer, int button) {
+            if (button == panButton) {
+                pan(x, y, lastX, lastY);
+                panButton = -1;
+                cursor(Gdx.input.isKeyPressed(Input.Keys.SPACE) ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR);
+                return true;
+            }
             if (dragGuideAxis >= 0) {
                 // 拖出画布范围即删除
                 if (x < 0 || y < 0 || x > Gdx.graphics.getWidth() || y > Gdx.graphics.getHeight()) {
@@ -173,22 +207,20 @@ public final class Board extends ApplicationAdapter {
                 fireView();
                 return true;
             }
-            if (scene == null || !(Gdx.input.isButtonPressed(Input.Buttons.MIDDLE) ||
-                    Gdx.input.isButtonPressed(Input.Buttons.RIGHT))) {
-                return false;
-            }
-            fitted = false;
-            cx -= (x - lastX) / scale;
-            cy += (y - lastY) / scale;
+            if (panButton < 0 || scene == null) return false;
+            pan(x, y, lastX, lastY);
             lastX = x;
             lastY = y;
-            fireView();
             return true;
         }
 
         @Override
         // 鼠标移动时更新悬停高亮与状态栏坐标。
         public boolean mouseMoved(int x, int y) {
+            if (panButton >= 0) {
+                panButton = -1;
+                cursor(Cursor.DEFAULT_CURSOR);
+            }
             mouseX = x;
             mouseY = y;
             fireView();
@@ -198,16 +230,44 @@ public final class Board extends ApplicationAdapter {
         @Override
         // 滚轮缩放画布，以鼠标位置为中心。
         public boolean scrolled(float amountX, float amountY) {
-            if (scene == null || gesture != null) return false;
-            int x = Gdx.input.getX(), y = Gdx.input.getY();
-            Vector2 before = world(x, y);
-            zoom((float) (scale * Math.pow(1.13, -amountY)));
-            Vector2 after = world(x, y);
-            cx += before.x - after.x;
-            cy += before.y - after.y;
+            if (blocked || scene == null || gesture != null || panButton >= 0 || dragGuideAxis >= 0 || amountY == 0) return false;
+            wheel(amountY, Gdx.input.getX() - glWidth() * .5f, glHeight() * .5f - Gdx.input.getY(), System.nanoTime());
             return true;
         }
     };
+
+    private void cursor(int type) {
+        if (canvas != null && canvas.getCursor().getType() != type)
+            canvas.setCursor(Cursor.getPredefinedCursor(type));
+    }
+
+    private void pan(int x, int y, int previousX, int previousY) {
+        if (x == previousX && y == previousY) return;
+        fitted = false;
+        cx -= (x - previousX) / scale;
+        cy += (y - previousY) / scale;
+        fireView();
+    }
+
+    /** 同级多选作为一次操作微调，不触发吸附，避免父子重复位移。 */
+    void nudge(int dx, int dy) {
+        if (blocked || scene == null || selected == null || selected.parent == null ||
+                gesture != null || panButton >= 0 || dragGuideAxis >= 0 || !validate.getAsBoolean()) return;
+        java.util.Set<Node> nodes = multi.size() > 1 ? multi : Collections.singleton(selected);
+        for (Node node : nodes)
+            if (node.parent != selected.parent || locked.test(node) || !scene.actors.containsKey(node)) return;
+        history.together(selected, false, () -> {
+            for (Node node : nodes) {
+                Actor actor = scene.actors.get(node);
+                Pose start = new Pose(node, actor);
+                Pose end = new Pose(start);
+                end.x += dx;
+                end.y += dy;
+                commitDrag(node, actor, start, end);
+            }
+        });
+        committed.run();
+    }
 
     public Board(Consumer<Node> selection, Consumer<String> failure, Consumer<String> zoomText) {
         this.selection = selection;
@@ -239,6 +299,8 @@ public final class Board extends ApplicationAdapter {
         if (gesture == null) return;
         Gesture g = gesture;
         gesture = null;
+        geometryDirty = false;
+        snapTargets = null;
         snap.clear();
         if (preview == null) {
             companions.clear();
@@ -277,6 +339,19 @@ public final class Board extends ApplicationAdapter {
                 Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT));
     }
 
+    private static int nearestHandle(Vector2[] handles, float x, float y, float px) {
+        int handle = Gesture.MOVE;
+        float best = 100 * px * px;
+        for (int i = 0; i <= Gesture.ROTATE; i++) {
+            float distance = handles[i].dst2(x, y);
+            if (distance < best) {
+                best = distance;
+                handle = i;
+            }
+        }
+        return handle;
+    }
+
     // 开始一次选择 / 拖动，记录起始姿态。
     private void begin(Vector2 point) {
         finish(true);
@@ -290,17 +365,7 @@ public final class Board extends ApplicationAdapter {
         if (a != null && a != scene.root) {
             Vector2[] handles = Gesture.handles(a, 1 / scale);
             boolean alt = Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT);
-            if (alt) handle = Gesture.ANCHOR;
-            else {
-                float best = 10 / scale;
-                for (int i = 0; i <= Gesture.ROTATE; i++) {
-                    float distance = handles[i].dst(point);
-                    if (distance < best) {
-                        best = distance;
-                        handle = i;
-                    }
-                }
-            }
+            handle = alt ? Gesture.ANCHOR : nearestHandle(handles, point.x, point.y, 1 / scale);
             Vector2 local = a.stageToLocalCoordinates(point.cpy());
             pinned = ctrl() && local.x >= 0 && local.y >= 0 && local.x <= a.getWidth() && local.y <= a.getHeight();
         }
@@ -345,13 +410,15 @@ public final class Board extends ApplicationAdapter {
         preview = gesture.update(world(x, y), shift());
         snap.clear();
         if (snapping && companions.isEmpty() && gesture.handle == Gesture.MOVE && !ctrl() &&
-                (preview.x != gesture.start.x || preview.y != gesture.start.y))
-            snap.move(scene, gesture.node, preview, 7 / scale,
+                (preview.x != gesture.start.x || preview.y != gesture.start.y)) {
+            if (snapTargets == null) snapTargets = new Arrange.Snap.Targets(scene, gesture.node);
+            snap.move(snapTargets, preview, 7 / scale,
                     guidesVisible ? vGuides : Collections.<Float>emptyList(),
                     guidesVisible ? hGuides : Collections.<Float>emptyList());
+        }
         preview.apply(gesture.node, gesture.actor);
         companions.forEach((n, p) -> scene.actors.get(n).setPosition(p.x + (preview.x - gesture.start.x), p.y + (preview.y - gesture.start.y)));
-        live.run();
+        geometryDirty = true;
     }
 
     // 把 AWT Canvas 绑定到 libGDX 输入与渲染循环。
@@ -549,6 +616,7 @@ public final class Board extends ApplicationAdapter {
     }
 
     public void focusSelection() {
+        zoomStart = 0;
         if (scene == null || selected == null || selected.parent == null || device != null) {
             fit();
             return;
@@ -575,11 +643,39 @@ public final class Board extends ApplicationAdapter {
         fitted = true;
     }
 
+    // 连续滚动时在目标倍率上累积，取当前指针下的世界坐标作为新动画的固定点。
+    void wheel(float amount, float x, float y, long now) {
+        fitted = false;
+        focusStart = 0;
+        zoomTarget = clampZoom((float) ((zoomStart == 0 ? scale : zoomTarget) * Math.pow(1.13, -amount)));
+        zoomFrom = scale;
+        offsetX = x;
+        offsetY = y;
+        pivotX = cx + x / scale;
+        pivotY = cy + y / scale;
+        zoomStart = now;
+    }
+
+    void advanceZoom(long now) {
+        if (zoomStart == 0) return;
+        float t = ease(now - zoomStart, 110);
+        scale = t >= 1 ? zoomTarget : lerp(zoomFrom, zoomTarget, t);
+        cx = pivotX - offsetX / scale;
+        cy = pivotY - offsetY / scale;
+        if (t >= 1) zoomStart = 0;
+        zoomText.accept(Math.round(scale * 100) + "%");
+        fireView();
+    }
+
+    private static float clampZoom(float value) {
+        return Math.max(.01f, Math.min(8, value));
+    }
+
     // 按倍率设置画布缩放，保持中心点不变。
     public void zoom(float value) {
-        focusStart = 0;
+        focusStart = zoomStart = 0;
         fitted = false;
-        scale = Math.max(.01f, Math.min(8, value));
+        scale = clampZoom(value);
         zoomText.accept(Math.round(scale * 100) + "%");
         fireView();
     }
@@ -595,6 +691,8 @@ public final class Board extends ApplicationAdapter {
                 throw e;
             }
             stage.clear();
+            panButton = -1;
+            cursor(Cursor.DEFAULT_CURSOR);
             if (scene != null) scene.dispose();
             scene = next;
             history = new History();
@@ -652,6 +750,7 @@ public final class Board extends ApplicationAdapter {
 
     @Override
     public void resize(int width, int height) {
+        zoomStart = 0;
         stage.getViewport().update(width, height);
         if (fitted) fit();
         fireView();
@@ -690,6 +789,11 @@ public final class Board extends ApplicationAdapter {
         }
         if (scene == null || Gdx.graphics.getWidth() <= 0 || Gdx.graphics.getHeight() <= 0) return;
         long now = System.nanoTime();
+        advanceZoom(now);
+        if (geometryDirty) {
+            geometryDirty = false;
+            live.run();
+        }
         if (focusStart != 0) {
             float t = ease(now - focusStart, 180);
             cx = lerp(fromX, focusX, t);
@@ -913,11 +1017,18 @@ public final class Board extends ApplicationAdapter {
                 shapes.line(corners[5], corners[Gesture.ROTATE]);
                 shapes.end();
                 shapes.begin(ShapeRenderer.ShapeType.Filled);
-                float radius = (4 + 1.5f * pulse) * px;
-                for (int i = 0; i < 8; i++)
+                int hot = gesture != null ? gesture.handle : panButton >= 0 || mouseX < 0 ? Gesture.MOVE
+                        : nearestHandle(corners, cx + (mouseX - glWidth() * .5f) * px,
+                                cy - (mouseY - glHeight() * .5f) * px, px);
+                for (int i = 0; i < 8; i++) {
+                    float radius = (i == hot ? 6 : 4 + 1.5f * pulse) * px;
+                    if (i == hot) shapes.setColor(1f, 1f, 1f, 1f);
                     shapes.rect(corners[i].x - radius, corners[i].y - radius, 2 * radius, 2 * radius);
+                    if (i == hot) shapes.setColor(.28f + .72f * pulse, .94f, .79f + .21f * pulse, 1);
+                }
                 Vector2 r = corners[Gesture.ROTATE], origin = corners[Gesture.ANCHOR];
-                shapes.circle(r.x, r.y, 7 * px, 20);
+                if (hot == Gesture.ROTATE) shapes.setColor(1f, 1f, 1f, 1f);
+                shapes.circle(r.x, r.y, (hot == Gesture.ROTATE ? 9 : 7) * px, 20);
                 shapes.setColor(.08f, .12f, .16f, 1);
                 shapes.circle(r.x, r.y, 4 * px, 16);
                 shapes.setColor(1, .73f, .27f, 1);

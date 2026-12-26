@@ -66,6 +66,42 @@ public class TextureDropTest {
         }
     }
 
+    @Test public void switchingTexturesReusesModelAndDraggingDoesNotScanAssets() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Board board = new Board(n -> {}, s -> fail(s), s -> {});
+            PreviewScene scene = new PreviewScene(LayoutDocument.blank(), Paths.get("").toAbsolutePath());
+            scene.create();
+            board.scene = scene;
+            board.selected = scene.doc.insert(scene.doc.root, "icon", "a/icon.png", "", 0, 0, 32, 32);
+            Image image = new Image();
+            image.setBounds(0, 0, 32, 32);
+            scene.actors.put(board.selected, image);
+            PropertiesPanel panel = new PropertiesPanel(board, s -> fail(s));
+            java.util.List<Art> items = new java.util.ArrayList<>();
+            items.add(texture("a/icon.png"));
+            for (int i = 0; i < 500; i++) items.add(texture("images/" + i + ".png"));
+            items.add(texture("b/icon.png"));
+            panel.textureSources = () -> items;
+            panel.refresh();
+            JComboBox<?> box = combo(panel);
+            Object model = box.getModel();
+            int[] renders = {0};
+            box.setRenderer((l, value, i, selected, focused) -> {
+                renders[0]++;
+                return new javax.swing.JLabel();
+            });
+            board.selected.data.get("FileData").get("Path").set("b/icon.png");
+            panel.refresh();
+            assertSame(model, box.getModel());
+            assertEquals(items.size() - 1, box.getSelectedIndex());
+            assertTrue("切换时不能逐项测量纹理", renders[0] < 20);
+            panel.textureSources = () -> { throw new AssertionError("拖动不应查询资源列表"); };
+            image.moveBy(30, 40);
+            panel.refreshGeometry();
+            assertFalse(board.history.dirty());
+        });
+    }
+
     @Test
     public void textureFromAcceptsTexturesOnly() {
         Art png = texture("images/a.png");

@@ -15,4 +15,8 @@ public @interface GameInfo {
     float height() default Constant.STDHIGHT;
     int batch() default Constant.SPRITEBATCH;
     int viewportType() default Constant.EXTENDVIEWPORT;
+    /** ExtendViewport 最大世界宽，0 表示不限制。 */
+    float maxWidth() default 0;
+    /** ExtendViewport 最大世界高，0 表示不限制。 */
+    float maxHeight() default 0;
 }

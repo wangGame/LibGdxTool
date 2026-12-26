@@ -206,9 +206,8 @@ public class ANRWatchDog extends Thread {
             }
             // If the main thread has not handled _ticker, it is blocked. ANR.
             if (tick != 0 && !reported) {
-                if (ignoreDebugger){
+                if (ignoreDebugger && isDebuggerConnected()) {
                     NLog.i("_ignoreDebugger -------------------");
-                    reported = true;
                     continue;
                 }
                 //noinspection ConstantConditions
@@ -226,6 +225,17 @@ public class ANRWatchDog extends Thread {
                 interval = timeoutInterval;
                 reported = true;
             }
+        }
+    }
+
+    /** 仅在 Android 上反射检测调试器连接，避免框架强依赖 Android SDK。 */
+    private static boolean isDebuggerConnected() {
+        try {
+            Class<?> debug = Class.forName("android.os.Debug");
+            Object connected = debug.getMethod("isDebuggerConnected").invoke(null);
+            return Boolean.TRUE.equals(connected);
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 

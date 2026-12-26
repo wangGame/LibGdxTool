@@ -1,6 +1,5 @@
 package com.kw.gdx.screen;
 
-import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputMultiplexer;
@@ -16,22 +15,24 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.viewport.Viewport;
 import com.kw.gdx.BaseGame;
+import com.kw.gdx.asset.Asset;
+import com.kw.gdx.adapter.SafeArea;
 import com.kw.gdx.adapter.ViewAdapterAll;
 import com.kw.gdx.constant.Configuration;
 import com.kw.gdx.constant.Constant;
+import com.kw.gdx.screen.ScreenArgsAware;
+import com.kw.gdx.screen.ScreenParams;
 import com.kw.gdx.resource.annotation.AnnotationInfo;
 import com.kw.gdx.resource.annotation.ScreenResource;
 import com.kw.gdx.resource.cocosload.CocosResource;
 import com.kw.gdx.utils.ads.BannerManager;
 import com.kw.gdx.utils.ads.BannerView;
-import com.kw.gdx.utils.log.NLog;
 import com.kw.gdx.view.dialog.DialogManager;
 import com.kw.gdx.view.dialog.base.BaseDialog;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 
-public class BaseScreen implements Screen {
+public class BaseScreen implements Screen, ScreenArgsAware {
     protected boolean dispose;
     protected final Stage stage;
     protected Group rootView;
@@ -56,7 +57,18 @@ public class BaseScreen implements Screen {
     protected boolean activeScreen;
     protected Vector2 screenSize;
     protected Array<ScreenLife> screenLifes;
+    protected final SafeArea safeArea = new SafeArea();
+    private final String assetOwner = "screen:" + getClass().getName() + "@" + System.identityHashCode(this);
     private boolean inited;
+    private boolean touchInited;
+    /** 通过 ScreenStack 跳转时传入的参数。 */
+    protected ScreenParams params;
+
+    @Override
+    public void onParams(ScreenParams params) {
+        this.params = params;
+    }
+
 
     public BaseScreen(BaseGame game){
         activeScreen = true;
@@ -105,23 +117,20 @@ public class BaseScreen implements Screen {
         if (rootView!=null){
             rootView.setPosition(Constant.GAMEWIDTH/2,Constant.GAMEHIGHT/2, Align.center);
         }
-        if (Gdx.app.getType() == Application.ApplicationType.Desktop) {
-            offsetTop = offsetY;
-        }else {
-            NLog.i("getSafeInsetTop size:"+Gdx.graphics.getSafeInsetTop());
-            offsetTop = offsetY -  Gdx.graphics.getSafeInsetTop();
-        }
-        offsetBottom = offsetY;
-        offsetLeft = offsetX;
-        offsetRight = offsetX;
+        safeArea.update(getStageViewport());
+        offsetLeft = offsetX + safeArea.left;
+        offsetRight = offsetX + safeArea.right;
+        offsetTop = offsetY + safeArea.top;
+        offsetBottom = offsetY + safeArea.bottom;
 
         Constant.offsetBottom = offsetBottom;
         Constant.offsetTop = offsetTop;
         Constant.offsetLeft = offsetLeft;
         Constant.offsetRight = offsetRight;
 
-        ViewAdapterAll.setOffsetX(offsetLeft);
-        ViewAdapterAll.setOffsetY(offsetTop);
+        ViewAdapterAll.setOffsetX(offsetX);
+        ViewAdapterAll.setOffsetY(offsetY);
+        ViewAdapterAll.setSafeOffsets(safeArea.left, safeArea.right, safeArea.top, safeArea.bottom);
     }
 
     protected void r() {
@@ -149,7 +158,7 @@ public class BaseScreen implements Screen {
     }
 
     public void touchEnable(){
-        Gdx.input.setInputProcessor(stage);
+        Gdx.input.setInputProcessor(multiplexer);
     }
 
     @Override
@@ -176,6 +185,7 @@ public class BaseScreen implements Screen {
             }else {
                 viewpath = annotation.subValue();
             }
+            Asset.getAsset().retain(assetOwner, viewpath);
             rootView = CocosResource.loadFile(viewpath);
             stage.addActor(rootView);
             rootView.setPosition(Constant.GAMEWIDTH/2,Constant.GAMEHIGHT/2, Align.center);
@@ -188,7 +198,10 @@ public class BaseScreen implements Screen {
     }
 
     protected void initTouch() {
-        stage.addListener(BackInputListener());
+        if (!touchInited) {
+            stage.addListener(BackInputListener());
+            touchInited = true;
+        }
         touchEnable();
     }
 
@@ -206,7 +219,13 @@ public class BaseScreen implements Screen {
 
     protected BaseDialog back() {
         BaseDialog back = dialogManager.back();
-        return back;
+        if (back != null) {
+            return back;
+        }
+        if (game != null && game.hasScreenStack()) {
+            game.getScreenStack().back();
+        }
+        return null;
     }
 
     @Override
@@ -223,7 +242,9 @@ public class BaseScreen implements Screen {
 
     @Override
     public void resize(int width, int height) {
-        if (oldWidth != Constant.GAMEWIDTH || oldHeight != Constant.GAMEHIGHT) {
+        int[] insets = SafeArea.currentPlatformInsets();
+        if (oldWidth != Constant.GAMEWIDTH || oldHeight != Constant.GAMEHIGHT
+                || safeArea.insetsChanged(insets[0], insets[1], insets[2], insets[3])) {
             this.oldWidth = Constant.GAMEWIDTH;
             this.oldHeight = Constant.GAMEHIGHT;
             uiResize();
@@ -281,10 +302,15 @@ public class BaseScreen implements Screen {
 
     @Override
     public void dispose() {
-        stage.dispose();
-        if (viewpath!=null) {
-            CocosResource.unLoadFile(viewpath);
+        if (Gdx.input.getInputProcessor() == multiplexer || Gdx.input.getInputProcessor() == stage) {
+            Gdx.input.setInputProcessor(null);
         }
+        if (Constant.currentActiveScreen == this) {
+            Constant.currentActiveScreen = null;
+        }
+        stage.dispose();
+        Asset.getAsset().release(assetOwner);
+        viewpath = null;
 
         if (screenLifes!=null) {
             screenLifes.clear();
@@ -313,19 +339,7 @@ public class BaseScreen implements Screen {
     }
 
     public void setScreen(Class<? extends BaseScreen> t,boolean isGc) {
-        Constructor<?> constructor = t.getConstructors()[0];
-        try {
-            BaseScreen baseScreen = (BaseScreen) constructor.newInstance(game);
-            game.setScreen(baseScreen,isGc);
-        } catch (InstantiationException e) {
-            e.printStackTrace();
-        } catch (IllegalAccessException e) {
-            e.printStackTrace();
-        } catch (InvocationTargetException e) {
-            e.printStackTrace();
-        }catch (Exception e){
-            e.printStackTrace();
-        }
+        game.setScreen(game.newScreen(t), isGc);
     }
 
     public <T extends Actor> T findActor(String name){
@@ -337,12 +351,12 @@ public class BaseScreen implements Screen {
     }
 
     public void showDialog(Class<? extends BaseDialog> t){
-        Constructor<?> constructor = t.getConstructors()[0];
         try {
-            BaseDialog dialog = (BaseDialog) constructor.newInstance();
-            dialogManager.showDialog(dialog);
+            Constructor<? extends BaseDialog> constructor = t.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            dialogManager.showDialog(constructor.newInstance());
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            throw new RuntimeException("Cannot create dialog " + t.getName(), e);
         }
     }
 
@@ -372,11 +386,8 @@ public class BaseScreen implements Screen {
 
 
     private void hideRootView() {
-        ScreenResource annotation = AnnotationInfo.checkClassAnnotation(this, ScreenResource.class);
-        if (annotation!=null){
-            viewpath = annotation.mainValue();
-            CocosResource.unLoadFile(viewpath);
-        }
+        Asset.getAsset().release(assetOwner);
+        viewpath = null;
     }
 
 

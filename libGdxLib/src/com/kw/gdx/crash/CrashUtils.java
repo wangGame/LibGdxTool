@@ -10,6 +10,7 @@ import java.util.Calendar;
 public class CrashUtils {
 
     public CrashUtils() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(
                 new Thread.UncaughtExceptionHandler() {
                     @Override
@@ -27,7 +28,16 @@ public class CrashUtils {
                             System.out.println(throwable.getClass().getName());
                         }
 
-                        writeToFile(thread, throwable, "LibUtilscrash/");
+                        try {
+                            writeToFile(thread, throwable, "LibUtilscrash/");
+                        } catch (Throwable ignored) {
+                            // 写日志失败时仍要把崩溃交还给原处理器，避免进程卡死
+                        }
+                        if (previous != null) {
+                            previous.uncaughtException(thread, throwable);
+                        } else {
+                            throwable.printStackTrace();
+                        }
                     }
                 }
         );

@@ -1,14 +1,10 @@
 package com.kw.gdx;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Screen;
 import com.kw.gdx.screen.BaseScreen;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
-
 public class PersistentGame extends BaseGame{
-    private Screen persistentScreen;
+    private BaseScreen persistentScreen;
 
     @Override
     public void resize(int width, int height) {
@@ -36,18 +32,10 @@ public class PersistentGame extends BaseGame{
 
 
     public void setPersistentScreen(Class<? extends BaseScreen> t) {
-        Constructor<?> constructor = t.getConstructors()[0];
-        try {
-            BaseScreen baseScreen = (BaseScreen) constructor.newInstance(this);
-            persistentScreen = baseScreen;
-            persistentScreen.show();
-        } catch (InstantiationException e) {
-            e.printStackTrace();
-        } catch (IllegalAccessException e) {
-            e.printStackTrace();
-        } catch (InvocationTargetException e) {
-            e.printStackTrace();
-        }
+        removePersistentScreen();
+        persistentScreen = newScreen(t);
+        persistentScreen.show();
+        persistentScreen.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
     }
 
     @Override

@@ -416,10 +416,31 @@ public final class Arrange {
          * @param horizontal 水平参考线的世界 y 坐标
          */
         public void move(PreviewScene scene, Node n, Pose pose, float pixels, List<Float> vertical, List<Float> horizontal) {
+            move(new Targets(scene, n), pose, pixels, vertical, horizontal);
+        }
+
+        /** 单次拖动期间，同级节点不移动，复用其变换后的边界。 */
+        public static final class Targets {
+            private final Actor parent;
+            private final List<Box> boxes = new ArrayList<>();
+
+            public Targets(PreviewScene scene, Node moving) {
+                parent = scene.actors.get(moving.parent);
+                Box container = new Box();
+                container.include(0, 0);
+                container.include(parent.getWidth(), parent.getHeight());
+                boxes.add(container);
+                for (Node sibling : moving.parent.children) {
+                    Actor a = scene.actors.get(sibling);
+                    if (sibling != moving && a != null && a.isVisible())
+                        boxes.add(new Box(new Pose(sibling, a)));
+                }
+            }
+        }
+
+        public void move(Targets targets, Pose pose, float pixels, List<Float> vertical, List<Float> horizontal) {
             clear();
-            //得到拖动节点的父类
-            Actor parent = scene.actors.get(n.parent);
-            //0，0转换到stage左边
+            Actor parent = targets.parent;
             // 把吸附距离从 Stage 坐标换算成父容器局部坐标。
             // 这样即使画布进行了缩放，鼠标吸附距离仍然可以保持相对稳定的屏幕距离。
             Vector2 o = parent.localToStageCoordinates(new Vector2());
@@ -429,18 +450,7 @@ public final class Arrange {
             float ky = ey.len();
             float dx = pixels / Math.max(.001f, kx), dy = pixels / Math.max(.001f, ky);
             Box self = new Box(pose);
-            for (int index = -1; index < n.parent.children.size(); index++) {
-                Box other;
-                if (index < 0) {
-                    other = new Box();
-                    other.include(0, 0);
-                    other.include(parent.getWidth(), parent.getHeight());
-                } else {
-                    Node sibling = n.parent.children.get(index);
-                    Actor a = scene.actors.get(sibling);
-                    if (sibling == n || !a.isVisible()) continue;
-                    other = new Box(new Pose(sibling, a));
-                }
+            for (Box other : targets.boxes) {
                 for (int i = 0; i < 3; i++)
                     for (int j = 0; j < 3; j++) {
                         float a = other.at(j) - self.at(i), b = other.at(j + 3) - self.at(i + 3);

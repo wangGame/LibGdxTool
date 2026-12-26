@@ -22,16 +22,22 @@ import com.kw.gdx.anr.ANRListener;
 import com.kw.gdx.anr.ANRDEMO;
 import com.kw.gdx.anr.ANRWatchDog;
 import com.kw.gdx.asset.Asset;
+import com.kw.gdx.config.GameConfig;
 import com.kw.gdx.constant.Constant;
 import com.kw.gdx.crash.CrashUtils;
 import com.kw.gdx.resource.annotation.AnnotationInfo;
 import com.kw.gdx.resource.annotation.GameInfo;
+import com.kw.gdx.resource.cocosload.LayoutResource;
+import com.kw.gdx.save.SaveManager;
 import com.kw.gdx.screen.BaseScreen;
+import com.kw.gdx.screen.ScreenHost;
+import com.kw.gdx.screen.ScreenParams;
+import com.kw.gdx.screen.ScreenStack;
+import com.kw.gdx.sound.AudioManager;
 import com.kw.gdx.utils.log.NLog;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 
 /**
  * 转场
@@ -40,6 +46,9 @@ public class BaseGame extends Game {
     private Screen zhuanCScreen;
     private Batch batch;
     private GameContext gameContext;
+    private ScreenStack screenStack;
+    private SaveManager saveManager;
+    private AudioManager audioManager;
     protected Viewport stageViewport;
     protected ANRWatchDog dog;
 
@@ -48,6 +57,7 @@ public class BaseGame extends Game {
         gameContext = GameContext.start();
         printInfo();
         gameInfoConfig();
+        gameConfig();
         anrTest();
         initInstance();
         initViewport();
@@ -73,6 +83,7 @@ public class BaseGame extends Game {
 //            anrWatchDog.setIgnoreDebugger(true); //忽略
 //            anrWatchDog.setReportThreadNamePrefix("main"); //指定线程
             anrWatchDog.setReportMainThreadOnly(); //
+            dog = anrWatchDog;
             anrWatchDog.start();
         }
     }
@@ -99,6 +110,17 @@ public class BaseGame extends Game {
         Constant.updateInfo(info);
     }
 
+    /** 可选 JSON 配置覆盖 @GameInfo 基线，在 initViewport 之前生效。 */
+    protected void gameConfig() {
+        GameConfig config = GameConfig.getInstance();
+        config.load("config/game.json");
+        config.applyToConstant();
+    }
+
+    public GameConfig getGameConfig() {
+        return GameConfig.getInstance();
+    }
+
     protected void loadingView(){}
 
     protected void initInstance(){
@@ -107,13 +129,14 @@ public class BaseGame extends Game {
 
     protected void initViewport() {
         if (Constant.viewportType == Constant.EXTENDVIEWPORT) {
-            stageViewport = new ExtendViewport(Constant.WIDTH, Constant.HIGHT);
+            stageViewport = new ExtendViewport(Constant.WIDTH, Constant.HIGHT,
+                    Constant.MAXWIDTH, Constant.MAXHIGHT);
         }else if (Constant.viewportType == Constant.FITVIEWPORT){
             stageViewport = new FitViewport(Constant.WIDTH, Constant.HIGHT);
         }else if (Constant.viewportType == Constant.STRETCHVIEWPORT){
             stageViewport = new StretchViewport(Constant.WIDTH, Constant.HIGHT);
         }else if (Constant.viewportType == Constant.FILLVIEWPORT){
-            stageViewport = new FillViewport(Constant.WIDTH,Constant.WIDTH);
+            stageViewport = new FillViewport(Constant.WIDTH,Constant.HIGHT);
         }else if (Constant.viewportType == Constant.SCALINGVIEWPORTX){
             stageViewport = new ScalingViewport(Scaling.fillX,Constant.WIDTH,Constant.HIGHT);
         }else if (Constant.viewportType == Constant.SCALINGVIEWPORTY){
@@ -150,6 +173,15 @@ public class BaseGame extends Game {
 
         super.render();
 
+        if (LayoutResource.getPendingCount() > 0) {
+            LayoutResource.update();
+        }
+        if (audioManager != null) {
+            audioManager.update(Gdx.graphics.getDeltaTime());
+        }
+        if (screenStack != null) {
+            screenStack.render(Gdx.graphics.getDeltaTime());
+        }
         if (zhuanCScreen!=null){
             zhuanCScreen.render(Gdx.graphics.getDeltaTime());
         }
@@ -184,6 +216,24 @@ public class BaseGame extends Game {
             }
             if (zhuanCScreen!=null){
                 zhuanCScreen.dispose();
+                zhuanCScreen = null;
+            }
+            if (audioManager != null) {
+                audioManager.saveVolumes();
+                audioManager.dispose();
+                audioManager = null;
+            }
+            if (saveManager != null) {
+                saveManager.close();
+                saveManager = null;
+            }
+            if (screenStack != null) {
+                screenStack.dispose();
+                screenStack = null;
+            }
+            if (dog != null) {
+                dog.interrupt();
+                dog = null;
             }
             otherDispose();
         } finally {
@@ -194,42 +244,118 @@ public class BaseGame extends Game {
         }
     }
 
+    /** 懒加载统一屏幕栈；首次获取时会把当前 BaseScreen 作为栈底。 */
+    public ScreenStack getScreenStack() {
+        if (screenStack == null) {
+            screenStack = new ScreenStack(
+                    new ScreenHost() {
+                        @Override
+                        public void show(Screen screen) {
+                            setHostScreen(screen);
+                        }
+
+                        @Override
+                        public void dispose(Screen screen) {
+                            if (screen != null) {
+                                screen.dispose();
+                            }
+                        }
+
+                        @Override
+                        public Screen current() {
+                            return hostCurrentScreen();
+                        }
+                    },
+                    new ScreenStack.ScreenFactory() {
+                        @SuppressWarnings("unchecked")
+                        @Override
+                        public BaseScreen create(Class<? extends Screen> type, ScreenParams params) {
+                            return newScreen((Class<? extends BaseScreen>) type);
+                        }
+                    });
+        }
+        return screenStack;
+    }
+
+    public boolean hasScreenStack() {
+        return screenStack != null;
+    }
+
+    /** 子类可重写以配置存档版本、迁移规则与存储实现。 */
+    protected SaveManager createSaveManager() {
+        return new SaveManager();
+    }
+
+    public SaveManager getSaveManager() {
+        if (saveManager == null) {
+            saveManager = createSaveManager();
+            saveManager.ensureMigrated();
+        }
+        return saveManager;
+    }
+
+    public boolean hasSaveManager() {
+        return saveManager != null;
+    }
+
+    /** 子类可重写以替换音频后端；首次获取时自动接入存档音量持久化。 */
+    protected AudioManager createAudioManager() {
+        AudioManager manager = new AudioManager();
+        manager.setSaveManager(getSaveManager());
+        manager.loadVolumes();
+        return manager;
+    }
+
+    public AudioManager getAudioManager() {
+        if (audioManager == null) {
+            audioManager = createAudioManager();
+        }
+        return audioManager;
+    }
+
+    private Screen hostCurrentScreen() {
+        return super.getScreen();
+    }
+
+    /** ScreenStack 直接同步切屏，避免 postRunnable 造成同一帧内连续 push/pop 状态错乱。 */
+    private void setHostScreen(Screen screen) {
+        if (screen instanceof BaseScreen) {
+            Constant.currentActiveScreen = (BaseScreen) screen;
+        } else if (Constant.currentActiveScreen == hostCurrentScreen()) {
+            Constant.currentActiveScreen = null;
+        }
+        BaseGame.super.setScreen(screen);
+    }
+
     public void setScreen(Class<? extends BaseScreen> t) {
         setScreen(t,false);
     }
 
-    public void setScreen(Class<? extends BaseScreen> t,boolean isGc) {
-        Constructor<?> constructor = t.getConstructors()[0];
+    /** 优先使用 BaseGame 构造函数，避免依赖 getConstructors() 的不确定顺序。 */
+    public BaseScreen newScreen(Class<? extends BaseScreen> t) {
         try {
-            BaseScreen baseScreen = (BaseScreen) constructor.newInstance(this);
-            if (isGc) {
-                zhuanCScreen = baseScreen;
-                zhuanCScreen.show();
-            }else {
-                setScreen(baseScreen);
-            }
-        } catch (InstantiationException e) {
-            e.printStackTrace();
-        } catch (IllegalAccessException e) {
-            e.printStackTrace();
-        } catch (InvocationTargetException e) {
-            e.printStackTrace();
+            Constructor<? extends BaseScreen> constructor = t.getDeclaredConstructor(BaseGame.class);
+            constructor.setAccessible(true);
+            return constructor.newInstance(this);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Cannot create screen " + t.getName(), e);
+        }
+    }
+
+    public void setScreen(Class<? extends BaseScreen> t,boolean isGc) {
+        BaseScreen baseScreen = newScreen(t);
+        if (isGc) {
+            zhuanCScreen = baseScreen;
+            zhuanCScreen.show();
+            zhuanCScreen.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        }else {
+            setScreen(baseScreen);
         }
     }
 
     //TODO  目前没遇到这种场景
     public void setScreenTo(Class<? extends BaseScreen> t){
-        Constructor<?> constructor = t.getConstructors()[0];
-        try {
-            BaseScreen baseScreen = (BaseScreen) constructor.newInstance(this);
-            setScreen(baseScreen);
-        } catch (InstantiationException e) {
-            e.printStackTrace();
-        } catch (IllegalAccessException e) {
-            e.printStackTrace();
-        } catch (InvocationTargetException e) {
-            e.printStackTrace();
-        }
+        setScreen(newScreen(t));
     }
 
     @Override
@@ -239,6 +365,9 @@ public class BaseGame extends Game {
 
     public void setScreen(Screen screen,boolean isGuc) {
         if (!isGuc) {
+            if (screenStack != null) {
+                screenStack.clear();
+            }
             if (screen instanceof BaseScreen) {
                 Constant.currentActiveScreen = (BaseScreen) screen;
                 Gdx.app.postRunnable(new Runnable() {
@@ -253,6 +382,7 @@ public class BaseGame extends Game {
         }else {
             zhuanCScreen = screen;
             zhuanCScreen.show();
+            zhuanCScreen.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         }
     }
 
@@ -266,6 +396,12 @@ public class BaseGame extends Game {
 
     @Override
     public void pause () {
+        if (audioManager != null) {
+            audioManager.setOnFocus(false);
+        }
+        if (saveManager != null) {
+            saveManager.close();
+        }
         super.pause();
         if (zhuanCScreen!=null) {
             zhuanCScreen.pause();
@@ -274,6 +410,9 @@ public class BaseGame extends Game {
 
     @Override
     public void resume () {
+        if (audioManager != null) {
+            audioManager.setOnFocus(true);
+        }
         super.resume();
         if (zhuanCScreen!=null){
             zhuanCScreen.resume();

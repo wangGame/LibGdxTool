@@ -45,6 +45,6 @@ public class Configuration {
         return device_name.equals("DROIDX")
                 || device_name.equals("DROID X2")
                 || device_name.equals("SCH-I679")
-                || device_state.equals("LG-H410");
+                || device_name.equals("LG-H410");
     }
 }

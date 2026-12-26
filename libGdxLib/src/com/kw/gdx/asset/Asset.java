@@ -15,6 +15,7 @@ import com.badlogic.gdx.utils.I18NBundle;
 import com.esotericsoftware.spine.SkeletonRenderer;
 import com.esotericsoftware.spine.SkeletonRendererDebug;
 import com.kw.gdx.constant.Constant;
+import com.kw.gdx.hotupdate.HotUpdateFileHandleResolver;
 import com.kw.gdx.loader.CsvLoader;
 import com.kw.gdx.loader.bean.ArrayResult;
 import com.kw.gdx.loader.bean.CsvBean;
@@ -41,6 +42,7 @@ import com.kw.gdx.constant.Configuration;
 import com.esotericsoftware.spine.loader.SkeletonDataLoader;
 import com.kw.gdx.mini.MiniTextureAtlasLoader;
 import com.kw.gdx.mini.MiniTextureLoader;
+import com.kw.gdx.utils.Layer;
 import com.kw.gdx.utils.log.NLog;
 import com.kw.gdx.view.label.Label4;
 import com.ui.ManagerUIEditor;
@@ -51,6 +53,10 @@ import com.ui.plist.PlistAtlasLoader;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 public class Asset {
     private static Asset asset;
@@ -60,6 +66,9 @@ public class Asset {
     private SkeletonRenderer renderer;
     private SkeletonRendererDebug rendererDebug;
     private FrameBuffer frameBuffer;
+    /** 资源引用计数：owner -> 持有的资源路径集合；主线程访问。 */
+    private final Map<String, Set<String>> owners = new HashMap<String, Set<String>>();
+    private final Map<String, Set<String>> pathOwners = new HashMap<String, Set<String>>();
     public void loadAsset(Object ob){
         loadAsset(ob,Asset.assetManager);
     }
@@ -213,7 +222,7 @@ public class Asset {
         }
         Texture texture = assetManager.get(path, Texture.class);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        return assetManager.get(path,Texture.class);
+        return texture;
     }
 
     public Sprite getSprite(String path){
@@ -222,9 +231,11 @@ public class Asset {
 
     public Sprite getSprite(String path,AssetManager assetManager){
         Texture texture = getTexture(path,assetManager);
+        if (texture == null) {
+            return null;
+        }
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        Sprite sprite = new Sprite(texture);
-        return sprite;
+        return new Sprite(texture);
     }
 
     public void disposeTexture(String path){
@@ -253,7 +264,7 @@ public class Asset {
 
     public AssetManager getAssetManager(){
         if (assetManager == null){
-            assetManager = new AssetManager();
+            assetManager = new AssetManager(new HotUpdateFileHandleResolver());
             assetManager.setLoader(ManagerUIEditor.class,new ManagerUILoader(assetManager.getFileHandleResolver()));
             assetManager.setLoader(PlistAtlas.class, new PlistAtlasLoader(assetManager.getFileHandleResolver()));
             assetManager.setLoader(SkeletonData.class,new SkeletonDataLoader(assetManager.getFileHandleResolver()));
@@ -366,6 +377,17 @@ public class Asset {
         return assetManager.get(path);
     }
 
+    /** 异步入队加载，不阻塞主线程；配合 update()/getProcess() 在 LoadingScreen 中推进。 */
+    public <T> void loadAsync(String path, Class<T> type) {
+        if (path != null && type != null && !getAssetManager().isLoaded(path, type)) {
+            getAssetManager().load(path, type);
+        }
+    }
+
+    public boolean isLoaded(String path) {
+        return getAssetManager().isLoaded(path);
+    }
+
     public float getProcess(AssetManager assetManager){
         return assetManager.getProgress();
     }
@@ -382,55 +404,20 @@ public class Asset {
         return update(Asset.assetManager);
     }
 
+    /** alpha=true 时创建带透明通道的 RGBA 缓冲；alpha=false 时创建不带透明通道的 RGB 缓冲。 */
     public FrameBuffer buffer(boolean alpha){
         if (frameBuffer == null) {
-//            Graphics.BufferFormat bufferFormat = Gdx.graphics.getBufferFormat();
-//            Alpha, Intensity, LuminanceAlpha, RGB565, RGBA4444, RGB888, RGBA8888;
             Graphics.BufferFormat format = Gdx.graphics.getBufferFormat();
-            if (alpha) {
-                if (format.r < 8) {
-                    frameBuffer = new FrameBuffer(
-                            Pixmap.Format.RGB565,
-                            (int) Constant.GAMEWIDTH,
-                            (int) Constant.GAMEHIGHT,
-                            false);
-                } else {
-                    try {
-                        frameBuffer = new FrameBuffer(
-                                Pixmap.Format.RGB888,
-                                (int) Constant.GAMEWIDTH,
-                                (int) Constant.GAMEHIGHT,
-                                false);
-                    } catch (Exception e) {
-                        frameBuffer = new FrameBuffer(
-                                Pixmap.Format.RGB565,
-                                (int) Constant.GAMEWIDTH,
-                                (int) Constant.GAMEHIGHT,
-                                false);
-                    }
-                }
-            }else {
-                if (format.r < 8) {
-                    frameBuffer = new FrameBuffer(
-                            Pixmap.Format.RGBA4444,
-                            (int) Constant.GAMEWIDTH,
-                            (int) Constant.GAMEHIGHT,
-                            false);
-                } else {
-                    try {
-                        frameBuffer = new FrameBuffer(
-                                Pixmap.Format.RGBA8888,
-                                (int) Constant.GAMEWIDTH,
-                                (int) Constant.GAMEHIGHT,
-                                false);
-                    } catch (Exception e) {
-                        frameBuffer = new FrameBuffer(
-                                Pixmap.Format.RGBA4444,
-                                (int) Constant.GAMEWIDTH,
-                                (int) Constant.GAMEHIGHT,
-                                false);
-                    }
-                }
+            int width = (int) Constant.GAMEWIDTH;
+            int height = (int) Constant.GAMEHIGHT;
+            Pixmap.Format preferred = alpha
+                    ? (format.r >= 8 ? Pixmap.Format.RGBA8888 : Pixmap.Format.RGBA4444)
+                    : (format.r >= 8 ? Pixmap.Format.RGB888 : Pixmap.Format.RGB565);
+            Pixmap.Format fallback = alpha ? Pixmap.Format.RGBA4444 : Pixmap.Format.RGB565;
+            try {
+                frameBuffer = new FrameBuffer(preferred, width, height, false);
+            } catch (Exception e) {
+                frameBuffer = new FrameBuffer(fallback, width, height, false);
             }
         }
         return frameBuffer;
@@ -451,18 +438,107 @@ public class Asset {
     }
 
     public Image createNineImg(String texture,int left,int right,int top,int bottom){
-        return createNineImg(texture,left,right,top,bottom);
+        return createNineImg(texture,left,right,top,bottom,false,false);
     }
 
     public Image createNineImg(String texture,int left,int right,int top,int bottom,boolean flipX,boolean flipY){
-        return new Image(new NinePatch(
-                new TextureRegion(Asset.getAsset().getTexture(texture)),
-                left, right, top, bottom
-        ));
+        TextureRegion region = new TextureRegion(Asset.getAsset().getTexture(texture));
+        region.flip(flipX, flipY);
+        return new Image(new NinePatch(region, left, right, top, bottom));
     }
 
+    /** 记录 owner 持有 path 的引用；同一 owner 重复 retain 幂等。 */
+    public void retain(String owner, String path) {
+        if (owner == null || path == null) {
+            return;
+        }
+        Set<String> paths = owners.get(owner);
+        if (paths == null) {
+            paths = new HashSet<String>();
+            owners.put(owner, paths);
+        }
+        if (!paths.add(path)) {
+            return;
+        }
+        Set<String> holders = pathOwners.get(path);
+        if (holders == null) {
+            holders = new HashSet<String>();
+            pathOwners.put(path, holders);
+        }
+        holders.add(owner);
+    }
+
+    /** 释放 owner 持有的全部资源，仅在引用归零时真正卸载。 */
+    public void release(String owner) {
+        if (owner == null) {
+            return;
+        }
+        Set<String> paths = owners.remove(owner);
+        if (paths == null) {
+            return;
+        }
+        for (String path : paths) {
+            releaseReference(owner, path);
+        }
+    }
+
+    /** 释放 owner 对单个 path 的引用。 */
+    public void release(String owner, String path) {
+        if (owner == null || path == null) {
+            return;
+        }
+        Set<String> paths = owners.get(owner);
+        if (paths != null && paths.remove(path)) {
+            if (paths.isEmpty()) {
+                owners.remove(owner);
+            }
+            releaseReference(owner, path);
+        }
+    }
+
+    private void releaseReference(String owner, String path) {
+        Set<String> holders = pathOwners.get(path);
+        if (holders == null) {
+            return;
+        }
+        holders.remove(owner);
+        if (holders.isEmpty()) {
+            pathOwners.remove(path);
+            unloadResource(path);
+        }
+    }
+
+    public int getRefCount(String path) {
+        Set<String> holders = pathOwners.get(path);
+        return holders == null ? 0 : holders.size();
+    }
+
+    public static void retainStatic(String owner, String path) {
+        getAsset().retain(owner, path);
+    }
+
+    public static void releaseStatic(String owner) {
+        if (asset != null) {
+            asset.release(owner);
+        }
+    }
+
+    /** 释放当前 Asset 实例持有的 Gpu 辅助资源。 */
+    private void disposeResources() {
+        owners.clear();
+        pathOwners.clear();
+        if (frameBuffer != null) {
+            frameBuffer.dispose();
+            frameBuffer = null;
+        }
+        renderer = null;
+        rendererDebug = null;
+    }
 
     public static void disposeNull() {
+        if (asset != null) {
+            asset.disposeResources();
+        }
         if (assetManager!=null) {
             assetManager.dispose();
         }
@@ -472,7 +548,7 @@ public class Asset {
         assetManager = null;
         localAssetManager = null;
         asset = null;
-
+        Layer.disposeShadow();
     }
 
     public <T> Array<T> getCsv(String s, Class<T> clazz) {
@@ -486,7 +562,12 @@ public class Asset {
         return result.getArray();
     }
 
+    /** 读取内部资源为 Pixmap；调用方负责 dispose。 */
     public Pixmap getPixmap(String image) {
-        return null;
+        if (image == null || !Gdx.files.internal(image).exists()) {
+            NLog.e("%s resouce not exist", image);
+            return null;
+        }
+        return new Pixmap(Gdx.files.internal(image));
     }
 }

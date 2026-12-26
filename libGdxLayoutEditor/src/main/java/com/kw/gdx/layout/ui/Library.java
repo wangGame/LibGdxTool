@@ -568,10 +568,9 @@ public final class Library extends JPanel {
         foot.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, LINE),
                 new EmptyBorder(7, 6, 10, 0)));
-        foot.add(row(createFolder, renameDir, createAtlas, button("打开 / 放入", this::activate)), BorderLayout.WEST);
-        JLabel footHint = label("拖单图 / 文件夹 / 多选到合图", SMALL, DIM);
-        footHint.setToolTipText("拖单图或整个文件夹到合图合成，资源列表可 Shift / Ctrl 多选一起合入；右键资源列表可删除图片 / 字体文件，右键目录树可新建 / 重命名 / 删除空文件夹，F2 也可重命名目录；浏览合图子图后右键子图可「从合图移除」");
-        foot.add(footHint, BorderLayout.CENTER);
+        ToolRow actions = new ToolRow(createFolder, renameDir, createAtlas, button("打开 / 放入", this::activate));
+        actions.setToolTipText("拖单图或整个文件夹到合图，Shift / Ctrl 可多选。目录重命名用 F2");
+        foot.add(actions, BorderLayout.CENTER);
         add(foot, BorderLayout.SOUTH);
     }
 

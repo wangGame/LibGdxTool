@@ -189,6 +189,32 @@ public class GroupDragTest {
             assertEquals("子节点垂直移动", ly + 20f / scale, leafActor.getY(), 1.5f);
             JsonValue leafData = leaf.data;
             assertTrue("子节点位置已写入", leafData.has("Position"));
+
+            // 空格发起平移，即使先放开空格，当前手势也不能误拖动已选中的节点。
+            com.badlogic.gdx.Input original = Gdx.input;
+            float beforeX = board.centerX(), beforeY = board.centerY();
+            float actorX = leafActor.getX(), actorY = leafActor.getY();
+            long revision = board.history.revision();
+            try {
+                Gdx.input = (com.badlogic.gdx.Input) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[]{com.badlogic.gdx.Input.class},
+                        (proxy, method, args) -> {
+                            if ("isKeyPressed".equals(method.getName()) &&
+                                    (int)args[0] == com.badlogic.gdx.Input.Keys.SPACE) return true;
+                            return method.invoke(original, args);
+                        });
+                input.touchDown(230, 180, 0, 0);
+            } finally {
+                Gdx.input = original;
+            }
+            input.touchDragged(260, 200, 0);
+            input.touchUp(263, 201, 0, 0);
+            assertEquals(beforeX - 33 / scale, board.centerX(), .001f);
+            assertEquals(beforeY + 21 / scale, board.centerY(), .001f);
+            assertSame(leaf, board.selected);
+            assertEquals(actorX, leafActor.getX(), 0f);
+            assertEquals(actorY, leafActor.getY(), 0f);
+            assertEquals(revision, board.history.revision());
         } finally {
             scene.dispose();
         }
