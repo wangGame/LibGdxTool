@@ -109,6 +109,8 @@ public final class PropertiesPanel extends JPanel {
     private Node colorNode;
     private final JPanel lines = new JPanel(new GridLayout(0, 1, 0, 5));
     private final JTextField[] numeric = {x, y, w, h, sx, sy, angle, ax, ay};
+    private Object wheelGesture, editGesture;
+    private long wheelTime;
     private final JButton[] steps = new JButton[3];
     public java.util.function.Predicate<String> confirmRename = name -> true;
     /** 项目内可用字体的相对路径列表；由外部注入（AssetIndex），避免面板依赖资源扫描。 */
@@ -165,18 +167,18 @@ public final class PropertiesPanel extends JPanel {
         for (JTextField input : numeric) input.addMouseWheelListener(this::adjust);
         lines.setOpaque(false);
         lines.add(line("名称", name));
-        JPanel position = line("位置", x, y);
+        JPanel position = numericLine("位置", x, y);
         position.setToolTipText("锚点位置（与布局 JSON 的 Position 一致），不是节点左下角；改锚点时该位置保持不变");
         lines.add(position);
-        lines.add(line("大小", w, h));
-        JPanel scale = line("缩放", sx, sy);
+        lines.add(numericLine("大小", w, h));
+        JPanel scale = numericLine("缩放", sx, sy);
         JCheckBox link = check("联动");
         link.setSelected(board.linkedScale);
         link.setToolTipText("按当前 X/Y 比例同步缩放，取消后分开调整。Shift 拖动手柄也使用此设置");
         link.addActionListener(e -> board.linkedScale = link.isSelected());
         scale.add(link, BorderLayout.EAST);
         lines.add(scale);
-        lines.add(line("锚点", ax, ay));
+        lines.add(numericLine("锚点", ax, ay));
         JPanel presets = new JPanel(new GridLayout(3, 3, 2, 2));
         presets.setOpaque(false);
         for (int i = 0; i < 9; i++) {
@@ -194,7 +196,7 @@ public final class PropertiesPanel extends JPanel {
             presets.add(b);
         }
         angle.setToolTipText("逆时针角度");
-        lines.add(line("旋转 °", angle, presets));
+        lines.add(numericLine("旋转 °", angle, presets));
         tint.setToolTipText("rgba(r,g,b,a)、#RRGGBB、#RRGGBBAA，或点击左侧色块选择颜色");
         JPanel colorRow = panel(PANEL, 7);
         JLabel colorName = label("颜色", SMALL, DIM);
@@ -477,6 +479,45 @@ public final class PropertiesPanel extends JPanel {
         return line;
     }
 
+    private JPanel numericLine(String title, JTextField first, JComponent second) {
+        JPanel row = line(title, first, second);
+        JLabel label = (JLabel) row.getComponent(0);
+        label.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR));
+        label.setToolTipText("左右拖动调整数值，Alt 微调" + (second instanceof JTextField ? "，按住 Shift 拖动调整第二列" : ""));
+        java.awt.event.MouseAdapter scrub = new java.awt.event.MouseAdapter() {
+            private Node owner;
+            private JTextField field;
+            private int last;
+            private Object token;
+
+            @Override public void mousePressed(java.awt.event.MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e) || board.blocked || node == null || !apply()) return;
+                field = e.isShiftDown() && second instanceof JTextField ? (JTextField)second : first;
+                if (!field.isEditable()) return;
+                last = e.getXOnScreen();
+                owner = node;
+                token = new Object();
+                label.setForeground(MINT);
+            }
+
+            @Override public void mouseDragged(java.awt.event.MouseEvent e) {
+                if (owner == null || owner != node || board.selected != owner || board.blocked) return;
+                int ticks = (e.getXOnScreen() - last) / 4;
+                if (ticks == 0) return;
+                last += ticks * 4;
+                adjustBy(field, ticks, e.isAltDown(), token);
+            }
+
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                owner = null;
+                label.setForeground(DIM);
+            }
+        };
+        label.addMouseListener(scrub);
+        label.addMouseMotionListener(scrub);
+        return row;
+    }
+
     private static String number(float value) {
         return value == (int) value ? Integer.toString((int) value) : Pose.hundredths(value).stripTrailingZeros().toPlainString();
     }
@@ -487,14 +528,13 @@ public final class PropertiesPanel extends JPanel {
     }
 
     private static float value(JTextField field) {
-        float f = Float.parseFloat(field.getText().trim());
-        if (!Float.isFinite(f)) throw new NumberFormatException();
-        return f;
+        return NumberExpression.evaluate(field.getText());
     }
 
     // 切换数值滚轮的步长档位。
     private void chooseStep(int index) {
         step = new BigDecimal(steps[index].getText());
+        wheelGesture = null;
         remainder = 0;
         for (int i = 0; i < steps.length; i++) {
             steps[i].setForeground(i == index ? MINT : DIM);
@@ -509,6 +549,7 @@ public final class PropertiesPanel extends JPanel {
             return;
         event.consume();
         if (wheelTarget != input) {
+            wheelGesture = null;
             wheelTarget = input;
             remainder = 0;
         }
@@ -517,18 +558,26 @@ public final class PropertiesPanel extends JPanel {
         int ticks = (int) Math.copySign(Math.floor(Math.abs(remainder) + 1e-7), remainder);
         if (ticks == 0) return;
         remainder -= ticks;
+        long now = System.nanoTime();
+        if (wheelGesture == null || now - wheelTime > 400_000_000L || pending) wheelGesture = new Object();
+        wheelTime = now;
+        adjustBy(input, ticks, event.isAltDown(), wheelGesture);
+    }
+
+    private void adjustBy(JTextField input, int ticks, boolean fine, Object token) {
         String previous = input.getText();
         boolean wasPending = pending;
         try {
             BigDecimal current = new BigDecimal(Float.toString(value(input)));
-            BigDecimal unit = event.isAltDown() ? step.movePointLeft(1) : step;
+            BigDecimal unit = fine ? step.movePointLeft(1) : step;
             float next = current.add(unit.multiply(BigDecimal.valueOf(ticks))).floatValue();
-            if (input == w || input == h) next = Math.max(0, next);
+            if (input == w || input == h) next = Math.max(node.parent == null ? 1 : 0, next);
             if (next == current.floatValue()) return;
             if ((input == sx || input == sy) && next == 0) {
                 warn.accept("缩放不能为零，请切换步长或直接输入数值");
                 return;
             }
+            editGesture = token;
             input.setText(number(next));
             if (!apply() && pending) {
                 input.setText(previous);
@@ -537,6 +586,8 @@ public final class PropertiesPanel extends JPanel {
             }
         } catch (NumberFormatException ex) {
             invalid("请先填写有效的数字");
+        } finally {
+            editGesture = null;
         }
     }
 
@@ -770,7 +821,10 @@ public final class PropertiesPanel extends JPanel {
 
     // 用当前节点 JSON 重新填充所有属性控件，并同步代码生成标记按钮的高亮。
     public void refresh() {
-        if (node != board.selected) remainder = 0;
+        if (node != board.selected) {
+            remainder = 0;
+            wheelGesture = null;
+        }
         node = board.selected;
         if (node == null || board.scene == null) return;
         Pose p = new Pose(node, board.scene.actors.get(node));
@@ -886,6 +940,10 @@ public final class PropertiesPanel extends JPanel {
         return ok;
     }
 
+    public boolean hasPendingInput() {
+        return pending;
+    }
+
     public boolean apply() {
         if (!pending || node == null) return true;
         if (board.blocked || board.selected != node) return false;
@@ -936,7 +994,7 @@ public final class PropertiesPanel extends JPanel {
             refresh();
             return false;
         }
-        board.history.edit(node, a, old, p);
+        board.history.edit(node, a, old, p, editGesture);
         pending = false;
         board.committed.run();
         return true;
@@ -959,7 +1017,7 @@ public final class PropertiesPanel extends JPanel {
         }
         if (!p.valid() || p.w < 1 || p.h < 1)
             return invalid("画布尺寸必须大于零，请输入 1 至 10000000 之间的宽高");
-        board.history.edit(root, a, old, p);
+        board.history.edit(root, a, old, p, editGesture);
         pending = false;
         board.committed.run();
         return true;

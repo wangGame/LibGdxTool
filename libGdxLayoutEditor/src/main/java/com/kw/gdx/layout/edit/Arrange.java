@@ -388,10 +388,82 @@ public final class Arrange {
         public float x = Float.NaN, y = Float.NaN;
         /** 命中参考线时记录其在 vGuides / hGuides 里的索引；-1 表示吸附到的是节点或容器。 */
         public int xGuide = -1, yGuide = -1;
+        public Gap gapX, gapY;
 
         public void clear() {
             x = y = Float.NaN;
             xGuide = yGuide = -1;
+            gapX = gapY = null;
+        }
+
+        /** 两段等长的间隔，均为父级坐标。cross 是三个外框共有区间的中线。 */
+        public static final class Gap {
+            public final float first, second, length, cross;
+            private final float delta;
+
+            private Gap(float first, float second, float length, float cross, float delta) {
+                this.first = first;
+                this.second = second;
+                this.length = length;
+                this.cross = cross;
+                this.delta = delta;
+            }
+        }
+
+        // axis=0 表示左右，axis=3 表示上下。跳过 boxes[0] 的父容器，不把容器边缘当成兄弟节点。
+        private static Box neighbor(List<Box> boxes, int axis, Box from, Box row, boolean before) {
+            int cross = 3 - axis;
+            float min = Math.max(from.at(cross), row.at(cross));
+            float max = Math.min(from.at(cross + 2), row.at(cross + 2));
+            Box nearest = null;
+            for (int i = 1; i < boxes.size(); i++) {
+                Box b = boxes.get(i);
+                if (b == from || b.at(axis + 2) <= b.at(axis) || b.at(cross) >= max || b.at(cross + 2) <= min) continue;
+                if (before) {
+                    if (b.at(axis + 2) <= from.at(axis) && (nearest == null || b.at(axis + 2) > nearest.at(axis + 2)))
+                        nearest = b;
+                } else if (b.at(axis) >= from.at(axis + 2) && (nearest == null || b.at(axis) < nearest.at(axis)))
+                    nearest = b;
+            }
+            return nearest;
+        }
+
+        private static Gap spacing(List<Box> boxes, Box moving, int axis, float offset, boolean aligned) {
+            if (boxes.size() < 3) return null;
+            float limit = Math.abs(offset);
+            int far = axis + 2, cross = 3 - axis;
+            Box left = neighbor(boxes, axis, moving, moving, true);
+            Box right = neighbor(boxes, axis, moving, moving, false);
+            if (left == null && right == null) return null;
+            Gap best = null;
+            // 三种顺序：移动项在中间、最右或最左。仅在共同行 / 列内比较。
+            for (int order = 0; order < 3; order++) {
+                Box a = left, b = moving, c = right;
+                if (order == 1 && left != null) {
+                    a = neighbor(boxes, axis, left, moving, true);
+                    b = left;
+                    c = moving;
+                } else if (order == 2 && right != null) {
+                    a = moving;
+                    b = right;
+                    c = neighbor(boxes, axis, right, moving, false);
+                }
+                if (a == null || c == null) continue;
+                float lo = Math.max(a.at(cross), Math.max(b.at(cross), c.at(cross)));
+                float hi = Math.min(a.at(cross + 2), Math.min(b.at(cross + 2), c.at(cross + 2)));
+                if (hi <= lo) continue;
+                float g1 = b.at(axis) - a.at(far), g2 = c.at(axis) - b.at(far);
+                float delta = b == moving ? (g2 - g1) / 2 : g1 - g2;
+                float gap = b == moving ? (g1 + g2) / 2 : a == moving ? g2 : g1;
+                // 容器中线与等间距指向同一位置时，同时显示两种提示。
+                if (gap <= 0 || (Math.abs(delta) >= limit && !(best == null && aligned && delta == offset))) continue;
+                if ((left != null && moving.at(axis) + delta < left.at(far)) ||
+                        (right != null && moving.at(far) + delta > right.at(axis))) continue;
+                best = new Gap(a.at(far) + (a == moving ? delta : 0),
+                        b.at(far) + (b == moving ? delta : 0), gap, (lo + hi) / 2, delta);
+                limit = Math.abs(delta);
+            }
+            return best;
         }
 
         /** 把标量吸附到阈值内最近的候选值；没有更近的候选则保持原值。 */
@@ -493,8 +565,17 @@ public final class Arrange {
                     }
                 }
             }
-            if (!Float.isNaN(x)) pose.x += dx;
-            if (!Float.isNaN(y)) pose.y += dy;
+            // 同等距离优先保留已有对齐，手工参考线命中后不改为间距吸附。
+            if (xGuide < 0) gapX = spacing(targets.boxes, self, 0, dx, !Float.isNaN(x));
+            if (yGuide < 0) gapY = spacing(targets.boxes, self, 3, dy, !Float.isNaN(y));
+            if (gapX != null) {
+                if (gapX.delta != dx) x = Float.NaN;
+                pose.x += gapX.delta;
+            } else if (!Float.isNaN(x)) pose.x += dx;
+            if (gapY != null) {
+                if (gapY.delta != dy) y = Float.NaN;
+                pose.y += gapY.delta;
+            } else if (!Float.isNaN(y)) pose.y += dy;
         }
     }
 }

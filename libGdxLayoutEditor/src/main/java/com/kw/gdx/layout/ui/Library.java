@@ -29,6 +29,7 @@ import com.kw.gdx.layout.asset.AtlasManifest;
 import com.kw.gdx.layout.asset.ResourceTree;
 import com.kw.gdx.layout.ui.Style;
 import com.kw.gdx.layout.util.SystemFiles;
+import com.kw.gdx.layout.util.EditorSettings;
 
 
 
@@ -127,6 +128,12 @@ public final class Library extends JPanel {
     private final JTextField query = field();
     private final JLabel count = label("", SMALL, DIM);
     private final JList<Object> list = new JList<>();
+    private LibraryView view = new LibraryView();
+    private final JButton layoutMode = button("网格", () -> changeView(true, 0));
+    private final JButton smaller = button("−", () -> changeView(false, -1));
+    private final JButton larger = button("+", () -> changeView(false, 1));
+    private final JButton favorites = button("收藏", this::toggleFavorites);
+    private List<Object> favoritesList;
     private final Consumer<String> status;
     private final BiConsumer<AssetIndex.Art, Point> place;
     private final Map<Object, Icon> icons = new LinkedHashMap<Object, Icon>(256, .75f, true) {
@@ -212,6 +219,12 @@ public final class Library extends JPanel {
         JButton clear = button("清空", () -> query.setText(""));
         clear.setBorder(new EmptyBorder(4, 6, 4, 6));
         top.add(row(count, clear), BorderLayout.EAST);
+        smaller.setToolTipText("缩小缩略图");
+        larger.setToolTipText("放大缩略图");
+        favorites.setToolTipText("右键资源可加入收藏，点击查看项目内全部收藏");
+        for (JButton b : new JButton[]{layoutMode, smaller, larger, favorites})
+            b.setBorder(new EmptyBorder(4, 9, 4, 9));
+        top.add(row(layoutMode, smaller, larger, favorites), BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
         query.getDocument().addDocumentListener(new DocumentListener() {
             public void changedUpdate(DocumentEvent e) {
@@ -228,8 +241,7 @@ public final class Library extends JPanel {
         });
         Style.list(list);
         list.setToolTipText("可从系统资源管理器拖入图片到当前目录；拖到合图卡片上可直接合入；拖到画布可放置图片；右键合图可移除图片");
-        list.setFixedCellHeight(58);
-        list.setFixedCellWidth(142);
+        applyView();
         list.setSelectionBackground(PANEL);
         // 支持 Shift / Ctrl 多选单图后一起拖进合图（画布仍按单张处理）
         list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
@@ -260,17 +272,27 @@ public final class Library extends JPanel {
                 path = a.w + " × " + a.h;
             }
             if (icon.getText().isEmpty()) icon.setIcon(thumbnail(value));
-            item.add(icon, BorderLayout.WEST);
-            JPanel labels = new JPanel(new GridLayout(2, 1, 0, 3));
-            labels.setOpaque(false);
-            labels.add(label(name, BODY.deriveFont(Font.BOLD), selected ? MINT : TEXT));
-            labels.add(label(path, SMALL, DIM));
-            labels.setBorder(new EmptyBorder(2, 0, 2, 0));
-            item.add(labels);
+            int size = LibraryView.SIZES[view.level];
+            icon.setPreferredSize(new Dimension(size, size));
+            if (view.stars.contains(LibraryView.key(index.root, value))) name = "★ " + name;
+            JLabel title = label(name, view.grid ? SMALL : BODY.deriveFont(Font.BOLD), selected ? MINT : TEXT);
+            if (view.grid) {
+                item.add(icon);
+                title.setHorizontalAlignment(SwingConstants.CENTER);
+                item.add(title, BorderLayout.SOUTH);
+            } else {
+                item.add(icon, BorderLayout.WEST);
+                JPanel labels = new JPanel(new GridLayout(2, 1, 0, 3));
+                labels.setOpaque(false);
+                labels.add(title);
+                labels.add(label(path, SMALL, DIM));
+                labels.setBorder(new EmptyBorder(2, 0, 2, 0));
+                item.add(labels);
+            }
             item.setToolTipText(" " + (value instanceof Path
                     ? value + (value instanceof Path && AtlasManifest.isManifest((Path) value)
                     ? "    ·    把「单图」或整个文件夹拖到这里合成合图，可 Shift 多选一起合入；右键可移除合图图片" : "")
-                    : ((AssetIndex.Art) value).title()));
+                    : AssetIndex.textureTooltip((AssetIndex.Art)value, index.root)));
             return item;
         });
         list.addMouseListener(new MouseAdapter() {
@@ -864,6 +886,7 @@ public final class Library extends JPanel {
 
     /** 资源列表右键：新建文件夹、在系统文件管理器中定位、复制完整路径；可编辑合图可移除子图。 */
     public BiConsumer<Path, String> findReferences;
+    public Consumer<AssetIndex.Art> batchReplace;
 
     private void references(Object value) {
         if (findReferences == null) return;
@@ -883,6 +906,13 @@ public final class Library extends JPanel {
         JMenuItem copy = new JMenuItem("复制路径");
         JMenuItem references = new JMenuItem("查找资源引用…");
         references.addActionListener(e -> references(list.getSelectedValue()));
+        JMenuItem replace = new JMenuItem("批量替换图片…");
+        replace.addActionListener(e -> {
+            AssetIndex.Art art = selectedArt();
+            if (batchReplace != null && art != null && art.texture()) batchReplace.accept(art);
+        });
+        JMenuItem star = new JMenuItem("加入收藏");
+        star.addActionListener(e -> starSelection());
         JMenuItem newFolderItem = new JMenuItem("新建文件夹");
         newFolderItem.setToolTipText("在当前目录新建文件夹，可把图片拖入其中按页面分类管理");
         JMenuItem removeRegion = new JMenuItem("从合图移除");
@@ -894,6 +924,8 @@ public final class Library extends JPanel {
         menu.add(reveal);
         menu.add(copy);
         menu.add(references);
+        menu.add(replace);
+        menu.add(star);
         menu.add(newFolderItem);
         menu.add(deleteFileItem);
         menu.add(ninePatchItem);
@@ -908,6 +940,10 @@ public final class Library extends JPanel {
                 reveal.setEnabled(file != null);
                 copy.setEnabled(file != null);
                 references.setVisible(findReferences != null && file != null && !Files.isDirectory(file));
+                replace.setVisible(batchReplace != null && list.getSelectedIndices().length == 1 &&
+                        (isImageFile(file) || value instanceof AssetIndex.Art && ((AssetIndex.Art)value).texture()));
+                star.setEnabled(value != null);
+                star.setText(value != null && allStarred() ? "取消收藏" : "加入收藏");
                 reveal.setText(file == null || !Files.isDirectory(file) ? "在资源管理器中显示" : "在资源管理器中打开");
                 newFolderItem.setEnabled(index != null);
                 String why = AssetFiles.reject(index, file);
@@ -922,7 +958,7 @@ public final class Library extends JPanel {
                 ninePatchItem.setText(file == null ? "九宫格压缩导出"
                         : "九宫格压缩导出  " + file.getFileName());
 
-                Path browsed = editableAtlas(index, scope);
+                Path browsed = favoritesList == null ? editableAtlas(index, scope) : null;
                 AssetIndex.Art art = value instanceof AssetIndex.Art ? (AssetIndex.Art) value : null;
                 boolean region = browsed != null && art != null && art.region != null;
                 removeRegion.setVisible(region);
@@ -1176,11 +1212,11 @@ public final class Library extends JPanel {
         return icon;
     }
 
-    private static ImageIcon icon(Pixmap image, AssetIndex.Art a) {
+    private static ImageIcon icon(Pixmap image, AssetIndex.Art a, int size) {
         boolean rotated = a != null && a.rotate;
         int w = a == null ? image.getWidth() : rotated ? a.h : a.w;
         int h = a == null ? image.getHeight() : rotated ? a.w : a.h;
-        float k = 44f / Math.max(w, h);
+        float k = (float)size / Math.max(w, h);
         int tw = Math.max(1, Math.round(w * k)), th = Math.max(1, Math.round(h * k));
         Pixmap scaled = new Pixmap(tw, th, Pixmap.Format.RGBA8888);
         try {
@@ -1213,11 +1249,129 @@ public final class Library extends JPanel {
         loader.shutdown();
     }
 
+    private void changeView(boolean switchMode, int delta) {
+        if (index == null) return;
+        if (switchMode) view.grid = !view.grid;
+        int first = list.getSelectedIndex();
+        if (first < 0) first = list.getFirstVisibleIndex();
+        view.level = Math.max(0, Math.min(LibraryView.SIZES.length - 1, view.level + delta));
+        applyView();
+        if (first >= 0) list.ensureIndexIsVisible(first);
+        saveView();
+    }
+
+    private void applyView() {
+        generation++;
+        icons.clear();
+        pending.clear();
+        int size = LibraryView.SIZES[view.level];
+        list.setLayoutOrientation(view.grid ? JList.HORIZONTAL_WRAP : JList.VERTICAL);
+        list.setVisibleRowCount(-1);
+        list.setFixedCellHeight(size + (view.grid ? 30 : 14));
+        list.setFixedCellWidth(view.grid ? size + 26 : 142);
+        layoutMode.setText(view.grid ? "列表" : "网格");
+        smaller.setEnabled(view.level > 0);
+        larger.setEnabled(view.level < LibraryView.SIZES.length - 1);
+        list.revalidate();
+        list.repaint();
+    }
+
+    private void saveView() {
+        try { view.save(index.root); }
+        catch (java.io.IOException e) { status.accept("资源栏设置保存失败    " + e.getMessage()); }
+    }
+
+    private boolean allStarred() {
+        for (Object value : list.getSelectedValuesList())
+            if (!view.stars.contains(LibraryView.key(index.root, value))) return false;
+        return true;
+    }
+
+    private void starSelection() {
+        if (index == null || list.isSelectionEmpty()) return;
+        boolean remove = allStarred();
+        for (Object value : list.getSelectedValuesList()) {
+            String key = LibraryView.key(index.root, value);
+            if (remove) view.stars.remove(key);
+            else view.stars.add(key);
+        }
+        if (favoritesList != null) loadFavorites();
+        else list.repaint();
+        status.accept(remove ? "已取消收藏" : "已加入当前项目的收藏夹");
+        saveView();
+    }
+
+    private void toggleFavorites() {
+        if (index == null) return;
+        if (favoritesList != null) browse(scope);
+        else {
+            query.setText("");
+            loadFavorites();
+        }
+    }
+
+    private void loadFavorites() {
+        int ticket = ++request;
+        favorites.setText("返回目录");
+        favoritesList = new ArrayList<>();
+        Set<String> stars = new HashSet<>(view.stars);
+        Path root = index.root;
+        List<Path> atlases = new ArrayList<>();
+        Set<String> packs = new HashSet<>();
+        for (String key : stars) {
+            int split = key.indexOf('\n');
+            if (split >= 0) packs.add(key.substring(0, split));
+        }
+        for (Path rel : index.files) {
+            if (stars.contains(LibraryView.key(root, rel))) favoritesList.add(rel);
+            if (!pack(rel)) continue;
+            Path file = root.resolve(rel);
+            if (AtlasManifest.isManifest(file)) file = AtlasManifest.atlasPath(file);
+            if (packs.contains(AssetIndex.relative(root, file))) atlases.add(file);
+        }
+        filter();
+        if (atlases.isEmpty()) return;
+        loader.submit(() -> {
+            List<Object> regions = new ArrayList<>();
+            for (Path file : atlases) {
+                if (ticket != request) return;
+                try {
+                    for (AssetIndex.Art art : AssetIndex.regions(file))
+                        if (stars.contains(LibraryView.key(root, art))) regions.add(art);
+                } catch (RuntimeException ignored) { /* 缺失的合图恢复后可再次显示 */ }
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (ticket != request) return;
+                favoritesList.addAll(regions);
+                filter();
+            });
+        });
+    }
+
     public void open(AssetIndex index) {
         loader.submit(this::releasePage);
         this.index = index;
+        view = LibraryView.read(EditorSettings.read(EditorSettings.file(index.root, "library")));
+        favoritesList = null;
+        applyView();
         icons.clear();
         navigation.open(index.files, index.folders);
+    }
+
+    /** 文件在外部替换后，让资源栏和画布使用同一版贴图，同时保留浏览目录。 */
+    public void reloadPreviews() {
+        if (index == null || loader.isShutdown()) return;
+        generation++;
+        pending.clear();
+        icons.clear();
+        loader.submit(this::releasePage);
+        index.invalidateTextures();
+        if (favoritesList != null) loadFavorites();
+        else if (scope instanceof Path && pack((Path)scope)) {
+            String search = query.getText();
+            browse(scope);
+            if (!search.isEmpty()) query.setText(search);
+        } else list.repaint();
     }
 
     private AssetIndex.Art selectedArt() {
@@ -1249,6 +1403,8 @@ public final class Library extends JPanel {
      * @param target
      */
     private void browse(Object target) {
+        favoritesList = null;
+        favorites.setText("收藏");
         int ticket = ++request;
         scope = target;
         parts = null;
@@ -1285,8 +1441,8 @@ public final class Library extends JPanel {
         pending.clear();
         String key = query.getText().trim().toLowerCase(Locale.ROOT).replace('\\', '/');
         List<Object> matches = new ArrayList<>();
-        for (Object o : parts == null ? index.files : parts) {
-            if (o instanceof Path && !ResourceTree.includes(scope, (Path) o)) continue;
+        for (Object o : favoritesList != null ? favoritesList : parts == null ? index.files : parts) {
+            if (favoritesList == null && o instanceof Path && !ResourceTree.includes(scope, (Path) o)) continue;
             String text = o instanceof Path ? o.toString() : ((AssetIndex.Art) o).title();
             if (text.toLowerCase(Locale.ROOT).replace('\\', '/').contains(key)) matches.add(o);
         }
@@ -1321,6 +1477,7 @@ public final class Library extends JPanel {
         if (icons.containsKey(value)) return icons.get(value);
         if (loader.isShutdown() || !pending.add(value)) return null;
         int current = generation;
+        int size = LibraryView.SIZES[view.level];
         Path file = value instanceof Path ? index.root.resolve((Path) value) : ((AssetIndex.Art) value).page;
         loader.submit(() -> {
             if (generation != current) return;
@@ -1332,7 +1489,7 @@ public final class Library extends JPanel {
                     pagePath = file;
                 }
                 if (page != null)
-                    thumb = icon(page, value instanceof Path ? null : (AssetIndex.Art) value);
+                    thumb = icon(page, value instanceof Path ? null : (AssetIndex.Art) value, size);
             } catch (
                     RuntimeException ignored) { /* Keep the name visible for unreadable images. */ }
             ImageIcon result = thumb;

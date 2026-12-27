@@ -14,9 +14,11 @@ import java.util.TreeMap;
  * 统一存档管理：JSON 序列化、版本迁移、自动保存节流、快照导入导出与云同步接口。
  * 底层存储通过 {@link SaveStorage} 注入，默认使用 libGDX Preferences。
  */
-public class SaveManager {
+public abstract class SaveManager {
     private static final String VERSION_KEY = "__schema_version__";
     private static final String BACKUP_PREFIX = "__backup_v";
+
+    public abstract void save(String key, int value);
 
     /** 版本迁移：targetVersion 表示从 targetVersion-1 升级到 targetVersion。 */
     public interface Migration {

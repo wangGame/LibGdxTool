@@ -40,7 +40,30 @@ public final class LayoutFile {
     }
 
     public boolean externalChange() throws IOException {
-        return path != null && (!Files.isRegularFile(path) || !Arrays.equals(last, Files.readAllBytes(path)));
+        return diskVersion().changed();
+    }
+
+    /** 在编辑线程冻结路径和最近保存的字节，后台检测期间另存为或切换标签不会混用版本。 */
+    public DiskVersion diskVersion() {
+        return new DiskVersion(path, last);
+    }
+
+    public static final class DiskVersion {
+        public final Path path;
+        private final byte[] saved;
+
+        private DiskVersion(Path path, byte[] saved) {
+            this.path = path;
+            this.saved = saved;
+        }
+
+        public boolean current(LayoutFile file) {
+            return java.util.Objects.equals(path, file.path) && saved == file.last;
+        }
+
+        public boolean changed() throws IOException {
+            return path != null && (!Files.isRegularFile(path) || !Arrays.equals(saved, Files.readAllBytes(path)));
+        }
     }
 
     public void move(Path target, boolean dirty) throws IOException {

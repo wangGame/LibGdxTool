@@ -27,10 +27,7 @@ public class EventManager {
         ArrayList<EventListener> eventListeners = listeners.get(name);
         if (eventListeners == null) {
             eventListeners = new ArrayList<EventListener>();
-            ArrayList<EventListener> existing = listeners.putIfAbsent(name, eventListeners);
-            if (existing != null) {
-                eventListeners = existing;
-            }
+            listeners.put(name, eventListeners);
         }
         synchronized (eventListeners) {
             if (!eventListeners.contains(eventListener)) {

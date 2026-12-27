@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -215,8 +217,146 @@ public class GroupDragTest {
             assertEquals(actorX, leafActor.getX(), 0f);
             assertEquals(actorY, leafActor.getY(), 0f);
             assertEquals(revision, board.history.revision());
+
+            // 右击列出顶层到父级，拖动平移则不弹菜单。
+            List<Node> hits = new ArrayList<>();
+            board.overlap = hits::addAll;
+            Vector2 center = leafActor.localToStageCoordinates(new Vector2(30, 20));
+            int[] here = screen(board, center.x, center.y);
+            input.touchDown(here[0], here[1], 0, 1);
+            input.touchUp(here[0], here[1], 0, 1);
+            assertSame(leaf, hits.get(0));
+            assertTrue(hits.contains(group));
+            hits.clear();
+            input.touchDown(here[0], here[1], 0, 1);
+            input.touchDragged(here[0] + 15, here[1], 0);
+            input.touchUp(here[0] + 15, here[1], 0, 1);
+            assertTrue(hits.isEmpty());
+            board.marquee = (nodes, additive) -> {
+                assertFalse(additive);
+                hits.addAll(nodes);
+            };
+            int[] corner = screen(board, groupActor.getX() - 15, groupActor.getY() - 15);
+            int[] far = screen(board, groupActor.getRight() + 15, groupActor.getTop() + 15);
+            input.touchDown(corner[0], corner[1], 0, 0);
+            input.touchDragged(far[0], far[1], 0);
+            input.touchUp(far[0], far[1], 0, 0);
+            assertEquals(java.util.Collections.singletonList(group), hits);
+            assertEquals(revision, board.history.revision());
+
+            // Ctrl+Alt 拖动只预览副本，取消不提交，松手的偏移以父级坐标计算。
+            int[] start = screen(board, center.x, center.y);
+            List<Float> offsets = new ArrayList<>();
+            board.duplicate = (x, y) -> { offsets.add(x); offsets.add(y); };
+            try {
+                Gdx.input = (com.badlogic.gdx.Input) java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(), new Class<?>[]{com.badlogic.gdx.Input.class},
+                        (proxy, method, args) -> {
+                            if ("isKeyPressed".equals(method.getName()))
+                                return (int)args[0] == com.badlogic.gdx.Input.Keys.CONTROL_LEFT ||
+                                        (int)args[0] == com.badlogic.gdx.Input.Keys.ALT_LEFT;
+                            return method.invoke(original, args);
+                        });
+                for (int i = 0; i < 2; i++) {
+                    input.touchDown(start[0], start[1], 0, 0);
+                    input.touchDragged(start[0] + 18, start[1] + 13, 0);
+                    assertEquals(actorX, leafActor.getX(), 0);
+                    if (i == 0) input.keyDown(com.badlogic.gdx.Input.Keys.ESCAPE);
+                    input.touchUp(start[0] + 18, start[1] + 13, 0, 0);
+                }
+            } finally {
+                Gdx.input = original;
+            }
+            assertEquals(2, offsets.size());
+            assertEquals(18 / scale, offsets.get(0), .001f);
+            assertEquals(-13 / scale, offsets.get(1), .001f);
+            assertEquals(revision, board.history.revision());
+
+            // 真正的 GL 加载器创建独立子树，父子同时选中只复制外层一次。
+            List<Node> copies = board.history.duplicate(scene, new java.util.LinkedHashSet<>(
+                    java.util.Arrays.asList(group, leaf)), 10, -10);
+            assertEquals(1, copies.size());
+            Node copy = copies.get(0), copySlot = copy.children.get(0);
+            assertNotEquals(group.name, copy.name);
+            assertNotEquals(slot.name, copySlot.name);
+            assertNotSame(slot.data, copySlot.data);
+            assertNotEquals(copy.data.getInt("ActionTag"), copySlot.data.getInt("ActionTag"));
+            assertEquals(groupActor.getX() + 10, scene.actors.get(copy).getX(), .01f);
+            assertEquals(groupActor.getY() - 10, scene.actors.get(copy).getY(), .01f);
+            assertEquals(2, root.children.size());
+            board.history.step(false);
+            assertEquals(1, root.children.size());
+            assertFalse(scene.actors.containsKey(copySlot));
+            assertEquals(revision, board.history.revision());
+            assertSame(copy, board.history.step(true));
+            assertEquals(2, root.children.size());
+            assertSame(scene.actors.get(copy), scene.actors.get(copySlot).getParent());
+            board.history.step(false);
+            verifyPageSwitching();
         } finally {
             scene.dispose();
+        }
+    }
+
+    private void verifyPageSwitching() throws Exception {
+        Board editor = new Board(n -> {}, s -> { throw new AssertionError(s); }, s -> {});
+        editor.create();
+        try {
+            LayoutDocument doc = LayoutDocument.read(project.resolve("Probe.json"));
+            editor.open(doc, project, () -> {});
+            editor.render();
+            Node group = doc.root.children.get(0);
+            Actor actor = editor.scene.actors.get(group);
+            float x = actor.getX();
+            editor.selected = group;
+            editor.multi.add(group);
+            editor.nudge(13, 0);
+            editor.addGuide(0, 99);
+            editor.zoom(1.8f);
+            Board.Page first = editor.snapshot();
+            assertTrue(first.history.dirty());
+            // 恢复草稿的文档路径为 null，仍需加载实际的节点和更改后的坐标。
+            LayoutDocument draft = new com.kw.gdx.layout.util.RecoveryDraft.Snapshot(project, project, "draft", doc).document();
+            editor.openPage(draft, project, true, null, () -> {});
+            editor.render();
+            assertTrue(editor.guides(0).isEmpty());
+            assertFalse(editor.history.dirty());
+            assertNotSame(first.scene, editor.scene);
+            assertEquals(first.scene.actors.size(), editor.scene.actors.size());
+            assertEquals(x + 13, editor.scene.actors.get(draft.root.children.get(0)).getX(), .01f);
+            assertTrue(first.scene.root.getStage() == null);
+            Board.Page second = editor.snapshot();
+            editor.resumePage(first, () -> {});
+            editor.render();
+            assertSame(first.scene, editor.scene);
+            assertSame(first.history, editor.history);
+            assertSame(group, editor.selected);
+            assertTrue(editor.multi.contains(group));
+            assertEquals(1.8f, editor.scaleValue(), .0001f);
+            assertEquals(99f, editor.guides(0).get(0), 0);
+            editor.history.step(false);
+            assertEquals(x, actor.getX(), .001f);
+            assertFalse(second.history.canUndo());
+            // 连续浏览多个布局应回收旧的只读预览，保留有重做记录的原 Actor。
+            for (int i = 0; i < 5; i++) {
+                editor.openPage(LayoutDocument.blank(), project, true, null, () -> {});
+                editor.render();
+            }
+            assertTrue(second.scene.root == null);
+            assertTrue(second.scene.actors.isEmpty());
+            assertSame(actor, first.scene.actors.get(group));
+            editor.resumePage(second, () -> {});
+            editor.render();
+            assertNotNull(second.scene.root);
+            assertEquals(x + 13, second.scene.actors.get(draft.root.children.get(0)).getX(), .01f);
+            editor.resumePage(first, () -> {});
+            editor.releasePage(second);
+            editor.render();
+            assertSame(first.scene, editor.scene);
+            editor.history.step(true);
+            assertEquals(x + 13, actor.getX(), .001f);
+        } finally {
+            editor.dispose();
         }
     }
 

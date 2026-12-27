@@ -60,6 +60,10 @@ public final class ResourceReferences {
         String label = file == null ? "未命名布局" : file.startsWith(root)
                 ? root.relativize(file).toString() : file.toString();
         if (live) label = "当前画布    " + label;
+        inspect(doc, base, file, live, label);
+    }
+
+    public void inspect(LayoutDocument doc, Path base, Path file, boolean live, String label) {
         int before = hits.size();
         visit(doc.root, base, file, live, label, new ArrayList<>());
         if (before != hits.size() || region != null) return;

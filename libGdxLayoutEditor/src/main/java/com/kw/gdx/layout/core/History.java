@@ -88,6 +88,10 @@ public final class History {
     }
 
     public void together(Node selection, boolean insertion, Runnable action) {
+        together(insertion ? selection.parent : selection, () -> selection, action);
+    }
+
+    private void together(Node undoSelection, java.util.function.Supplier<Node> redoSelection, Runnable action) {
         List<Entry> steps = new ArrayList<>();
         batch = steps;
         try {
@@ -98,9 +102,49 @@ public final class History {
         } finally {
             batch = null;
         }
-        if (!steps.isEmpty()) record(selection, insertion, () -> {
+        if (!steps.isEmpty()) record(undoSelection, redoSelection.get(), () -> {
             for (int i = steps.size() - 1; i >= 0; i--) steps.get(i).undo.run();
         }, () -> steps.forEach(e -> e.redo.run()));
+    }
+
+    /** 按当前绘制顺序复制，整组插入和偏移一起撤销；只复制子树的最外层选中节点。 */
+    public List<Node> duplicate(PreviewScene scene, Set<Node> selection, float dx, float dy) {
+        List<Node> sources = new ArrayList<>(selection);
+        sources.removeIf(n -> {
+            if (n.parent == null || !scene.actors.containsKey(n)) return true;
+            for (Node p = n.parent; p.parent != null; p = p.parent)
+                if (selection.contains(p)) return true;
+            return false;
+        });
+        List<Node> copies = new ArrayList<>();
+        if (sources.isEmpty()) return copies;
+        sources.sort(Comparator.comparingInt(n -> scene.actors.get(n).getZIndex()));
+        together(sources.get(0), () -> copies.get(0), () -> {
+            for (Node source : sources) {
+                Node copy = scene.duplicate(source);
+                insert(scene, copy);
+                copies.add(copy);
+                Actor actor = scene.actors.get(copy);
+                Pose before = new Pose(copy, actor), after = new Pose(before);
+                after.x = Pose.hundredths(before.x + dx).floatValue();
+                after.y = Pose.hundredths(before.y + dy).floatValue();
+                if (!after.valid()) throw new IllegalArgumentException("副本超出可保存范围");
+                edit(copy, actor, before, after);
+            }
+        });
+        return copies;
+    }
+
+    public List<Node> paste(PreviewScene scene, Prefab.Clipboard clipboard, Node parent) {
+        List<Node> result = new ArrayList<>();
+        together(parent, () -> result.get(0), () -> {
+            for (int i = 0; i < clipboard.size(); i++) {
+                Node copy = scene.paste(clipboard, i, parent);
+                insert(scene, copy);
+                result.add(copy);
+            }
+        });
+        return result;
     }
 
     public void insert(PreviewScene scene, Node n) {
@@ -174,6 +218,11 @@ public final class History {
     }
 
     public void edit(Node n, Actor actor, Pose before, Pose after) {
+        edit(n, actor, before, after, null);
+    }
+
+    /** 连续编辑同一组字段时保留最早的 undo 和最后的 redo。每次变化仍有独立版本供草稿检测。 */
+    public void edit(Node n, Actor actor, Pose before, Pose after, Object gesture) {
         Map<String, JsonValue> next = after.changes(n.data, before);
         // 根节点没有父容器坐标：改画布尺寸只写 Size，不因锚点比例变化而写 Position
         if (n.parent == null) next.remove("Position");
@@ -185,11 +234,25 @@ public final class History {
         for (String key : next.keySet()) previous.put(key, n.data.get(key));
         Runnable redo = () -> apply(n, actor, after, next);
         redo.run();
+        Entry last = past.peek();
+        if (gesture != null && batch == null && future.isEmpty() && last != null &&
+                last.gesture == gesture && last.redoSelection == n && last.after == revision &&
+                revision != saved && next.keySet().equals(last.fields)) {
+            last.redo = redo;
+            last.after = revision = ++sequence;
+            return;
+        }
         record(n, false, () -> apply(n, actor, before, previous), redo);
+        if (gesture != null && batch == null) {
+            past.peek().gesture = gesture;
+            past.peek().fields = previous.keySet();
+        }
     }
 
     public Node step(boolean redo) {
+        if (!past.isEmpty()) past.peek().gesture = null;
         Entry entry = (redo ? future : past).pop();
+        entry.gesture = null;
         (redo ? entry.redo : entry.undo).run();
         (redo ? past : future).push(entry);
         revision = redo ? entry.after : entry.before;
@@ -197,6 +260,8 @@ public final class History {
     }
 
     private static final class Entry {
+        Object gesture;
+        Set<String> fields;
         public long before, after;
         public Node undoSelection, redoSelection;
         public Runnable undo, redo;

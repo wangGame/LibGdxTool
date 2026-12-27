@@ -19,9 +19,20 @@ public class GameContextTest {
     public void bindAndGetFactoryCreatesEachTime() {
         GameContext context = GameContext.start();
         AtomicInteger count = new AtomicInteger();
-        context.bind(String.class, () -> "service-" + count.incrementAndGet());
+        //一个类型只能绑一个
+        context.bind(String.class, new GameContext.Factory<String>() {
+            @Override
+            public String create() {
+                return "service-" + count.incrementAndGet();
+            }
+        });
+//        context.bind(String.class, () -> "service-" + count.incrementAndGet());
         assertEquals("service-1", context.get(String.class));
         assertEquals("service-2", context.get(String.class));
+        assertEquals("service-3", context.get(String.class));
+        assertEquals("service-4", context.get(String.class));
+        assertEquals("service-5", context.get(String.class));
+
         context.dispose();
     }
 
@@ -29,13 +40,18 @@ public class GameContextTest {
     public void bindSingletonDisposesOwnedInstancesOnce() {
         GameContext context = GameContext.start();
         Service service = new Service();
+        //绑定单例
         context.bindSingleton(Service.class, service);
         assertSame(service, context.get(Service.class));
+        //dispose一次会加1，它执行了两次，防止了重复dispose
         context.dispose();
         context.dispose();
         assertEquals(1, service.disposals.get());
     }
 
+    /**
+     * 只可以注册一次
+     */
     @Test
     public void duplicateBindingIsRejected() {
         GameContext context = GameContext.start();
@@ -45,11 +61,15 @@ public class GameContextTest {
             fail("Expected IllegalArgumentException");
         } catch (IllegalArgumentException expected) {
             // ok
+            expected.printStackTrace();
         } finally {
             context.dispose();
         }
     }
 
+    /**
+     * 使用已释放的上下文会抛出异常
+     */
     @Test
     public void useAfterDisposeThrows() {
         GameContext context = GameContext.start();

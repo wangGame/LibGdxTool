@@ -36,6 +36,50 @@ public class GuideSnapTest {
         return new Pose(n, scene.actors.get(n));
     }
 
+    @Test public void centerAndExtendEqualGapsWithGuidePriority() {
+        Node first = scene.insert(root, null, 160f, 200f);
+        Node second = scene.insert(root, null, 720f, 200f);
+        Node moving = scene.insert(root, null, 443f, 200f);
+        Snap snap = new Snap();
+        Pose p = pose(moving);
+        snap.move(scene, moving, p, 7);
+        assertEquals(320, p.x, .001f);
+        assertEquals(40, snap.gapX.length, .001f);
+        assertEquals(280, snap.gapX.first, .001f);
+        assertEquals(560, snap.gapX.second, .001f);
+        p.x = 323;
+        snap.move(scene, moving, p, 7, Collections.singletonList(328f), Collections.emptyList());
+        assertEquals(328, p.x, .001f);
+        assertNull(snap.gapX);
+        assertEquals(0, snap.xGuide);
+        scene.actors.get(second).setX(320);
+        p.x = 597;
+        snap.move(scene, moving, p, 7);
+        assertEquals(600, p.x, .001f);
+        assertEquals(40, snap.gapX.length, .001f);
+        scene.actors.get(first).setVisible(false);
+        p.x = 597;
+        snap.move(scene, moving, p, 7);
+        assertEquals(597, p.x, .001f);
+        assertNull(snap.gapX);
+    }
+
+    @Test public void extendVerticalGapsDownOnlyInSameColumn() {
+        Node first = scene.insert(root, null, 200f, 600f);
+        scene.insert(root, null, 200f, 400f);
+        Node moving = scene.insert(root, null, 200f, 198f);
+        Snap snap = new Snap();
+        Pose p = pose(moving);
+        snap.move(scene, moving, p, 7);
+        assertEquals(120, p.y, .001f);
+        assertEquals(40, snap.gapY.length, .001f);
+        scene.actors.get(first).setX(700);
+        p.y = 118;
+        snap.move(scene, moving, p, 7);
+        assertNull(snap.gapY);
+        assertEquals(118, p.y, .001f);
+    }
+
     @Test
     public void snapValuePicksClosestWithinThreshold() {
         List<Float> values = Arrays.asList(0f, 540f, 1080f, 295f);

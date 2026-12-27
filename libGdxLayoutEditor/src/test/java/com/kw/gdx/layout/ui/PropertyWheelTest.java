@@ -17,6 +17,70 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class PropertyWheelTest {
+    @Test public void expressionsCheckPrecedenceAndInvalidNumbers() {
+        assertEquals(520, NumberExpression.evaluate("(1080 - 40) / 2"), 0);
+        assertEquals(-7, NumberExpression.evaluate(" -1 + 2 * -(2+1) "), 0);
+        assertEquals(1.25f, NumberExpression.evaluate("1e-1 * 10 + .25"), 0);
+        for (String bad : new String[]{"", "2 3", "1/0", "5/(1-1)", "2+", "(1", "2)", "NaN", "1e100", "2px", "1;2"}) {
+            try {
+                NumberExpression.evaluate(bad);
+                fail(bad);
+            } catch (NumberFormatException expected) { }
+        }
+    }
+
+    @Test public void gestureUndoBoundariesAndLabelDrag() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            Board b = new Board(n -> {}, s -> fail(s), s -> {});
+            b.scene = new PreviewScene(LayoutDocument.blank(), Paths.get("."));
+            b.scene.create();
+            b.selected = b.scene.insert(b.scene.doc.root, null, null, null);
+            PropertiesPanel panel = new PropertiesPanel(b, s -> fail(s));
+            b.committed = panel::refresh;
+            panel.refresh();
+            JTextField x = controls(panel, JTextField.class).get(1);
+            x.setText("(600 - 10) / 2");
+            x.postActionEvent();
+            assertEquals("295", x.getText());
+            roll(x, -1);
+            roll(x, -1);
+            assertEquals("297", x.getText());
+            b.history.markSaved();
+            roll(x, -1);
+            roll(x, -1);
+            assertEquals("299", x.getText());
+            b.history.step(false);
+            panel.refresh();
+            assertEquals("297", x.getText());
+            assertFalse(b.history.dirty());
+            b.history.step(false);
+            panel.refresh();
+            assertEquals("295", x.getText());
+            b.history.step(true);
+            panel.refresh();
+            assertEquals("297", x.getText());
+            JLabel position = controls(panel, JLabel.class).stream()
+                    .filter(l -> "位置".equals(l.getText())).findFirst().get();
+            send(position, java.awt.event.MouseEvent.MOUSE_PRESSED, 100);
+            send(position, java.awt.event.MouseEvent.MOUSE_DRAGGED, 108);
+            send(position, java.awt.event.MouseEvent.MOUSE_DRAGGED, 120);
+            assertEquals("302", x.getText());
+            send(position, java.awt.event.MouseEvent.MOUSE_RELEASED, 120);
+            b.history.step(false);
+            panel.refresh();
+            assertEquals("297", x.getText());
+            b.history.step(true);
+            panel.refresh();
+            assertEquals("302", x.getText());
+        });
+    }
+
+    private static void send(JLabel label, int id, int screenX) {
+        label.dispatchEvent(new java.awt.event.MouseEvent(label, id, System.currentTimeMillis(),
+                java.awt.event.MouseEvent.BUTTON1_DOWN_MASK, 1, 1, screenX, 1, 1, false,
+                id == java.awt.event.MouseEvent.MOUSE_DRAGGED ? 0 : 1));
+    }
+
     private static <T> List<T> controls(Container parent,Class<T> type) {
         List<T> result=new ArrayList<>();
         for(Component c:parent.getComponents()) {

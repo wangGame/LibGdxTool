@@ -4,6 +4,7 @@ import com.kw.gdx.layout.core.LayoutDocument;
 import com.kw.gdx.layout.core.LayoutDocument.Node;
 import com.kw.gdx.layout.core.Pose;
 import com.kw.gdx.layout.core.Prefab;
+import com.kw.gdx.layout.util.LayoutWatch;
 
 
 import com.badlogic.gdx.files.FileHandle;
@@ -49,6 +50,23 @@ public final class PreviewScene implements Disposable {
     /** 本场景中加载失败、已用占位字体顶替的位图字体路径（相对 base）。 */
     public final Set<String> missingFonts = new LinkedHashSet<>();
     private final Map<Path, Disposable> assets = new HashMap<>();
+    private final Map<Path, Long> sourceTimes = new java.util.LinkedHashMap<>();
+
+    public Map<Path, Long> sourceTimes() {
+        return Collections.unmodifiableMap(sourceTimes);
+    }
+
+    private void observe(Path path) {
+        sourceTimes.computeIfAbsent(path.toAbsolutePath().normalize(), LayoutWatch::stamp);
+    }
+
+    private void observe(Texture texture) {
+        if (texture.getTextureData() instanceof com.badlogic.gdx.graphics.glutils.FileTextureData) {
+            com.badlogic.gdx.graphics.glutils.FileTextureData data =
+                    (com.badlogic.gdx.graphics.glutils.FileTextureData) texture.getTextureData();
+            observe(data.getFileHandle().file().toPath());
+        }
+    }
     private final Set<Disposable> extras = Collections.newSetFromMap(new IdentityHashMap<Disposable, Boolean>());
     private BitmapFont fallbackFont;
     private Texture fallbackTexture;
@@ -60,13 +78,17 @@ public final class PreviewScene implements Disposable {
     }
 
     public void create() {
-        //如果没有cocos文件,就创建一个Root
-        if (doc.file == null) {
+        sourceTimes.clear();
+        warnings.clear();
+        missingFonts.clear();
+        // 恢复草稿也没有原始文件，但必须解析完整子树；只有空白画布可以直接创建根。
+        if (doc.file == null && doc.root.children.isEmpty()) {
             root = new Group();
             root.setSize(doc.width, doc.height);
             bind(doc.root, root);
         } else {
-            Loader loader = new Loader();
+            Path path = doc.file == null ? base.resolve("recovery.json") : doc.file;
+            Loader loader = new Loader(memoryFile(doc, path), doc);
             root = loader.createGroup();
             if (root == null) {
                 throw new IllegalArgumentException("没有可显示的根节点");
@@ -88,6 +110,7 @@ public final class PreviewScene implements Disposable {
         FileHandle file = new FileHandle(key.toFile());
         Disposable loaded = assets.get(key);
         if (loaded == null) {
+            observe(key);
             if (name == null) {
                 loaded = new Texture(file);
             } else if (file.extension().equalsIgnoreCase("plist")) {
@@ -96,6 +119,10 @@ public final class PreviewScene implements Disposable {
                 loaded = new TextureAtlas(file);
             }
             assets.put(key, loaded);
+            if (loaded instanceof TextureAtlas)
+                for (Texture t : ((TextureAtlas)loaded).getTextures()) observe(t);
+            if (loaded instanceof PlistAtlas)
+                for (Texture t : ((PlistAtlas)loaded).getTextures()) observe(t);
         }
         if (loaded instanceof Texture) {
             return new TextureRegion((Texture) loaded);
@@ -112,7 +139,12 @@ public final class PreviewScene implements Disposable {
 
     public BitmapFont font(Path file) {
         try {
-            BitmapFont font = (BitmapFont) assets.computeIfAbsent(file.normalize(), p -> new BitmapFont(new FileHandle(p.toFile())));
+            BitmapFont font = (BitmapFont) assets.computeIfAbsent(file.normalize(), p -> {
+                observe(p);
+                BitmapFont loaded = new BitmapFont(new FileHandle(p.toFile()));
+                for (TextureRegion page : loaded.getRegions()) observe(page.getTexture());
+                return loaded;
+            });
             font.setUseIntegerPositions(false);
             font.getData().ascent = 0;
             font.getData().capHeight = font.getData().lineHeight;
@@ -252,18 +284,33 @@ public final class PreviewScene implements Disposable {
     }
 
     public Node instantiate(Path file, Node parent) throws java.io.IOException {
-        LayoutDocument copy = Prefab.load(file, doc, base, parent);
-        Node node = copy.root.children.get(0);
+        return instantiate(Prefab.load(file, doc, base, parent), file, parent);
+    }
+
+    public Node duplicate(Node source) {
+        return instantiate(Prefab.duplicate(source, doc), base.resolve("duplicate.json"), source.parent);
+    }
+
+    public Node paste(Prefab.Clipboard clipboard, int at, Node parent) {
+        return instantiate(clipboard.materialize(at, doc, base, parent), base.resolve("paste.json"), parent);
+    }
+
+    // 解析同一份快照，防止后台读 JSON 到 GL 创建场景之间磁盘再次被修改。
+    private static FileHandle memoryFile(LayoutDocument copy, Path file) {
         String json = copy.json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json);
-        FileHandle memory = new FileHandle(file.toFile()) {
+        return new FileHandle(file.toFile()) {
             @Override
             public String readString(String charset) {
                 return json;
             }
         };
+    }
+
+    private Node instantiate(LayoutDocument copy, Path file, Node parent) {
+        Node node = copy.root.children.get(0);
         Group wrapper;
         try {
-            wrapper = new Loader(memory, copy).createGroup();
+            wrapper = new Loader(memoryFile(copy, file), copy).createGroup();
         } catch (RuntimeException ex) {
             Prefab.walk(copy.root, n -> nodes.remove(actors.remove(n)));
             throw ex;
@@ -280,6 +327,14 @@ public final class PreviewScene implements Disposable {
         doc.attach(node);
         ((Group) actors.get(parent)).addActor(actor);
         return node;
+    }
+
+    /** 仅用于没有撤销记录的后台页。保留文档，重新显示时按同一份 JSON 构造 Actor。 */
+    void releasePreview() {
+        dispose();
+        actors.clear();
+        nodes.clear();
+        root = null;
     }
 
     @Override
@@ -302,10 +357,6 @@ public final class PreviewScene implements Disposable {
         private final Map<ObjectData, Node> source = new IdentityHashMap<>();
         /** 当前正在解析的节点，用于把字体警告归到具体节点名下。 */
         private ObjectData parsing;
-
-        public Loader() {
-            this(new FileHandle(doc.file.toFile()), doc);
-        }
 
         public Loader(FileHandle file, LayoutDocument sourceDoc) {
             super(file);
@@ -365,6 +416,7 @@ public final class PreviewScene implements Disposable {
             if (f == null || f.Path == null || f.Path.isEmpty()) return null;
             boolean single = f.Plist == null || f.Plist.isEmpty();
             Path path = base.resolve(single ? f.Path : f.Plist).normalize();
+            observe(path);
             if (!java.nio.file.Files.isRegularFile(path))
                 throw new IllegalArgumentException("文件不存在  " + path);
             return region(path, single ? null : f.Path.replace(".png", ""));

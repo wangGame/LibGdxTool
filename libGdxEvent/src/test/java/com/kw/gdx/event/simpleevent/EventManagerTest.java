@@ -9,6 +9,9 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 
 public class EventManagerTest {
+    /**
+     * 保存接收到的参数
+     */
     private static class RecordingListener extends EventListener<String> {
         final List<String> received = new ArrayList<String>();
         float updated;
@@ -25,12 +28,15 @@ public class EventManagerTest {
     @Test
     public void addSubmitAndRemoveListener() {
         EventManager bus = EventManager.createScoped();
+        //校验是否会重复添加同一个对象  注意不是一个监听  而是同一对象
         RecordingListener listener = new RecordingListener();
         bus.addEventListener("coin", listener);
         bus.addEventListener("coin", listener);
+        //校验个数
         assertEquals(1, bus.getListenerCount("coin"));
-
+        //发送参数
         bus.submit("coin", "+10");
+        //参数值
         assertEquals(Arrays.asList("+10"), listener.received);
 
         bus.removeEventListener("coin", listener);

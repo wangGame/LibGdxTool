@@ -2,6 +2,9 @@ apply plugin: "java"
 group='com.github.wangGame'
 
 sourceSets.main.java.srcDirs = [ "src/" ]
+// src/ 同时包含单元测试目录 src/test/java，需从主源码集中排除，
+// 否则 :desktop:compileJava 会拿主 classpath（无 JUnit）去编译测试类
+sourceSets.main.java.exclude 'test/**'
 sourceSets.main.resources.srcDirs = ["../android/assets"]
 sourceCompatibility = 1.8
 
@@ -54,7 +57,11 @@ dependencies {
     implementation files("libs/method-time-desktop-agent-1.1.0.jar")
 
     implementation project(":libGdxLib3D")
-    implementation 'junit:junit:4.12'
+//    testImplementation 'junit:junit:4.12'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+//    参数化测试
+    testImplementation 'org.junit.jupiter:junit-jupiter-params:5.10.2'
+    testImplementation 'org.mockito:mockito-core:5.12.0'
     implementation "com.badlogicgames.gdx:gdx-freetype-platform:1.9.8:natives-desktop"
     implementation "com.badlogicgames.gdx:gdx-freetype:1.9.8"
     implementation 'com.squareup.okhttp3:okhttp:4.9.3'
@@ -69,6 +76,13 @@ dependencies {
     implementation group: 'com.badlogicgames.gdx', name: 'gdx-backend-lwjgl', version: '1.13.1'
     implementation project(':core')
     implementation "com.github.mgsx-dev.gdx-gltf:gltf:-SNAPSHOT"
+}
+
+/**
+ * junit 4.x 不新颖，5.x需要
+ */
+test {
+    useJUnitPlatform()
 }
 
 tasks.register('inspect', JavaExec) {

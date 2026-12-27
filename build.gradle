@@ -96,7 +96,7 @@ gradle.projectsEvaluated {
 subprojects {
     // Share JUnit across modules that support unit tests.
     configurations.matching { it.name == 'testImplementation' }.configureEach {
-        project.dependencies.add(name, 'junit:junit:4.13.2')
+        project.dependencies.add(name,'org.junit.jupiter:junit-jupiter:5.10.2')
     }
 
     // Publish Java modules as Maven artifacts.
