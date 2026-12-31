@@ -17,6 +17,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -265,39 +267,56 @@ public final class AtlasManifest {
      * 单图原文件保留，便于撤销 / 其他布局继续使用。
      */
     public static AddResult add(Path manifestFile, Path sourceFile, Path assetRoot) throws IOException {
+        return addAll(manifestFile, Collections.singletonList(sourceFile), assetRoot).get(0);
+    }
+
+    /** 单次拖入的图片先全部检查，再统一打包；已有条目保留原子图名。 */
+    public static List<AddResult> addAll(Path manifestFile, List<Path> sources, Path assetRoot) throws IOException {
         Atlas atlas = read(manifestFile);
         Path manifest = atlas.file;
-        Path source = abs(sourceFile);
-        if (!Files.isRegularFile(source)) throw new IOException("单图不存在  " + source);
-        String lower = source.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (!(lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")))
-            throw new IOException("只能把单图（png / jpg）合入合图  " + source.getFileName());
-        for (Entry entry : atlas.entries) {
-            if (sourceFor(atlas, entry).equals(source)) {
-                Atlas current = read(manifest);
-                return new AddResult(current, entry, false, 0, 0);
-            }
-        }
         Path root = assetRoot == null ? manifest.getParent() : abs(assetRoot);
-        String region = regionName(root, source);
-        Set<String> used = new HashSet<>();
-        for (Entry entry : atlas.entries) used.add(entry.region);
-        if (used.contains(region)) {
-            int n = 2;
-            while (used.contains(region + "_" + n)) n++;
-            region = region + "_" + n;
-        }
-        Entry added = new Entry(relative(manifest.getParent(), source), region);
         List<Entry> next = new ArrayList<>(atlas.entries);
-        next.add(added);
-        Packed packed = pack(manifest, atlas, next);
-        byte[] manifestBytes = manifestBytes(relative(manifest.getParent(), atlas.plist),
-                relative(manifest.getParent(), atlas.page), next);
-        writeAtomic(atlas.page, packed.page);
-        writeAtomic(atlas.plist, packed.plist);
-        writeAtomic(manifest, manifestBytes);
-        Atlas updated = new Atlas(manifest, atlas.plist, atlas.page, next);
-        return new AddResult(updated, added, true, packed.width, packed.height);
+        Map<Path, Entry> known = new HashMap<>();
+        Set<String> used = new HashSet<>();
+        for (Entry entry : atlas.entries) {
+            known.put(sourceFor(atlas, entry), entry);
+            used.add(entry.region);
+        }
+        List<Entry> requested = new ArrayList<>();
+        Set<Entry> added = new HashSet<>();
+        for (Path file : sources) {
+            Path source = abs(file);
+            if (!Files.isRegularFile(source)) throw new IOException("单图不存在  " + source);
+            String lower = source.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (!(lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")))
+                throw new IOException("只能把单图（png / jpg）合入合图  " + source.getFileName());
+            if (source.equals(atlas.page)) throw new IOException("不能把合图贴图加入自身");
+            Entry entry = known.get(source);
+            if (entry == null) {
+                String stem = regionName(root, source), region = stem;
+                for (int n = 2; !used.add(region); n++) region = stem + "_" + n;
+                entry = new Entry(relative(manifest.getParent(), source), region);
+                next.add(entry);
+                added.add(entry);
+                known.put(source, entry);
+            }
+            requested.add(entry);
+        }
+        int width = 0, height = 0;
+        if (!added.isEmpty()) {
+            Packed packed = pack(manifest, atlas, next);
+            byte[] manifestBytes = manifestBytes(relative(manifest.getParent(), atlas.plist),
+                    relative(manifest.getParent(), atlas.page), next);
+            writeAtomic(atlas.page, packed.page);
+            writeAtomic(atlas.plist, packed.plist);
+            writeAtomic(manifest, manifestBytes);
+            atlas = new Atlas(manifest, atlas.plist, atlas.page, next);
+            width = packed.width;
+            height = packed.height;
+        }
+        List<AddResult> result = new ArrayList<>();
+        for (Entry entry : requested) result.add(new AddResult(atlas, entry, added.remove(entry), width, height));
+        return result;
     }
 
     /**

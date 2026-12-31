@@ -162,6 +162,7 @@ public final class Library extends JPanel {
     private final ResourceTree navigation = new ResourceTree(this::browse);
     private final Consumer<Path> newAtlas;
     private final BiConsumer<Path, AssetIndex.Art> addToAtlas;
+    public BiConsumer<Path, List<AssetIndex.Art>> addManyToAtlas;
     private final BiConsumer<Path, String> removeFromAtlas;
     private final Consumer<Path> newFolder;
     private final Consumer<Path> removeFolder;
@@ -420,7 +421,7 @@ public final class Library extends JPanel {
                 }
                 e.acceptDrop(DnDConstants.ACTION_COPY);
                 try {
-                    for (AssetIndex.Art art : arts) addToAtlas.accept(target, art);
+                    dropOnAtlas(target, arts);
                     e.dropComplete(true);
                 } catch (RuntimeException ex) {
                     status.accept("合入合图失败  " + ex.getMessage());
@@ -549,7 +550,7 @@ public final class Library extends JPanel {
                 }
                 e.acceptDrop(DnDConstants.ACTION_COPY);
                 try {
-                    for (AssetIndex.Art art : arts) addToAtlas.accept(target, art);
+                    dropOnAtlas(target, arts);
                     e.dropComplete(true);
                 } catch (RuntimeException ex) {
                     status.accept("合入合图失败  " + ex.getMessage());
@@ -594,6 +595,11 @@ public final class Library extends JPanel {
         actions.setToolTipText("拖单图或整个文件夹到合图，Shift / Ctrl 可多选。目录重命名用 F2");
         foot.add(actions, BorderLayout.CENTER);
         add(foot, BorderLayout.SOUTH);
+    }
+
+    private void dropOnAtlas(Path target, List<AssetIndex.Art> arts) {
+        if (addManyToAtlas != null && arts.size() > 1) addManyToAtlas.accept(target, arts);
+        else for (AssetIndex.Art art : arts) addToAtlas.accept(target, art);
     }
 
     /** 列表 / 目录树中的可编辑合图文件（.atlas.json）绝对路径；其他条目返回 null。 */
@@ -890,6 +896,17 @@ public final class Library extends JPanel {
     /** 资源列表右键：新建文件夹、在系统文件管理器中定位、复制完整路径；可编辑合图可移除子图。 */
     public BiConsumer<Path, String> findReferences;
     public Consumer<AssetIndex.Art> batchReplace;
+    public Consumer<Path> syncAtlas;
+
+    private JMenuItem syncAtlasItem(java.util.function.Supplier<Object> selection) {
+        JMenuItem item = new JMenuItem("将布局单图切换到此合图…");
+        item.setToolTipText("按合图清单匹配整个项目中的单图，预览后选择要修改的布局");
+        item.addActionListener(e -> {
+            Path manifest = editableAtlas(index, selection.get());
+            if (manifest != null && syncAtlas != null) syncAtlas.accept(manifest);
+        });
+        return item;
+    }
 
     private void references(Object value) {
         if (findReferences == null) return;
@@ -928,6 +945,8 @@ public final class Library extends JPanel {
         menu.add(copy);
         menu.add(references);
         menu.add(replace);
+        JMenuItem sync = syncAtlasItem(list::getSelectedValue);
+        menu.add(sync);
         menu.add(star);
         menu.add(newFolderItem);
         menu.add(deleteFileItem);
@@ -970,6 +989,7 @@ public final class Library extends JPanel {
                 removeRegion.setText(region ? "从合图移除  " + art.region : "从合图移除");
 
                 Path card = !many && value instanceof Path ? atlasTarget(index, value) : null;
+                sync.setVisible(card != null && syncAtlas != null);
                 fillRemoveMenu(removeItems, card);
             }
 
@@ -1015,6 +1035,8 @@ public final class Library extends JPanel {
         JMenuItem references = new JMenuItem("查找资源引用…");
         references.addActionListener(e -> references(treeKey()));
         menu.add(references);
+        JMenuItem sync = syncAtlasItem(this::treeKey);
+        menu.add(sync);
         JMenuItem removeFolderItem = new JMenuItem("删除空文件夹");
         JMenu removeItems = new JMenu("移除合图图片");
         menu.add(reveal);
@@ -1028,6 +1050,7 @@ public final class Library extends JPanel {
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
                 Object key = treeKey();
                 Path file = resourceFile(index, key);
+                sync.setVisible(syncAtlas != null && editableAtlas(index, key) != null);
                 references.setVisible(findReferences != null && file != null && !Files.isDirectory(file));
                 reveal.setEnabled(file != null);
                 if (file == null) reveal.setText("在资源管理器中显示");

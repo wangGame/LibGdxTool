@@ -361,6 +361,8 @@ public final class LayoutStudio extends JFrame {
                 }, this::deleteResourceFile, this::renameAssetFolder, this::ninePatchExport);
         library.findReferences = this::findReferences;
         library.batchReplace = this::batchReplace;
+        library.syncAtlas = manifest -> replaceImages(null, manifest);
+        library.addManyToAtlas = this::addImagesToAtlas;
 
         JPanel main = panel(BACK, 1);
 
@@ -2240,7 +2242,7 @@ public final class LayoutStudio extends JFrame {
                 sheet.close();
                 library.open(index);
                 library.reveal(rel);
-                message("已创建合图文件  " + rel + "    ·    把「单图」拖到合图文件上即可合成");
+                message("已创建合图文件  " + rel + "    ·    拖入单图后，右键合图可切换其他布局的引用");
             } catch (Exception ex) {
                 sheet.note(ex.getMessage() == null ? ex.toString() : ex.getMessage(), true);
             }
@@ -2263,82 +2265,84 @@ public final class LayoutStudio extends JFrame {
      * 若当前打开了布局，GL 线程里把引用该单图的图片节点切换到合图子图（History 可撤销）。
      */
     private void addSingleToAtlas(Path manifest, AssetIndex.Art art) {
-        if (loading || index == null || manifest == null || art == null) return;
-        if (art.region != null || !art.texture() || !Files.isRegularFile(art.file)) {
-            warning("只能把「单图」拖进合图文件；合图中的子图保持现状");
-            return;
-        }
-        boolean canRebind = file != null && board.scene != null && !board.blocked;
-        if (canRebind && !ready()) return;
-        AtlasManifest.AddResult result;
-        try {
-            result = AtlasManifest.add(manifest, art.file, index.root);
-        } catch (Exception ex) {
-            warning("合入合图失败    " + ex.getMessage());
-            return;
-        }
-        index.invalidateTextures();
-        Path rel = index.root.relativize(manifest.toAbsolutePath().normalize());
-        library.atlasUpdated(rel);
-        if (!result.added) {
-            message(art.file.getFileName() + " 已在合图 " + manifest.getFileName() + " 中    ·    子图 " + result.entry.region);
-            return;
-        }
-        String summary = "已合入 " + art.file.getFileName() + " → " + manifest.getFileName()
-                + "    ·    子图 " + result.entry.region + "    ·    " + result.width + " × " + result.height;
-        if (!canRebind) {
-            message(summary);
-            return;
-        }
-        PreviewScene current = board.scene;
-        board.finish(true);
-        board.enqueue(() -> {
-            if (board.scene != current) return;
-            try {
-                int count = rebindSingleToAtlas(current, result, art.file);
-                board.committed.run();
-                message(summary + (count > 0
-                        ? "    ·    当前布局 " + count + " 个单图节点已改用合图（Ctrl+Z 可撤销）"
-                        : "    ·    当前布局没有引用该单图的节点"));
-            } catch (RuntimeException ex) {
-                warning("合图已生成，但当前布局引用切换失败    " + ex.getMessage());
-            }
-        });
+        addImagesToAtlas(manifest, Collections.singletonList(art));
     }
 
-    /** 在当前布局里把引用该单图的图片节点切换到新合图子图，并保留可撤销记录。 */
-    private int rebindSingleToAtlas(PreviewScene scene, AtlasManifest.AddResult result, Path sourceFile) {
-        AssetIndex.Art target = null;
-        for (AssetIndex.Art region : AssetIndex.regions(result.atlas.plist)) {
-            if (result.entry.region.equals(region.region)) {
-                target = region;
-                break;
-            }
-        }
-        if (target == null) throw new IllegalArgumentException("生成的合图中找不到子图 " + result.entry.region);
-        scene.invalidateAtlas(result.atlas.plist);
-        final AssetIndex.Art regionArt = target;
-        String expected = AssetIndex.relative(scene.base, sourceFile);
-        List<Node> nodes = new ArrayList<>();
-        Prefab.walk(scene.doc.root, n -> {
-            if (!(scene.actors.get(n) instanceof com.badlogic.gdx.scenes.scene2d.ui.Image)) return;
-            JsonValue data = n.data.get("FileData");
-            if (data == null || !data.isObject()) return;
-            if (!AssetIndex.normalizePath(data.getString("Plist", "")).isEmpty()) return;
-            if (AssetIndex.normalizePath(data.getString("Path", "")).equals(expected)) nodes.add(n);
-        });
-        if (nodes.isEmpty()) return 0;
-        board.history.together(nodes.get(0), false, () -> {
-            for (Node node : nodes) Artwork.replaceTexture(scene, board.history, node, regionArt);
-        });
-        return nodes.size();
+    private void addImagesToAtlas(Path manifest, List<AssetIndex.Art> images) {
+        addImagesToAtlas(manifest, images, "");
     }
 
-    /**
-     * 从可编辑合图文件（.atlas.json）移除一个子图并重新打包剩余子图。
-     * 当前布局中引用该子图的图片节点会切回原单图（不写入撤销栈，标记布局未保存）；
-     * 原单图文件与其他子图保持不动。
-     */
+    private void addImagesToAtlas(Path manifest, List<AssetIndex.Art> images, String suffix) {
+        if (loading || board.blocked || index == null || manifest == null || images.isEmpty()) return;
+        if (file != null && !ready()) return;
+        Path root = index.root;
+        Set<Path> sources = new LinkedHashSet<>();
+        for (AssetIndex.Art art : images) {
+            if (art == null || art.region != null || !art.texture() || !art.file.toAbsolutePath().normalize().startsWith(root)) {
+                warning("请使用当前项目的单图");
+                return;
+            }
+            sources.add(art.file.toAbsolutePath().normalize());
+        }
+        rememberTab();
+        LayoutTab current = activeTab;
+        board.blocked = loading = true;
+        message("正在合并 " + sources.size() + " 张图片…");
+        new SwingWorker<Map<Path, AssetIndex.Art>, Void>() {
+            String summary;
+            boolean repacked;
+
+            @Override protected Map<Path, AssetIndex.Art> doInBackground() throws IOException {
+                List<AtlasManifest.AddResult> results = AtlasManifest.addAll(manifest, new ArrayList<>(sources), root);
+                long added = results.stream().filter(item -> item.added).count();
+                repacked = added != 0;
+                summary = manifest.getFileName() + "    ·    新增 " + added + " 张，已有 "
+                        + (sources.size() - added) + " 张" + suffix;
+                Map<Path, AssetIndex.Art> frames = TextureBatch.atlasSources(root, manifest);
+                frames.keySet().retainAll(sources);
+                return frames;
+            }
+
+            @Override protected void done() {
+                boolean queued = false;
+                try {
+                    Map<Path, AssetIndex.Art> frames = get();
+                    index.invalidateTextures();
+                    library.atlasUpdated(root.relativize(manifest.toAbsolutePath().normalize()));
+                    if (current == null || activeTab != current) {
+                        message(summary);
+                        return;
+                    }
+                    TextureBatch row = new TextureBatch(root, current, null, null, frames);
+                    if (row.nodes.isEmpty()) {
+                        message(summary + "    ·    右键合图可切换其他布局的引用"
+                                + (row.locked == 0 ? "" : "    ·    跳过 " + row.locked + " 个锁定节点"));
+                        return;
+                    }
+                    board.enqueue(() -> {
+                        try {
+                            row.validateAtlas();
+                            if (repacked) row.scene.invalidateAtlas(frames.values().iterator().next().file);
+                            row.apply(null, board, LayoutStudio.this::warning);
+                            board.committed.run();
+                            message(summary + "    ·    当前布局已切换 " + row.nodes.size()
+                                    + " 处引用，Ctrl+Z 撤销    ·    右键合图可切换其他布局");
+                        } catch (RuntimeException ex) {
+                            warning("合图已生成，当前布局引用未切换    " + ex.getMessage());
+                        } finally { board.blocked = loading = false; }
+                    });
+                    queued = true;
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+                    warning((repacked ? "合图已生成，切换引用失败    " : "合入合图失败    ") + cause.getMessage());
+                } finally {
+                    if (!queued) board.blocked = loading = false;
+                }
+            }
+        }.execute();
+    }
+
+    /** 移除子图并重新打包，当前布局中的目标引用恢复为单图。 */
     private void removeFromAtlas(Path manifestFile, String region) {
         if (loading || index == null || manifestFile == null || region == null || region.isEmpty()) return;
         Path manifest = manifestFile.toAbsolutePath().normalize();
@@ -3916,30 +3920,41 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void batchReplace(AssetIndex.Art source) {
-        if (index == null || !source.texture() || board.device != null || !ready()) return;
+        if (source != null && source.texture()) replaceImages(source, null);
+    }
+
+    private void replaceImages(AssetIndex.Art source, Path manifest) {
+        if (index == null || board.blocked || !ready()) return;
+        if (board.device != null) {
+            warning("请先退出分辨率预览，再切换图片引用");
+            return;
+        }
         rememberTab();
         Path root = index.root;
         List<Path> files = new ArrayList<>(index.files);
         List<Path> remaining = new ArrayList<>(index.layouts);
         List<TextureBatch> rows = new ArrayList<>();
-        for (LayoutTab tab : tabs) {
+        List<LayoutTab> openTabs = new ArrayList<>(tabs);
+        for (LayoutTab tab : openTabs) {
             if (tab.file.path != null && tab.file.path.startsWith(root))
                 remaining.remove(root.relativize(tab.file.path));
-            rows.add(new TextureBatch(root, tab, null, source));
         }
         board.blocked = loading = true;
-        message("正在查找可替换的图片…");
+        message(manifest == null ? "正在查找可替换的图片…" : "正在匹配各布局中的单图引用…");
         new SwingWorker<List<AssetIndex.Art>, Void>() {
             final List<String> errors = new ArrayList<>();
+            Map<Path, AssetIndex.Art> atlas;
 
-            @Override protected List<AssetIndex.Art> doInBackground() {
+            @Override protected List<AssetIndex.Art> doInBackground() throws IOException {
+                if (manifest != null) atlas = TextureBatch.atlasSources(root, manifest);
                 for (Path rel : remaining) {
                     try {
                         LayoutDocument doc = LayoutDocument.read(root.resolve(rel));
-                        TextureBatch match = new TextureBatch(root, null, doc, source);
+                        TextureBatch match = new TextureBatch(root, null, doc, source, atlas);
                         if (!match.nodes.isEmpty()) rows.add(match);
                     } catch (Exception e) { errors.add(rel + "    " + e.getMessage()); }
                 }
+                if (atlas != null) return Collections.emptyList();
                 List<AssetIndex.Art> choices = new ArrayList<>(AssetIndex.collectTextures(root, files));
                 choices.removeIf(art -> art.file.equals(source.file) && java.util.Objects.equals(art.region, source.region));
                 return choices;
@@ -3949,14 +3964,29 @@ public final class LayoutStudio extends JFrame {
                 boolean queued = false;
                 try {
                     List<AssetIndex.Art> choices = get();
+                    int at = 0;
+                    for (LayoutTab tab : openTabs) rows.add(at++, new TextureBatch(root, tab, null, source, atlas));
                     int lockedCount = rows.stream().mapToInt(row -> row.locked).sum();
                     rows.removeIf(row -> row.nodes.isEmpty());
                     String summary = "跳过 " + lockedCount + " 个锁定节点    ·    " + errors.size() + " 个文件读取失败";
-                    if (rows.isEmpty() || choices.isEmpty()) {
-                        String reason = (rows.isEmpty() ? "未找到可替换的图片节点" : "没有其他可用图片") + "    " + summary;
+                    if (rows.isEmpty() || (manifest == null && choices.isEmpty())) {
+                        String reason = (manifest != null ? "没有需要切换到该合图的单图引用"
+                                : rows.isEmpty() ? "未找到可替换的图片节点" : "没有其他可用图片") + "    " + summary;
                         warning(reason);
-                        if (!errors.isEmpty()) Dialogs.showContent(LayoutStudio.this, "批量替换图片", reason,
+                        if (!errors.isEmpty()) Dialogs.showContent(LayoutStudio.this,
+                                manifest == null ? "批量替换图片" : "切换合图引用", reason,
                                 AuditReport.page(errors), "关闭");
+                        return;
+                    }
+                    if (manifest != null) {
+                        List<TextureBatch> selected = TextureBatchDialog.confirmAtlas(LayoutStudio.this, root, manifest,
+                                rows, summary, errors);
+                        if (selected.isEmpty()) {
+                            message("已取消切换合图引用");
+                            return;
+                        }
+                        board.enqueue(() -> applyBatch(selected, null));
+                        queued = true;
                         return;
                     }
                     TextureBatchDialog dialog = new TextureBatchDialog(root, choices, rows);
@@ -3969,7 +3999,8 @@ public final class LayoutStudio extends JFrame {
                     board.enqueue(() -> applyBatch(selected, target));
                     queued = true;
                 } catch (Exception e) {
-                    warning("批量替换失败    " + e.getMessage());
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    warning("批量替换失败    " + cause.getMessage());
                 } finally {
                     if (!queued) board.blocked = loading = false;
                 }
@@ -3984,14 +4015,22 @@ public final class LayoutStudio extends JFrame {
             // 只解码目标图，提前检查所有九宫格，避免在替换到一半时才发现尺寸不兼容。
             PreviewScene probe = new PreviewScene(board.scene.doc, board.scene.base);
             try {
-                com.badlogic.gdx.graphics.g2d.TextureRegion region = probe.textureRegion(target);
+                com.badlogic.gdx.graphics.g2d.TextureRegion region = target == null ? null : probe.textureRegion(target);
+                Set<AssetIndex.Art> checked = new HashSet<>();
                 for (TextureBatch row : selected) {
                     current = row;
-                    row.validate(region.getRegionWidth(), region.getRegionHeight());
+                    if (region != null) row.validate(region.getRegionWidth(), region.getRegionHeight());
+                    else {
+                        for (AssetIndex.Art frame : row.regions().values())
+                            if (checked.add(frame)) probe.textureRegion(frame);
+                        row.validateAtlas();
+                    }
                 }
             } finally { probe.dispose(); }
             for (TextureBatch row : selected) {
                 current = row;
+                if (target == null && row.scene.root != null)
+                    row.scene.invalidateAtlas(row.regions().values().iterator().next().file);
                 LayoutTab tab = row.apply(target, board, this::warning);
                 if (row.open == null) tabs.add(tab);
                 changed++;
@@ -4362,21 +4401,17 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         Path folder = target.getParent() == null || !Files.isDirectory(target.getParent()) ? index.root : target.getParent();
-        // 合图支持从资源管理器拖整个目录：递归展开目录里的图片后逐张合入
+        // 目录展开后一次打包，避免反复读取、写出整张图集。
         ImageImport.Result result = importDropped(ImageImport.expandDirectories(files), folder);
         if (result == null) return;
         if (result.items.isEmpty()) {
             warnImportEmpty(result);
             return;
         }
-        for (ImageImport.Item item : result.items) {
-            AssetIndex.Art art = new AssetIndex.Art(item.target, item.target, null, 0, 0, 0, 0, false);
-            addSingleToAtlas(target, art);
-        }
-        if (result.items.size() > 1)
-            message("已合入 " + result.items.size() + " 张图片 → " + target.getFileName() + skippedSuffix(result));
-        else if (!result.skipped.isEmpty())
-            message(status.getText() + skippedSuffix(result));
+        List<AssetIndex.Art> images = new ArrayList<>();
+        for (ImageImport.Item item : result.items)
+            images.add(new AssetIndex.Art(item.target, item.target, null, 0, 0, 0, 0, false));
+        addImagesToAtlas(target, images, skippedSuffix(result));
     }
 
     // 把资源面板拖入的图片 / Group 插入当前布局；图片一律新增节点，不替换已有节点。

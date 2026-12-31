@@ -78,4 +78,44 @@ final class TextureBatchDialog {
     }
 
     List<TextureBatch> selected() { return layouts.getSelectedValuesList(); }
+
+    static List<TextureBatch> confirmAtlas(Component parent, Path root, Path manifest, List<TextureBatch> rows,
+                                           String summary, List<String> errors) {
+        JList<TextureBatch> layouts = new JList<>(rows.toArray(new TextureBatch[0]));
+        Style.list(layouts);
+        JList<String> links = new JList<>();
+        Style.list(links);
+        JLabel count = Style.label("", Style.BOLD, Style.MINT);
+        layouts.addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            List<TextureBatch> selected = layouts.getSelectedValuesList();
+            java.util.Set<String> paths = new java.util.TreeSet<>();
+            for (TextureBatch row : selected) {
+                row.regions().forEach((node, frame) -> {
+                    String path = node.data.get("FileData").getString("Path", "");
+                    paths.add(AssetIndex.relative(root, row.scene.base.resolve(AssetIndex.normalizePath(path)))
+                            + "    →    " + AssetIndex.relative(root, frame.file) + "    /    " + frame.region + ".png");
+                });
+            }
+            links.setListData(paths.toArray(new String[0]));
+            count.setText("已选 " + selected.size() + " 个布局    ·    " + paths.size() + " 张单图    ·    "
+                    + selected.stream().mapToInt(row -> row.nodes.size()).sum() + " 处引用");
+        });
+        layouts.setSelectionInterval(0, rows.size() - 1);
+        JScrollPane pages = Style.scroll(layouts), images = Style.scroll(links);
+        pages.setPreferredSize(new Dimension(615, 162));
+        images.setPreferredSize(new Dimension(615, 142));
+        JLabel details = Style.label(summary, Style.SMALL, Style.DIM);
+        JButton issues = Style.button("查看失败文件", () -> Dialogs.showContent(parent, "未能检查的布局",
+                manifest.getFileName().toString(), AuditReport.page(errors), "关闭"));
+        JPanel form = Dialogs.column(Style.label("选择布局    ·    Ctrl / Shift 多选", Style.SMALL, Style.DIM),
+                pages, count, images, errors.isEmpty() ? details : Style.row(details, issues),
+                Style.label("保留原图。每个布局可单独撤销，确认后按 Ctrl + Alt + S 保存全部修改。", Style.SMALL, Style.GOLD));
+        while (Dialogs.choose(parent, "将布局单图切换到此合图", "    " + manifest.getFileName() + "    ", form,
+                new String[]{"切换所选布局", "取消"}, 0) == 0) {
+            if (!layouts.isSelectionEmpty()) return layouts.getSelectedValuesList();
+            count.setText("请选择至少一个布局");
+        }
+        return java.util.Collections.emptyList();
+    }
 }
