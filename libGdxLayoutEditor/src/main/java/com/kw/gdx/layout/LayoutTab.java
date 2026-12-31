@@ -19,6 +19,8 @@ final class LayoutTab implements LayoutTabs.Item {
     final LayoutFile file;
     final AutoSave drafts;
     final Set<Node> locked = new HashSet<>(), expanded = new HashSet<>();
+    final Set<Node> fullExpanded = new HashSet<>();
+    int fullTreeY;
     private final String untitled;
     Board.Page page;
     LayoutWatch.Change change;
@@ -42,6 +44,9 @@ final class LayoutTab implements LayoutTabs.Item {
 
     public boolean dirty() { return page.history.dirty(); }
     public boolean changed() { return change != null; }
+
+    Set<Node> layoutExpanded() { return page.isolated() ? fullExpanded : expanded; }
+    int layoutTreeY() { return page.isolated() ? fullTreeY : treeY; }
 
     boolean pristine() {
         return !dirty() && !page.history.canUndo() && !page.history.canRedo();

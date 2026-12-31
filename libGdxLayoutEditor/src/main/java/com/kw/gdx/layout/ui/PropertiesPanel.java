@@ -86,8 +86,7 @@ public final class PropertiesPanel extends JPanel {
             ay = compactField(),
             tint = compactField();
     private final JCheckBox visible = check("可见"), touch = check("触摸");
-    /** 代码生成标记按钮：切换当前节点是否生成动画调用 / 空点击回调。 */
-    public final JButton genAnim = button("加动画调用"), genListen = button("加点击监听");
+    public final JButton genAnim = button("加动画调用"), genListen = button("事件绑定…");
     private final JButton[] pivots = new JButton[9];
     private final JTextField[] inputs = {name, x, y, w, h, sx, sy, angle, ax, ay, tint, text};
     private final JPanel words = line("文字", text);
@@ -127,7 +126,7 @@ public final class PropertiesPanel extends JPanel {
     public java.util.function.Consumer<AssetIndex.Art> textureDrop = art -> { };
     /** 「定位」按钮：把当前图片节点的纹理定位到资源面板。由外部注入（需要 AssetIndex）。 */
     public java.util.function.Consumer<Node> textureLocate = node -> { };
-    /** 代码生成标记切换回调，参数为当前节点与标记类型（CodeGenMarks.ANIMATION / LISTENER）。 */
+    /** 代码生成标记及事件配置。 */
     public java.util.function.BiConsumer<Node, String> codeGenToggle = (n, kind) -> { };
     private BigDecimal step;
     private JTextField wheelTarget;
@@ -215,9 +214,9 @@ public final class PropertiesPanel extends JPanel {
         // 代码生成标记：只影响「生成代码」输出，不改动节点外观 / 运行时。
         JPanel codeGen = panel(PANEL, 2);
         genAnim.setToolTipText("标记当前节点：生成代码时输出该节点动画的 addAction 调用（需在动画面板配置动画）");
-        genListen.setToolTipText("标记当前节点：生成代码时输出空的点击事件回调，业务在 TODO 处补充");
+        genListen.setToolTipText("配置点击、按下、松开和节点引用");
         genAnim.addActionListener(e -> codeGenToggle.accept(node, CodeGenMarks.ANIMATION));
-        genListen.addActionListener(e -> codeGenToggle.accept(node, CodeGenMarks.LISTENER));
+        genListen.addActionListener(e -> codeGenToggle.accept(node, CodeGenMarks.EVENTS));
         codeGen.add(row(label("生成代码", SMALL, DIM), genAnim, genListen));
         lines.add(codeGen);
         add(lines);
@@ -890,13 +889,14 @@ public final class PropertiesPanel extends JPanel {
         visible.setEnabled(editable);
         touch.setEnabled(editable);
         // 代码生成标记：选中态高亮，仅对非根节点可切换；跟随节点 data 持久化
-        boolean markedAnim = CodeGenMarks.animation(node), markedListen = CodeGenMarks.listener(node);
+        boolean markedAnim = CodeGenMarks.animation(node), markedListen = CodeGenMarks.hasEvents(node);
         genAnim.setEnabled(editable);
         genListen.setEnabled(editable);
         genAnim.setForeground(markedAnim ? GOLD : DIM);
-        genListen.setForeground(markedListen ? GOLD : DIM);
+        genListen.setForeground(markedListen ? MINT : CodeGenMarks.marked(node) ? GOLD : DIM);
+        genListen.setText(markedListen ? "已绑定事件…" : "事件绑定…");
         genAnim.setToolTipText((markedAnim ? "已标记 · " : "") + "生成代码时输出该节点动画的 addAction 调用（需在动画面板配置动画）");
-        genListen.setToolTipText((markedListen ? "已标记 · " : "") + "生成代码时输出空的点击事件回调，业务在 TODO 处补充");
+        genListen.setToolTipText("配置点击、按下、松开、显示隐藏、播放动画和 Actor 引用");
         String packed = ColorPicker.parseRgba("#" + p.rgba);
         swatch.setArgb(packed == null ? 0xFFFFFFFF : ColorPicker.argb(packed));
         swatch.setEnabled(editable);

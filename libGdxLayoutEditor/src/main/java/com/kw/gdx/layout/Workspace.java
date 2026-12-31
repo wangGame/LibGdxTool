@@ -48,17 +48,18 @@ final class Workspace {
             view.addChild("file", new JsonValue(path));
             if (tab == current) data.addChild("active", new JsonValue(path));
             Board.Page p = tab.page;
-            view.addChild("fit", new JsonValue(p.fitted));
-            view.addChild("scale", new JsonValue(p.scale));
-            view.addChild("x", new JsonValue(p.x));
-            view.addChild("y", new JsonValue(p.y));
-            view.addChild("treeY", new JsonValue(tab.treeY));
+            Board.Page camera = p.layoutView();
+            view.addChild("fit", new JsonValue(camera.fitted));
+            view.addChild("scale", new JsonValue(camera.scale));
+            view.addChild("x", new JsonValue(camera.x));
+            view.addChild("y", new JsonValue(camera.y));
+            view.addChild("treeY", new JsonValue(tab.layoutTreeY()));
             view.addChild("v", numbers(p.vertical));
             view.addChild("h", numbers(p.horizontal));
             view.addChild("selected", address(p.selected));
             view.addChild("multi", addresses(p.multi));
             view.addChild("locked", addresses(tab.locked));
-            view.addChild("expanded", addresses(tab.expanded));
+            view.addChild("expanded", addresses(tab.layoutExpanded()));
             pages.addChild(view);
         }
         return data;

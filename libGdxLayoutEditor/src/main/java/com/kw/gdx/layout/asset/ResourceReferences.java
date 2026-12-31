@@ -106,32 +106,20 @@ public final class ResourceReferences {
         return data.getString("Plist", "") + "\n" + data.getString("Path", "");
     }
 
-    public static final class Hit {
-        public final Path file;
+    public static final class Hit extends NodeTarget {
         public final boolean live;
-        public final String label, key, signature;
-        public final List<Integer> address;
+        public final String key, signature;
 
         public Hit(Path file, boolean live, String label, List<Integer> address, String key, String signature) {
-            this.file = file;
+            super(file, label, address);
             this.live = live;
-            this.label = label;
-            this.address = address;
             this.key = key;
             this.signature = signature;
         }
 
-        public Node locate(LayoutDocument doc) {
-            if (address == null) return null;
-            Node node = doc.root;
-            for (int i : address) {
-                if (i >= node.children.size()) return null;
-                node = node.children.get(i);
-            }
+        @Override protected boolean matches(Node node) {
             JsonValue data = node.data.get(key);
-            return data != null && signature.equals(signature(data)) ? node : null;
+            return data != null && signature.equals(signature(data));
         }
-
-        public String toString() { return label; }
     }
 }

@@ -12,6 +12,8 @@ application {
 }
 
 dependencies {
+    // 编辑器现有测试使用 JUnit 4 的 @Rule、TemporaryFolder 和 Assert。
+    testImplementation 'junit:junit:4.13.2'
     implementation project(':libGdxInspectorProtocol')
     implementation project(':libGdx')
     implementation project(':libGdxLib')

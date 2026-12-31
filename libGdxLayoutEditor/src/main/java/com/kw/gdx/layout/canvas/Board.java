@@ -1,5 +1,4 @@
 package com.kw.gdx.layout.canvas;
-import com.kw.gdx.layout.animation.AnimationPreview;
 import com.kw.gdx.layout.asset.AssetIndex;
 import com.kw.gdx.layout.canvas.Artwork;
 import com.kw.gdx.layout.canvas.DeviceFrame;
@@ -50,6 +49,8 @@ public final class Board extends ApplicationAdapter {
     private final java.util.Map<Node, Pose> companions = new java.util.LinkedHashMap<>();
     public PreviewScene scene;
     public Node selected;
+    private GroupScope scope;
+    private Page fullView;
     public Consumer<Node> toggle;
     public java.util.function.BiConsumer<List<Node>, Boolean> marquee;
     public Consumer<List<Node>> overlap;
@@ -104,7 +105,7 @@ public final class Board extends ApplicationAdapter {
     private List<Float> dragGuideTargets = Collections.emptyList(); // 拖动参考线时的吸附候选
     private int mouseX = -1, mouseY = -1; // GL 像素坐标，供标尺指针标记使用
     /** 独立的动画预览（离屏 FBO 渲染，不打断当前布局编辑；弹窗关闭后释放）。 */
-    private AnimationPreview animationPreview;
+    private OffscreenPreview activePreview;
 
     private final InputAdapter input = new InputAdapter() {
         public int lastX, lastY;
@@ -150,13 +151,15 @@ public final class Board extends ApplicationAdapter {
         @Override
         public boolean keyDown(int key) {
             if (key == Input.Keys.ESCAPE) {
+                boolean leave = scope != null && !blocked && !dragging() && panButton < 0 && dragGuideAxis < 0;
                 panButton = -1;
                 focusStart = zoomStart = 0;
                 cursor(Cursor.DEFAULT_CURSOR);
                 finish(false);
+                if (leave) shortcut.accept(key);
             } else if (key == Input.Keys.SPACE && gesture == null && panButton < 0) {
                 cursor(Cursor.HAND_CURSOR);
-            } else if ((key == Input.Keys.FORWARD_DEL || ctrl()) && !blocked && scene != null) {
+            } else if ((key == Input.Keys.F6 || key == Input.Keys.FORWARD_DEL || ctrl()) && !blocked && scene != null) {
                 shortcut.accept(key);
             } else if (key == Input.Keys.LEFT || key == Input.Keys.RIGHT || key == Input.Keys.UP || key == Input.Keys.DOWN) {
                 int step = shift() ? 10 : 1;
@@ -202,7 +205,7 @@ public final class Board extends ApplicationAdapter {
                     List<Node> nodes = enclosed(box(x, y));
                     if (marquee != null) marquee.accept(nodes, additive);
                 } else if (boxClick != null) toggle.accept(boxClick);
-                else if (!additive) selection.accept(scene.doc.root);
+                else if (!additive) selection.accept(editRoot());
                 boxClick = null;
                 cursor(Cursor.DEFAULT_CURSOR);
                 return true;
@@ -291,11 +294,11 @@ public final class Board extends ApplicationAdapter {
 
     /** 同级多选作为一次操作微调，不触发吸附，避免父子重复位移。 */
     void nudge(int dx, int dy) {
-        if (blocked || scene == null || selected == null || selected.parent == null ||
+        if (blocked || scene == null || selected == null || selected == editRoot() ||
                 dragging() || panButton >= 0 || dragGuideAxis >= 0 || !validate.getAsBoolean()) return;
         java.util.Set<Node> nodes = multi.size() > 1 ? multi : Collections.singleton(selected);
         for (Node node : nodes)
-            if (node.parent != selected.parent || locked.test(node) || !scene.actors.containsKey(node)) return;
+            if (node == editRoot() || node.parent != selected.parent || locked.test(node) || !scene.actors.containsKey(node)) return;
         history.together(selected, false, () -> {
             for (Node node : nodes) {
                 Actor actor = scene.actors.get(node);
@@ -321,15 +324,15 @@ public final class Board extends ApplicationAdapter {
     }
 
     /** 挂接动画预览：之后每帧在 GL 上下文中离屏渲染预览内容。 */
-    public void attachPreview(AnimationPreview target) {
-        if (animationPreview != null && animationPreview != target) enqueue(animationPreview::dispose);
-        animationPreview = target;
+    public void attachPreview(OffscreenPreview target) {
+        if (activePreview != null && activePreview != target) enqueue(activePreview::dispose);
+        activePreview = target;
     }
 
     /** 卸载并释放预览的 GL 资源（在下一个 GL 帧执行释放，保证资源在正确的上下文中销毁）。 */
-    public void detachPreview(AnimationPreview target) {
-        if (target == null) return;
-        if (animationPreview == target) animationPreview = null;
+    public void detachPreview(OffscreenPreview target) {
+        if (target == null || activePreview != target) return;
+        activePreview = null;
         enqueue(target::dispose);
     }
 
@@ -424,7 +427,7 @@ public final class Board extends ApplicationAdapter {
         int handle = Gesture.MOVE;
         boolean copy = alt() && ctrl();
         boolean pinned = false;
-        if (a != null && a != scene.root) {
+        if (a != null && selected != editRoot()) {
             Vector2[] handles = Gesture.handles(a, 1 / scale);
             if (!copy) handle = alt() ? Gesture.ANCHOR : nearestHandle(handles, point.x, point.y, 1 / scale);
             Vector2 local = a.stageToLocalCoordinates(point.cpy());
@@ -450,11 +453,11 @@ public final class Board extends ApplicationAdapter {
                 if (multi.size() > 1 && multi.contains(hit) && multi.stream().allMatch(n -> n.parent == hit.parent)) {
                     for (Node n : multi)
                         if (n != selected) companions.put(n, new Pose(n, scene.actors.get(n)));
-                } else selection.accept(hit == null ? scene.doc.root : hit);
+                } else selection.accept(hit == null ? editRoot() : hit);
                 a = scene.actors.get(selected);
             }
         }
-        if (a != null && a != scene.root) {
+        if (a != null && selected != editRoot()) {
             if (copy && multi.size() > 1 && multi.stream().anyMatch(n -> n.parent != selected.parent)) {
                 companions.clear();
                 return;
@@ -467,7 +470,7 @@ public final class Board extends ApplicationAdapter {
 
     /** 当前选中的是可拖动的分组，且按点命中它的后代节点。 */
     private boolean keepsSelectedGroup(Node hit) {
-        if (hit == null || selected == null || hit == selected || selected.parent == null) return false;
+        if (hit == null || selected == null || hit == selected || selected == editRoot()) return false;
         if (!"Group".equals(selected.kind()) || !(scene.actors.get(selected) instanceof Group)) return false;
         for (Node n = hit; n != null; n = n.parent)
             if (n == selected) return true;
@@ -609,6 +612,7 @@ public final class Board extends ApplicationAdapter {
         values.add(axis == 0 ? w / 2f : h / 2f);
         values.add(axis == 0 ? w : h);
         for (Actor a : scene.actors.values()) {
+            if (scope != null && !scope.contains(scene.nodes.get(a))) continue;
             if (a == scene.root || !a.isVisible() || a.getParent() == null) continue;
             float min = Float.POSITIVE_INFINITY, max = Float.NEGATIVE_INFINITY;
             for (int i = 0; i < 4; i++) {
@@ -671,18 +675,20 @@ public final class Board extends ApplicationAdapter {
     }
 
     public Node pick(Actor actor, Vector2 point) {
+        if (scope != null && actor == scene.root) actor = scope.actor;
         return pick(actor, point, new Vector2(), null);
     }
 
     /** 按反向绘制顺序列出命中对象，包含父组，跳过根画布。 */
     List<Node> hits(Vector2 point) {
         List<Node> result = new ArrayList<>();
-        pick(scene.root, point, new Vector2(), result);
+        pick(scope == null ? scene.root : scope.actor, point, new Vector2(), result);
         return result;
     }
 
     private Node pick(Actor actor, Vector2 point, Vector2 local, List<Node> hits) {
-        if (!actor.isVisible()) return null;
+        boolean boundary = scope != null && actor == scope.actor;
+        if (!actor.isVisible() && !boundary) return null;
         if (actor instanceof Group) {
             Group group = (Group) actor;
             for (int i = group.getChildren().size - 1; i >= 0; i--) {
@@ -690,6 +696,7 @@ public final class Board extends ApplicationAdapter {
                 if (result != null) return result;
             }
         }
+        if (boundary) return null;
         Vector2 v = actor.stageToLocalCoordinates(local.set(point));
         if (!(v.x >= 0 && v.y >= 0 && v.x < actor.getWidth() && v.y < actor.getHeight())) return null;
         Node node = scene.nodes.get(actor);
@@ -706,15 +713,15 @@ public final class Board extends ApplicationAdapter {
 
     List<Node> enclosed(Rectangle rect) {
         List<Node> result = new ArrayList<>();
-        collect(scene.doc.root, rect, new Vector2(), result);
+        collect(editRoot(), rect, new Vector2(), result);
         return result;
     }
 
     /** 四角都进入框才选中。整组被框住时不重复选中后代。 */
     private void collect(Node n, Rectangle rect, Vector2 v, List<Node> result) {
         Actor a = scene.actors.get(n);
-        if (a == null || !a.isVisible()) return;
-        if (n.parent != null && !locked.test(n) && a.getWidth() > 0 && a.getHeight() > 0) {
+        if (a == null || (!a.isVisible() && n != editRoot())) return;
+        if (n != editRoot() && !locked.test(n) && a.getWidth() > 0 && a.getHeight() > 0) {
             boolean inside = true;
             for (int i = 0; i < 4; i++) {
                 v.set(i % 2 * a.getWidth(), i / 2 * a.getHeight());
@@ -736,10 +743,40 @@ public final class Board extends ApplicationAdapter {
         return new Vector2(cx + (x - Gdx.graphics.getWidth() * .5f) / scale, cy - (y - Gdx.graphics.getHeight() * .5f) / scale);
     }
 
+    public boolean isolated() { return scope != null; }
+
+    public Node editRoot() { return scope == null ? scene.doc.root : scope.root; }
+
+    public boolean inScope(Node n) { return scope == null || scope.contains(n); }
+
+    public void isolate(Node group) {
+        Actor actor = scene.actors.get(group);
+        if (!(actor instanceof Group) || group.parent == null || !"Group".equals(group.kind())) return;
+        if (scope == null) fullView = snapshot();
+        scope = new GroupScope(group, (Group)actor);
+        selected = group;
+        multi.clear();
+        fit();
+    }
+
+    public void leaveGroup() {
+        if (scope == null) return;
+        scope = null;
+        hover = null;
+        Page view = fullView;
+        fullView = null;
+        if (view.fitted) fit();
+        else {
+            cx = view.x;
+            cy = view.y;
+            zoom(view.scale);
+        }
+    }
+
     public void focusSelection() {
         hover = null;
         zoomStart = 0;
-        if (scene == null || selected == null || selected.parent == null || device != null) {
+        if (scene == null || selected == null || selected == editRoot() || device != null) {
             fit();
             return;
         }
@@ -758,6 +795,15 @@ public final class Board extends ApplicationAdapter {
     public void fit() {
         hover = null;
         if (scene == null) return;
+        if (scope != null) {
+            Rectangle box = scope.bounds();
+            cx = box.x + box.width / 2;
+            cy = box.y + box.height / 2;
+            zoom(Math.min((Gdx.graphics.getWidth() - 80) / Math.max(32f, box.width),
+                    (Gdx.graphics.getHeight() - 80) / Math.max(32f, box.height)));
+            fitted = true;
+            return;
+        }
         cx = scene.doc.width / 2;
         cy = scene.doc.height / 2;
         Rectangle rect = device == null ? new Rectangle(0, 0, scene.doc.width, scene.doc.height)
@@ -813,6 +859,12 @@ public final class Board extends ApplicationAdapter {
         public final boolean fitted;
         public final List<Float> vertical, horizontal;
         private final DeviceFrame device;
+        // 不保存 Group Actor，冷标签重建场景后通过文档节点取回新的实例。
+        private final Node group;
+        private final Page fullView;
+
+        public Page layoutView() { return fullView == null ? this : fullView; }
+        public boolean isolated() { return group != null; }
 
         private Page(Board board) {
             scene = board.scene;
@@ -824,6 +876,8 @@ public final class Board extends ApplicationAdapter {
             y = board.cy;
             fitted = board.fitted;
             device = board.device;
+            group = board.scope == null ? null : board.scope.root;
+            fullView = board.fullView;
             vertical = new ArrayList<>(board.vGuides);
             horizontal = new ArrayList<>(board.hGuides);
         }
@@ -841,6 +895,8 @@ public final class Board extends ApplicationAdapter {
             this.vertical = vertical;
             this.horizontal = horizontal;
             this.device = null;
+            this.group = null;
+            this.fullView = null;
         }
     }
 
@@ -904,6 +960,8 @@ public final class Board extends ApplicationAdapter {
 
     private void mount(PreviewScene next, History edits, boolean keepPrevious, Page view) {
         finish(false);
+        scope = null;
+        fullView = null;
         hover = highlighted = null;
         panButton = dragGuideAxis = dragGuideIndex = -1;
         dragGuideTargets = Collections.emptyList();
@@ -930,6 +988,16 @@ public final class Board extends ApplicationAdapter {
         if (view != null) {
             vGuides.addAll(view.vertical);
             hGuides.addAll(view.horizontal);
+        }
+        if (view != null && view.isolated()) {
+            Actor actor = scene == view.scene ? scene.actors.get(view.group) : null;
+            if (actor instanceof Group) {
+                scope = new GroupScope(view.group, (Group)actor);
+                fullView = view.fullView;
+            } else {
+                // 从磁盘重载时文档身份已经改变，回到完整布局的相机位置。
+                view = view.layoutView();
+            }
         }
         if (view == null || view.fitted) fit();
         else {
@@ -1036,7 +1104,6 @@ public final class Board extends ApplicationAdapter {
             }
         }
         ScreenUtils.clear(0.031f, 0.039f, 0.055f, 1);
-        AnimationPreview activePreview = animationPreview;
         if (activePreview != null) {
             // 预览在独立 FrameBuffer 中渲染并回读给 Swing 弹窗；这里结束后恢复主画布的视口与混合状态
             try {
@@ -1107,7 +1174,8 @@ public final class Board extends ApplicationAdapter {
                 drawGuides(px, dx, dy);
                 return;
             }
-            stage.draw();
+            if (scope == null) stage.draw();
+            else scope.draw(scene.root, stage::draw);
             drawSelection(px, true);
             drawGuides(px, dx, dy);
         } finally {
@@ -1250,7 +1318,7 @@ public final class Board extends ApplicationAdapter {
             if (boxDirty) {
                 boxDirty = false;
                 boxPreview.clear();
-                collect(scene.doc.root, r, new Vector2(), boxPreview);
+                collect(editRoot(), r, new Vector2(), boxPreview);
             }
             for (Node n : boxPreview) {
                 Actor actor = scene.actors.get(n);
@@ -1350,7 +1418,7 @@ public final class Board extends ApplicationAdapter {
             float pulse = 1 - ease(now - selectionStart, 220);
             shapes.setColor(.28f + .72f * pulse, .94f, .79f + .21f * pulse, 1);
             for (int i = 0; i < 8; i += 2) shapes.line(corners[i], corners[(i + 2) % 8]);
-            if (handles) {
+            if (handles && selected != editRoot()) {
                 shapes.line(corners[5], corners[Gesture.ROTATE]);
                 shapes.end();
                 shapes.begin(ShapeRenderer.ShapeType.Filled);
@@ -1403,9 +1471,9 @@ public final class Board extends ApplicationAdapter {
 
     @Override
     public void dispose() {
-        if (animationPreview != null) {
-            animationPreview.dispose();
-            animationPreview = null;
+        if (activePreview != null) {
+            activePreview.dispose();
+            activePreview = null;
         }
         if (scene != null) scene.dispose();
         for (PreviewScene preview : parked.keySet()) preview.dispose();

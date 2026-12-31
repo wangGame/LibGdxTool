@@ -14,7 +14,6 @@ import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Array;
-import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.esotericsoftware.spine.Animation;
 import com.esotericsoftware.spine.AnimationState;
@@ -49,7 +48,7 @@ import java.util.Set;
  * 离屏渲染 Spine 动画 / 粒子特效到布局尺寸的 FrameBuffer，并把画面回读为 BufferedImage 交给弹窗显示。
  * 复用编辑器唯一的 OpenGL 上下文（由 Board.render 在 GL 线程调用），不创建第二个 LwjglCanvas。
  */
-public final class AnimationPreview implements Disposable {
+public final class AnimationPreview implements com.kw.gdx.layout.canvas.OffscreenPreview {
     public enum Mode {SPINE, PARTICLE}
 
     public interface Listener {

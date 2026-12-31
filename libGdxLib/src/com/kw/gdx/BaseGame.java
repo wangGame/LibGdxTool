@@ -283,7 +283,12 @@ public class BaseGame extends Game {
 
     /** 子类可重写以配置存档版本、迁移规则与存储实现。 */
     protected SaveManager createSaveManager() {
-        return new SaveManager();
+        return new SaveManager() {
+            @Override
+            public void save(String key, int value) {
+
+            }
+        };
     }
 
     public SaveManager getSaveManager() {

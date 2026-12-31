@@ -44,6 +44,13 @@ public final class SceneTree extends JTree {
     private Predicate<TreePath> lockable = path -> false;
     private Predicate<TreePath> locked = path -> false;
     private Consumer<TreePath> lockAction;
+    private Consumer<TreePath> visibilityAction;
+    private Predicate<TreePath> visible;
+
+    public void visibilitySupport(Predicate<TreePath> visible, Consumer<TreePath> action) {
+        this.visible = visible;
+        visibilityAction = action;
+    }
 
     public SceneTree(boolean compact) {
         setOpaque(false);
@@ -126,7 +133,7 @@ public final class SceneTree extends JTree {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e) &&
-                        getPathForLocation(e.getX(), e.getY()) != null) focus.run();
+                        !inLockZone(e) && getPathForLocation(e.getX(), e.getY()) != null) focus.run();
             }
         });
         setToolTipText("双击居中显示，拖到组上移入，拖到行间排序");
@@ -159,14 +166,22 @@ public final class SceneTree extends JTree {
 
     /** 锁图标在行内固定占最右侧 LOCK_WIDTH 宽，绘制与点击命中共用同一区域。 */
     private Rectangle lockBounds(Rectangle rowBounds) {
-        return new Rectangle(Math.max(0, getWidth() - LOCK_WIDTH), rowBounds.y, LOCK_WIDTH, rowBounds.height);
+        Rectangle viewport = getVisibleRect();
+        int right = viewport.isEmpty() ? getWidth() : viewport.x + viewport.width;
+        return new Rectangle(Math.max(0, right - LOCK_WIDTH), rowBounds.y, LOCK_WIDTH, rowBounds.height);
     }
 
     private TreePath lockAt(java.awt.Point point) {
         TreePath path = getPathForLocation(point.x, point.y);
         if (path == null || lockAction == null || !lockable.test(path)) return null;
         Rectangle bounds = getRowBounds(getRowForPath(path));
-        return bounds != null && lockBounds(bounds).contains(point) ? path : null;
+        if (bounds == null) return null;
+        Rectangle actions = lockBounds(bounds);
+        if (visibilityAction != null) {
+            actions.x -= LOCK_WIDTH;
+            actions.width += LOCK_WIDTH;
+        }
+        return actions.contains(point) ? path : null;
     }
 
     // 判断鼠标是否落在锁定节点的锁图标区域。
@@ -179,7 +194,9 @@ public final class SceneTree extends JTree {
         if (e.getID() == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(e)) {
             TreePath path = lockAt(e.getPoint());
             if (path != null) {
-                lockAction.accept(path);
+                if (visibilityAction != null && e.getX() < lockBounds(getPathBounds(path)).x)
+                    visibilityAction.accept(path);
+                else lockAction.accept(path);
                 e.consume();
                 return;
             }
@@ -190,7 +207,12 @@ public final class SceneTree extends JTree {
     @Override
     // 为锁定 / 选中状态提供悬浮说明。
     public String getToolTipText(MouseEvent e) {
-        if (e != null && lockAt(e.getPoint()) != null) return "点击锁定 / 解锁节点；锁定后画布与场景树中都不能点选它";
+        TreePath path = e == null ? null : lockAt(e.getPoint());
+        if (path != null) {
+            if (visibilityAction != null && e.getX() < lockBounds(getPathBounds(path)).x)
+                return "显示 / 隐藏节点，保存到布局，可撤销";
+            return "点击锁定 / 解锁节点；锁定后画布与场景树中都不能点选它";
+        }
         return super.getToolTipText(e);
     }
 
@@ -265,6 +287,17 @@ public final class SceneTree extends JTree {
                 // 锁区底色跟随行状态，并遮住可能延伸到这里的名称文字
                 pen.setColor(isRowSelected(i) ? ACTIVE : i == hover ? FIELD : PANEL);
                 pen.fillRect(zone.x, zone.y, zone.width, zone.height);
+                if (visibilityAction != null) {
+                    pen.fillRect(zone.x - LOCK_WIDTH, zone.y, LOCK_WIDTH, zone.height);
+                    int x = zone.x - LOCK_WIDTH / 2, y = zone.y + zone.height / 2;
+                    pen.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    boolean shown = visible.test(path);
+                    pen.setColor(shown ? DIM : GOLD);
+                    pen.setStroke(new BasicStroke(1.4f));
+                    pen.drawOval(x - 7, y - 4, 14, 8);
+                    if (shown) pen.fillOval(x - 2, y - 2, 5, 5);
+                    else pen.drawLine(x - 6, y + 6, x + 6, y - 6);
+                }
                 paintLock(pen, zone.x + zone.width / 2, zone.y + zone.height / 2, locked.test(path));
             }
         } finally {

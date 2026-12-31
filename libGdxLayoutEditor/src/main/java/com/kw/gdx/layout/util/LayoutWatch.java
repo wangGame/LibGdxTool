@@ -16,7 +16,7 @@ public final class LayoutWatch {
     public static final class Change {
         public final Kind kind;
         public final Path path;
-        private final long stamp;
+        public final long stamp;
 
         Change(Kind kind, Path path) {
             this.kind = kind;
@@ -26,6 +26,10 @@ public final class LayoutWatch {
 
         public boolean same(Change other) {
             return other != null && kind == other.kind && path.equals(other.path) && stamp == other.stamp;
+        }
+
+        public boolean stillCurrent() {
+            return stamp == stamp(path);
         }
 
         public String label() {

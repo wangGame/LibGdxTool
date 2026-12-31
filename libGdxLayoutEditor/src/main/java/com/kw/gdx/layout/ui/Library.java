@@ -298,7 +298,7 @@ public final class Library extends JPanel {
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) activate();
+                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e) && rowAt(e.getPoint()) >= 0) activate();
             }
 
             @Override
@@ -323,7 +323,7 @@ public final class Library extends JPanel {
         list.addMouseMotionListener(new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
-                int row = list.locationToIndex(e.getPoint());
+                int row = rowAt(e.getPoint());
                 if (row != hoverRow) {
                     hoverRow = row;
                     list.repaint();
@@ -718,13 +718,15 @@ public final class Library extends JPanel {
     public void assetsChanged() {
         if (index == null) return;
         navigation.reload(index.files, index.folders);
-        filter();
+        if (favoritesList != null) loadFavorites();
+        else filter();
         list.repaint();
     }
 
     /** 重命名目录后刷新资源树与列表；若正在浏览被改目录则切换到新目录。 */
     public void folderRenamed(Path oldRelative, Path newRelative) {
         if (index == null) return;
+        if (view.renameFolder(oldRelative, newRelative)) saveView();
         if (scope instanceof Path && ((Path) scope).startsWith(oldRelative)) {
             Path suffix = oldRelative.relativize((Path) scope);
             Object next = suffix.getNameCount() == 0 ? newRelative : newRelative.resolve(suffix);
@@ -808,7 +810,8 @@ public final class Library extends JPanel {
     /** 合图重新打包后刷新：若正在浏览该合图则重新读子图列表，否则只刷新当前列表。 */
     public void atlasUpdated(Path relativeManifest) {
         if (index == null) return;
-        if (relativeManifest != null && relativeManifest.equals(scope)) browse(scope);
+        if (favoritesList != null) loadFavorites();
+        else if (relativeManifest != null && relativeManifest.equals(scope)) browse(scope);
         else filter();
         list.repaint();
     }
@@ -936,7 +939,8 @@ public final class Library extends JPanel {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
                 Object value = list.getSelectedValue();
-                Path file = resourceFile(index, value);
+                boolean many = list.getSelectedIndices().length > 1;
+                Path file = many ? null : resourceFile(index, value);
                 reveal.setEnabled(file != null);
                 copy.setEnabled(file != null);
                 references.setVisible(findReferences != null && file != null && !Files.isDirectory(file));
@@ -958,14 +962,14 @@ public final class Library extends JPanel {
                 ninePatchItem.setText(file == null ? "九宫格压缩导出"
                         : "九宫格压缩导出  " + file.getFileName());
 
-                Path browsed = favoritesList == null ? editableAtlas(index, scope) : null;
+                Path browsed = !many && favoritesList == null ? editableAtlas(index, scope) : null;
                 AssetIndex.Art art = value instanceof AssetIndex.Art ? (AssetIndex.Art) value : null;
                 boolean region = browsed != null && art != null && art.region != null;
                 removeRegion.setVisible(region);
                 removeRegion.setEnabled(region);
                 removeRegion.setText(region ? "从合图移除  " + art.region : "从合图移除");
 
-                Path card = value instanceof Path ? atlasTarget(index, value) : null;
+                Path card = !many && value instanceof Path ? atlasTarget(index, value) : null;
                 fillRemoveMenu(removeItems, card);
             }
 
@@ -1142,12 +1146,17 @@ public final class Library extends JPanel {
         return node instanceof DefaultMutableTreeNode ? ((DefaultMutableTreeNode) node).getUserObject() : null;
     }
 
-    /** 右键先选中指针所在条目；点在空白处则清空，避免误操作上一次选中的资源。 */
-    private void selectUnder(Point point) {
+    private int rowAt(Point point) {
         int row = list.locationToIndex(point);
         Rectangle bounds = row < 0 ? null : list.getCellBounds(row, row);
-        if (bounds != null && bounds.contains(point)) list.setSelectedIndex(row);
-        else list.clearSelection();
+        return bounds != null && bounds.contains(point) ? row : -1;
+    }
+
+    /** 右键保留多选，点击空白处清空，避免误操作上一次选中的资源。 */
+    private void selectUnder(Point point) {
+        int row = rowAt(point);
+        if (row < 0) list.clearSelection();
+        else if (!list.isSelectedIndex(row)) list.setSelectedIndex(row);
     }
 
     private void selectTreeUnder(Point point) {
@@ -1206,7 +1215,6 @@ public final class Library extends JPanel {
             }
         };
         icon.setHorizontalAlignment(SwingConstants.CENTER);
-        icon.setPreferredSize(new Dimension(44, 44));
         icon.setFont(SMALL.deriveFont(Font.BOLD));
         icon.setForeground(BLUE);
         return icon;
@@ -1349,6 +1357,7 @@ public final class Library extends JPanel {
     }
 
     public void open(AssetIndex index) {
+        request++;
         loader.submit(this::releasePage);
         this.index = index;
         view = LibraryView.read(EditorSettings.read(EditorSettings.file(index.root, "library")));

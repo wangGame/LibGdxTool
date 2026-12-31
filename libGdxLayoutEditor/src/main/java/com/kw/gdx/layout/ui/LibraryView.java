@@ -44,6 +44,18 @@ final class LibraryView {
         return data;
     }
 
+    boolean renameFolder(Path from, Path to) {
+        String prefix = from.toString().replace('\\', '/') + "/";
+        String replacement = to.toString().replace('\\', '/') + "/";
+        Set<String> updated = new LinkedHashSet<>();
+        for (String key : stars)
+            updated.add(key.startsWith(prefix) ? replacement + key.substring(prefix.length()) : key);
+        if (stars.equals(updated)) return false;
+        stars.clear();
+        stars.addAll(updated);
+        return true;
+    }
+
     void save(Path root) throws IOException {
         EditorSettings.write(EditorSettings.file(root, "library"), json());
     }

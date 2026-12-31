@@ -475,9 +475,18 @@ public class LayoutAnimTest {
         // 第二步起点已变为 (110,40)：BY 偏移按组起始姿态换算（直接位移量）
         assertTrue(code.contains("Actions.moveBy(-10f, 0f, 0.1f, Interpolation.linear)"));
         assertTrue(code.contains("Actions.moveBy(0f, 5f, 0.1f, Interpolation.linear)"));
-        // 缩放：X 1 -> 2 增量 1；Y 2 -> 1 增量 -0.5
+        // scaleBy 采用加法，Y 2 -> 1 需要 -1。
         assertTrue(code.contains("Actions.scaleBy(1f, 0f, 0.3f, Interpolation.linear)"));
-        assertTrue(code.contains("Actions.scaleBy(0f, -0.5f, 0.6f, Interpolation.linear)"));
+        assertTrue(code.contains("Actions.scaleBy(0f, -1f, 0.6f, Interpolation.linear)"));
+        com.badlogic.gdx.scenes.scene2d.Actor actor = new com.badlogic.gdx.scenes.scene2d.Actor();
+        actor.setPosition(10, 20);
+        actor.setScale(1, 2);
+        actor.addAction(LayoutAnim.previewAction(Collections.singletonList(clip), init));
+        for (int i = 0; i < 200; i++) actor.act(1f / 60);
+        assertEquals(100, actor.getX(), .001f);
+        assertEquals(45, actor.getY(), .001f);
+        assertEquals(2, actor.getScaleX(), .001f);
+        assertEquals(1, actor.getScaleY(), .001f);
         // 每个分开设置的步骤自身形成 parallel 组，整体按顺序 sequence
         assertTrue(code.contains("Actions.sequence("));
         assertTrue(code.contains("Actions.parallel("));

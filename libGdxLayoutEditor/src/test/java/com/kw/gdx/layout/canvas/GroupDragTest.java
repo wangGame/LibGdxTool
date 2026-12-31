@@ -293,9 +293,91 @@ public class GroupDragTest {
             assertSame(scene.actors.get(copy), scene.actors.get(copySlot).getParent());
             board.history.step(false);
             verifyPageSwitching();
+            verifyGroupScope();
         } finally {
             scene.dispose();
         }
+    }
+
+    private void verifyGroupScope() throws Exception {
+        Board editor = new Board(n -> {}, s -> { throw new AssertionError(s); }, s -> {});
+        editor.create();
+        try {
+            LayoutDocument doc = LayoutDocument.read(project.resolve("Probe.json"));
+            Node outer = doc.root.children.get(0);
+            Node slot = outer.children.get(0);
+            Node leaf = slot.children.get(0);
+            Node outside = doc.insert(doc.root, "cover", null, "", 300, 200, 600, 400);
+            Node other = doc.insert(outer, "other", null, "", 90, 90, 140, 120);
+            editor.open(doc, project, () -> {});
+            editor.render();
+            Actor a = editor.scene.actors.get(leaf);
+            Actor parent = editor.scene.actors.get(outer);
+            Actor cover = editor.scene.actors.get(outside);
+            Actor sibling = editor.scene.actors.get(other);
+            parent.setRotation(13);
+            parent.setScale(1.2f, .7f);
+            Vector2 center = a.localToStageCoordinates(new Vector2(a.getWidth()/2, a.getHeight()/2));
+            String before = doc.json.toJson(JsonWriter.OutputType.json);
+            editor.zoom(1.75f);
+            float x = editor.centerX(), y = editor.centerY();
+            parent.setVisible(false);
+            editor.isolate(slot);
+            editor.render();
+            assertSame(slot, editor.editRoot());
+            assertSame(leaf, editor.pick(editor.scene.root, center));
+            assertEquals(java.util.Collections.singletonList(leaf), editor.hits(center));
+            assertEquals(java.util.Collections.singletonList(leaf),
+                    editor.enclosed(new com.badlogic.gdx.math.Rectangle(-1000,-1000,3000,3000)));
+            assertTrue(cover.isVisible());
+            assertTrue(sibling.isVisible());
+            assertFalse(parent.isVisible());
+            GroupScope mask = new GroupScope(slot, (com.badlogic.gdx.scenes.scene2d.Group)editor.scene.actors.get(slot));
+            try {
+                mask.draw(editor.scene.root, () -> {
+                    assertTrue(parent.isVisible());
+                    assertFalse(cover.isVisible());
+                    assertFalse(sibling.isVisible());
+                    throw new IllegalStateException("test");
+                });
+                org.junit.Assert.fail();
+            } catch (IllegalStateException expected) { assertEquals("test", expected.getMessage()); }
+            assertTrue(cover.isVisible());
+            assertTrue(sibling.isVisible());
+            assertFalse(parent.isVisible());
+            editor.leaveGroup();
+            assertSame(outside, editor.pick(editor.scene.root, center));
+            assertEquals(x, editor.centerX(), .001f);
+            assertEquals(y, editor.centerY(), .001f);
+            assertEquals(1.75f, editor.scaleValue(), .001f);
+            assertEquals(before, doc.json.toJson(JsonWriter.OutputType.json));
+            assertFalse(editor.history.dirty());
+
+            // 切换多个布局导致原预览被回收，返回时按节点重新绑定组，退出后仍还原外层视图。
+            editor.isolate(slot);
+            editor.zoom(2.25f);
+            editor.selected = leaf;
+            Board.Page scoped = editor.snapshot();
+            for (int i = 0; i < 5; i++) {
+                editor.openPage(LayoutDocument.blank(), project, true, null, () -> {});
+                editor.render();
+                assertFalse(editor.isolated());
+            }
+            assertTrue(scoped.scene.root == null);
+            editor.resumePage(scoped, () -> {});
+            editor.render();
+            assertSame(slot, editor.editRoot());
+            assertSame(leaf, editor.selected);
+            assertNotSame(a, editor.scene.actors.get(leaf));
+            assertEquals(2.25f, editor.scaleValue(), .001f);
+            assertEquals(1.75f, scoped.layoutView().scale, .001f);
+            editor.leaveGroup();
+            assertSame(doc.root, editor.editRoot());
+            assertEquals(1.75f, editor.scaleValue(), .001f);
+            assertEquals(x, editor.centerX(), .001f);
+            assertEquals(y, editor.centerY(), .001f);
+            assertFalse(editor.history.dirty());
+        } finally { editor.dispose(); }
     }
 
     private void verifyPageSwitching() throws Exception {

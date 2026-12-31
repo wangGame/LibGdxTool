@@ -56,6 +56,26 @@ public final class PreviewScene implements Disposable {
         return Collections.unmodifiableMap(sourceTimes);
     }
 
+    /** 在 GL 帧中替换像素，保持所有 Drawable 和撤销记录引用的 Texture 身份不变。 */
+    public boolean refreshImage(LayoutWatch.Change change) {
+        if (change.kind != LayoutWatch.Kind.RESOURCE) return false;
+        Disposable asset = assets.get(change.path);
+        if (!(asset instanceof Texture)) return false;
+        Texture texture = (Texture)asset;
+        FileHandle file = new FileHandle(change.path.toFile());
+        Pixmap pixels = new Pixmap(file);
+        try {
+            if (pixels.getWidth() != texture.getWidth() || pixels.getHeight() != texture.getHeight()
+                    || !change.stillCurrent()) return false;
+            texture.load(new com.badlogic.gdx.graphics.glutils.FileTextureData(file, pixels, null,
+                    texture.getTextureData().useMipMaps()));
+            sourceTimes.put(change.path, change.stamp);
+            return true;
+        } finally {
+            if (!pixels.isDisposed()) pixels.dispose();
+        }
+    }
+
     private void observe(Path path) {
         sourceTimes.computeIfAbsent(path.toAbsolutePath().normalize(), LayoutWatch::stamp);
     }

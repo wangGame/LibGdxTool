@@ -179,6 +179,10 @@ public final class AssetIndex {
      */
     public List<Art> textures() {
         if (textures != null) return textures;
+        return textures = collectTextures(root, files);
+    }
+
+    public static List<Art> collectTextures(Path root, List<Path> files) {
         List<Art> result = new ArrayList<>();
         for (Path rel : files) {
             String lower = rel.toString().toLowerCase(Locale.ROOT);
@@ -192,8 +196,7 @@ public final class AssetIndex {
                 } catch (RuntimeException ignored) { /* 非合图 plist 或无法解析的合图跳过 */ }
             }
         }
-        textures = Collections.unmodifiableList(result);
-        return textures;
+        return Collections.unmodifiableList(result);
     }
 
     /** 资源相对 base 的路径（'/' 分隔）；不在 base 下时自然得到 ../ 或回退为绝对路径。 */

@@ -1,5 +1,6 @@
 package com.kw.gdx.layout.codegen;
 import com.kw.gdx.layout.core.CodeGenMarks;
+import com.kw.gdx.layout.core.LayoutAnim;
 import com.kw.gdx.layout.core.LayoutDocument;
 import com.kw.gdx.layout.core.LayoutDocument.Node;
 
@@ -20,10 +21,10 @@ import java.util.Set;
  * <p>参照 {@code PlayCountDialog} 这类既有 Dialog：类上标注
  * {@code @ScreenResource(mainCocosPath = "cocos/xxx.json")}，{@code initView()} 里只对
  * <b>被标记</b>的节点 {@code findActor("名字")}——标记由 {@link CodeGenMarks} 存在节点 JSON 中，
- * 通过属性面板的「加动画调用 / 加点击监听」按钮切换。没有标记的节点不会出现在生成代码里，
- * 避免把整棵场景树的节点全部 find 出来却没有用到。</p>
+ * 通过属性面板的「加动画调用 / 事件绑定」配置。新事件与引用使用 {@link BindingCode}，
+ * 只生成标记节点及其事件目标。旧布局仍可使用下列独立模板。</p>
  *
- * <p>两类标记：</p>
+ * <p>旧版标记：</p>
  * <ul>
  *   <li>{@code Listener}：生成 {@code setTouchable} + 空的 {@code DmnOrdinaryButtonListener}
  *       点击回调，业务在 TODO 处补充；</li>
@@ -31,8 +32,7 @@ import java.util.Set;
  *       {@link Options#animations} 提供（复用 {@link LayoutAnim}）；没配动画的节点输出 TODO 占位。</li>
  * </ul>
  *
- * <p>纯字符串处理，不依赖 Swing / GL，便于单测。同时给出「完整 Dialog 类」与
- * 「initView 片段」两个版本：前者可直接保存为 .java，后者粘贴进已有的类。</p>
+ * <p>纯字符串处理，不依赖 Swing / GL。使用新事件时还需一同保存 Result.bindingSource。</p>
  */
 public final class LayoutCodeGen {
     /** 生成参数；{@link #defaults(LayoutDocument)} 给出与 dominoes 项目一致的默认值。 */
@@ -55,11 +55,18 @@ public final class LayoutCodeGen {
     public static final class Result {
         public final String full;
         public final String snippet;
+        /** 新版 Dialog 使用的绑定类，旧版独立模板为 null。 */
+        public final String bindingSource;
         public final int nodes;
         public final int clicks;
         public final int animations;
 
         public Result(String full, String snippet, int nodes, int clicks, int animations) {
+            this(full, snippet, nodes, clicks, animations, null);
+        }
+
+        private Result(String full, String snippet, int nodes, int clicks, int animations, String bindingSource) {
+            this.bindingSource = bindingSource;
             this.full = full;
             this.snippet = snippet;
             this.nodes = nodes;
@@ -74,15 +81,19 @@ public final class LayoutCodeGen {
             "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native",
             "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp",
             "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void",
-            "volatile", "while", "true", "false", "null"));
+            "volatile", "while", "true", "false", "null", "_"));
 
     private LayoutCodeGen() {
     }
 
     /** 从布局文件推断默认参数：类名取文件名转驼峰 + Dialog，资源路径取 cocos/文件名.json。 */
     public static Options defaults(LayoutDocument doc) {
+        return defaultsForPath(doc == null ? null : doc.file);
+    }
+
+    public static Options defaultsForPath(java.nio.file.Path path) {
         Options o = new Options();
-        String base = baseName(doc == null || doc.file == null ? "Layout" : doc.file.getFileName().toString());
+        String base = baseName(path == null ? "Layout" : path.getFileName().toString());
         o.className = dialogName(base);
         o.cocosPath = "cocos/" + base + ".json";
         return o;
@@ -91,6 +102,12 @@ public final class LayoutCodeGen {
     public static Result generate(LayoutDocument doc, Options options) {
         if (doc == null) throw new IllegalArgumentException("尚未打开布局");
         Options o = options == null ? defaults(doc) : options;
+        if (BindingCode.hasConfiguration(doc)) {
+            BindingCode bindings = BindingCode.generate(doc, o);
+            bindings.requireValid();
+            return new Result(bindings.dialog, bindings.example, bindings.nodes, bindings.clicks,
+                    bindings.animations, bindings.source);
+        }
         List<Entry> entries = new ArrayList<>();
         Set<String> used = new HashSet<>();
         collect(doc.root, entries, used);
@@ -264,6 +281,14 @@ public final class LayoutCodeGen {
         return name;
     }
 
+    static boolean validIdentifier(String value) {
+        if (value == null || value.isEmpty() || KEYWORDS.contains(value)
+                || !Character.isJavaIdentifierStart(value.charAt(0))) return false;
+        for (int i = 1; i < value.length(); i++)
+            if (!Character.isJavaIdentifierPart(value.charAt(i)) || Character.isIdentifierIgnorable(value.charAt(i))) return false;
+        return true;
+    }
+
     /** 名字 → Java 标识符：保留字母/数字/下划线，中文可保留，非法字符折叠为下划线，关键字加前缀。 */
     public static String identifier(String name) {
         StringBuilder b = new StringBuilder();
@@ -301,6 +326,7 @@ public final class LayoutCodeGen {
     /** 注释里去掉换行并截断，避免节点名里的特殊字符破坏生成的源码结构。 */
     private static String comment(String text) {
         String s = escape(text == null ? "" : text).replace("\\n", " ").replace("\\r", " ").replace("\\t", " ");
+        s = s.replace("*/", "* /");
         return s.length() > 48 ? s.substring(0, 48) + "…" : s;
     }
 }

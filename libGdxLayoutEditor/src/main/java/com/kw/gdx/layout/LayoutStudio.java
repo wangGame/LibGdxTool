@@ -31,6 +31,9 @@ import com.kw.gdx.layout.asset.AtlasExport;
 import com.kw.gdx.layout.asset.AtlasManifest;
 import com.kw.gdx.layout.asset.ImageImport;
 import com.kw.gdx.layout.asset.ResourceReferences;
+import com.kw.gdx.layout.asset.NodeTarget;
+import com.kw.gdx.layout.asset.NodeSearch;
+import com.kw.gdx.layout.ui.NodeFinder;
 import com.kw.gdx.layout.canvas.Artwork;
 import com.kw.gdx.layout.canvas.Board;
 import com.kw.gdx.layout.canvas.DeviceFrame;
@@ -39,6 +42,8 @@ import com.kw.gdx.layout.canvas.Ruler;
 import com.kw.gdx.layout.canvas.SceneTree;
 import com.kw.gdx.layout.codegen.CodeDialog;
 import com.kw.gdx.layout.codegen.LayoutCodeGen;
+import com.kw.gdx.layout.codegen.EventDialog;
+import com.kw.gdx.layout.ui.InteractionDialog;
 import com.kw.gdx.layout.core.CodeGenMarks;
 import com.kw.gdx.layout.core.History;
 import com.kw.gdx.layout.core.LayoutAnim;
@@ -181,6 +186,9 @@ public final class LayoutStudio extends JFrame {
         if (!this.welcomeShown && (this.file == null || !path.equals(this.file.path))) open(path);
     }, () -> this.loading);
     private final SceneTree tree = new SceneTree(this::focusNode);
+    private final JButton backToLayout = button("返回布局", this::leaveGroup);
+    private final JLabel sceneTitle = label("场景树", BOLD, TEXT);
+    private String lastNodeQuery = "";
     private final PropertiesPanel properties = new PropertiesPanel(board, this::warning);
     private final JButton undo = button("撤销", () -> step(false)), redo = button("重做", () -> step(true));
     private final JButton save = button("保存", () -> save(false));
@@ -240,7 +248,7 @@ public final class LayoutStudio extends JFrame {
 
         board.toggle = node -> {
             TreePath path = paths.get(node);
-            if (board.selected == board.scene.doc.root) {
+            if (board.selected == board.editRoot()) {
                 tree.setSelectionPath(path);
             } else if (tree.isPathSelected(path)) {
                 if (tree.getSelectionCount() > 1) {
@@ -283,6 +291,14 @@ public final class LayoutStudio extends JFrame {
             updateHistory();
         };
         board.shortcut = key -> {
+            if (key == com.badlogic.gdx.Input.Keys.F6) EventQueue.invokeLater(this::interactionPreview);
+            if (key == com.badlogic.gdx.Input.Keys.ESCAPE) leaveGroup();
+            if (key == com.badlogic.gdx.Input.Keys.ENTER) enterGroup(board.selected);
+            if (key == com.badlogic.gdx.Input.Keys.F) {
+                boolean global = com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_LEFT)
+                        || com.badlogic.gdx.Gdx.input.isKeyPressed(com.badlogic.gdx.Input.Keys.SHIFT_RIGHT);
+                EventQueue.invokeLater(() -> findNodes(global));
+            }
             if (key == com.badlogic.gdx.Input.Keys.FORWARD_DEL) deleteFromKeyboard();
             if (key == com.badlogic.gdx.Input.Keys.G) arrange(-1);
             if (key == com.badlogic.gdx.Input.Keys.D) duplicateFromKeyboard();
@@ -305,6 +321,10 @@ public final class LayoutStudio extends JFrame {
             if (key == com.badlogic.gdx.Input.Keys.Y) step(true);
         };
         shortcut("control G", () -> arrange(-1));
+        shortcut("control F", () -> findNodes(false));
+        shortcut("control shift F", () -> findNodes(true));
+        shortcut("control ENTER", () -> enterGroup(board.selected));
+        shortcut("ESCAPE", this::leaveGroup);
         shortcut("control D", this::duplicateFromKeyboard);
         shortcut("control C", () -> nodeShortcut(false));
         shortcut("control V", () -> nodeShortcut(true));
@@ -314,6 +334,7 @@ public final class LayoutStudio extends JFrame {
         shortcut("control PAGE_DOWN", () -> cycleTab(1));
         shortcut("control PAGE_UP", () -> cycleTab(-1));
         shortcut("F5", this::refreshProject);
+        shortcut("F6", this::interactionPreview);
         shortcut("DELETE", this::deleteFromKeyboard);
         shortcut("control S", () -> save(false));
         shortcut("control shift S", () -> save(true));
@@ -339,6 +360,7 @@ public final class LayoutStudio extends JFrame {
                     }
                 }, this::deleteResourceFile, this::renameAssetFolder, this::ninePatchExport);
         library.findReferences = this::findReferences;
+        library.batchReplace = this::batchReplace;
 
         JPanel main = panel(BACK, 1);
 
@@ -373,7 +395,7 @@ public final class LayoutStudio extends JFrame {
         JButton finish = button("完成导出", this::finishExport);
         finish.setToolTipText("把所有布局 JSON 与实际用到的资源复制到输出目录：合图整张带走、位图字体连贴图一起带走；建议选择空目录，已存在的无关文件不会被删除");
         JButton genCode = button("生成代码", this::generateCode);
-        genCode.setToolTipText("为当前布局生成 dominoes 风格 Java 代码：只对属性面板标记过的节点输出 findActor；「加点击监听」生成空点击回调，「加动画调用」生成 addAction（完整 Dialog 类 + initView 片段）");
+        genCode.setToolTipText("在属性面板配置事件绑定，检查节点引用并生成 Java 绑定类与接入示例");
         bar.add(new ToolRow(home, create, button("打开 JSON", () -> choose(false)),
                         button("空白画布", () -> open(null)),
                         button("Inspector", () -> {
@@ -404,7 +426,9 @@ public final class LayoutStudio extends JFrame {
         JPanel tools = panel(PANEL, 4);
         tools.setBorder(new EmptyBorder(7, 14, 7, 6));
         tools.add(title);
-        tools.add(row(zoom, button("1 : 1", () -> board.zoom(1)), button("适应画布", board::fit)), BorderLayout.EAST);
+        JButton interact = primary("交互预览", this::interactionPreview);
+        interact.setToolTipText("F6  在布局副本中试用按钮和动画，Esc 返回编辑");
+        tools.add(row(zoom, button("1 : 1", () -> board.zoom(1)), button("适应画布", board::fit), interact), BorderLayout.EAST);
 
         JPanel commands = panel(PANEL, 0);
         commands.add(tools, BorderLayout.NORTH);
@@ -591,7 +615,7 @@ public final class LayoutStudio extends JFrame {
         });
     }
 
-    /** 显式配置优先，然后从当前目录向上找本仓库；找不到时返回原始参数（空数组）。 */
+    /** 显式配置优先，其次恢复上次项目，再从当前目录向上找本仓库。 */
     private static String[] initialProject(String[] fallback) {
         String configured = System.getProperty("layoutstudio.project");
         if (configured == null || configured.isBlank()) configured = System.getenv("LAYOUT_STUDIO_REPO");
@@ -744,8 +768,25 @@ public final class LayoutStudio extends JFrame {
         files.setMinimumSize(new Dimension(185, 105));
         JPanel hierarchy = panel(PANEL, 8);
         JPanel head = panel(PANEL, 6);
-        head.setBorder(new EmptyBorder(6, 12, 2, 12));
-        head.add(label("场景树", BOLD, TEXT));
+        head.setBorder(new EmptyBorder(6, 7, 2, 7));
+        head.add(sceneTitle);
+        backToLayout.setBorder(new EmptyBorder(3, 6, 3, 6));
+        backToLayout.setToolTipText("退出独立编辑，恢复完整布局和画布视图    Esc");
+        backToLayout.setVisible(false);
+        head.add(backToLayout, BorderLayout.WEST);
+        JPanel actions = new JPanel(new GridLayout(1, 4, 4, 0));
+        actions.setOpaque(false);
+        JButton local = button("查找", () -> findNodes(false));
+        JButton global = button("全局", () -> findNodes(true));
+        local.setToolTipText("查找当前布局的节点    Ctrl+F");
+        global.setToolTipText("在整个项目查找节点    Ctrl+Shift+F");
+        for (JButton b : new JButton[]{local, global, button("展开", () -> expandTree(true)),
+                button("收起", () -> expandTree(false))}) {
+            b.setBorder(new EmptyBorder(4, 0, 4, 0));
+            b.setFont(SMALL);
+            actions.add(b);
+        }
+        head.add(actions, BorderLayout.SOUTH);
         JButton delete = button("删除", this::deleteSelection);
         delete.setBorder(new EmptyBorder(3, 7, 3, 7));
         delete.setToolTipText("Delete 删除所选节点及子节点，Ctrl+Z 恢复");
@@ -764,12 +805,16 @@ public final class LayoutStudio extends JFrame {
         tree.lockSupport(path -> {
             Object value = path == null || path.getLastPathComponent() == null ? null
                     : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
-            return value instanceof Node && ((Node) value).parent != null;
+            return value instanceof Node && board.scene != null && value != board.editRoot();
         }, path -> {
             Object value = path == null || path.getLastPathComponent() == null ? null
                     : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
             if (value instanceof Node) toggleLock((Node) value);
         });
+        tree.visibilitySupport(path -> {
+            Node node = (Node)((DefaultMutableTreeNode)path.getLastPathComponent()).getUserObject();
+            return node.data.getBoolean("VisibleForFrame", true);
+        }, path -> toggleVisible((Node)((DefaultMutableTreeNode)path.getLastPathComponent()).getUserObject()));
         tree.setLocked(path -> {
             Object value = path == null || path.getLastPathComponent() == null ? null
                     : ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
@@ -789,7 +834,10 @@ public final class LayoutStudio extends JFrame {
             cell.setOpaque(false);
             cell.add(icon, BorderLayout.WEST);
             cell.add(name, BorderLayout.CENTER);
-            cell.setBorder(new EmptyBorder(0, 4, 0, node.parent == null ? 0 : SceneTree.LOCK_WIDTH));
+            if (CodeGenMarks.marked(node)) cell.add(Style.badge(
+                    CodeGenMarks.hasEvents(node) ? "事件" : CodeGenMarks.animation(node) ? "动画" : "引用", MINT),
+                    BorderLayout.EAST);
+            cell.setBorder(new EmptyBorder(0, 4, 0, node.parent == null ? 0 : 2 * SceneTree.LOCK_WIDTH));
             JTree.DropLocation drop = t.getDropLocation();
             boolean target = drop != null && drop.getChildIndex() < 0 && drop.getPath() != null &&
                     drop.getPath().getLastPathComponent() == item;
@@ -834,7 +882,7 @@ public final class LayoutStudio extends JFrame {
 
             @Override
             protected Transferable createTransferable(JComponent c) {
-                if (loading || board.selected == null || board.selected.parent == null) return null;
+                if (loading || board.selected == null || board.selected == board.editRoot()) return null;
                 source = board.selected;
                 return new StringSelection(source.name);
             }
@@ -883,6 +931,11 @@ public final class LayoutStudio extends JFrame {
         tree.registerKeyboardAction(e -> pasteNodes(), KeyStroke.getKeyStroke("control V"), JComponent.WHEN_FOCUSED);
         JPopupMenu nodeMenu = new JPopupMenu();
         nodeMenu.setLightWeightPopupEnabled(false);
+        JMenuItem solo = nodeMenu.add("独立编辑组  Ctrl+Enter");
+        solo.addActionListener(e -> enterGroup(menuNode));
+        JMenuItem exitSolo = nodeMenu.add("返回完整布局  Esc");
+        exitSolo.addActionListener(e -> leaveGroup());
+        nodeMenu.addSeparator();
         JMenuItem renameItem = nodeMenu.add("重命名  F2");
         renameItem.addActionListener(e -> renameNode());
         JMenuItem duplicateItem = nodeMenu.add("创建副本  Ctrl+D");
@@ -912,8 +965,11 @@ public final class LayoutStudio extends JFrame {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
                 Node target = menuNode != null ? menuNode : board.selected;
-                boolean canLock = target != null && target.parent != null;
+                boolean canLock = target != null && target != board.editRoot();
                 boolean editable = canLock && !locked.contains(target) && !loading && board.device == null;
+                solo.setVisible(target != null && "Group".equals(target.kind()) && canLock);
+                solo.setEnabled(editable);
+                exitSolo.setVisible(board.isolated());
                 renameItem.setEnabled(editable && board.multi.size() <= 1);
                 duplicateItem.setEnabled(editable);
                 copyNodes.setEnabled(editable);
@@ -974,11 +1030,70 @@ public final class LayoutStudio extends JFrame {
         return left;
     }
 
+    private void expandTree(boolean expand) {
+        if (loading || board.scene == null) return;
+        if (expand) {
+            for (int row = 0; row < tree.getRowCount(); row++) tree.expandRow(row);
+        } else {
+            if (!ready()) return;
+            select(board.editRoot());
+            for (int row = tree.getRowCount() - 1; row > 0; row--) tree.collapseRow(row);
+            tree.expandRow(0);
+        }
+    }
+
+    private void toggleVisible(Node node) {
+        if (board.scene == null || node == board.editRoot() || !ready()) return;
+        if (locked.contains(node)) {
+            warning("请先解锁节点    " + node);
+            return;
+        }
+        com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(node);
+        if (actor == null) return;
+        Pose before = new Pose(node, actor), after = new Pose(before);
+        after.visible = !before.visible;
+        board.history.edit(node, actor, before, after);
+        if (board.selected == node) properties.refresh();
+        tree.repaint();
+        updateHistory();
+        message((after.visible ? "已显示    " : "已隐藏    ") + node + "    ·    Ctrl+Z 撤销");
+    }
+
+    private void enterGroup(Node group) {
+        if (group == null || !ready() || board.device != null || group == board.editRoot()
+                || !paths.containsKey(group) || locked.contains(group) || !"Group".equals(group.kind())) return;
+        if (!board.isolated()) {
+            activeTab.fullExpanded.clear();
+            paths.forEach((n, path) -> { if (tree.isExpanded(path)) activeTab.fullExpanded.add(n); });
+            activeTab.fullTreeY = tree.getVisibleRect().y;
+        }
+        board.isolate(group);
+        if (!board.isolated()) return;
+        rebuild(group);
+        message("独立编辑    " + group + "    ·    Esc 返回布局，保存仍写入整份布局");
+    }
+
+    private void leaveGroup() {
+        if (board.isolated() && ready()) restoreFullTree(board.editRoot());
+    }
+
+    private void restoreFullTree(Node target) {
+        board.leaveGroup();
+        paths.clear();
+        rebuild(board.scene.actors.containsKey(target) ? target : board.scene.doc.root);
+        for (Node n : activeTab.fullExpanded) if (paths.containsKey(n)) tree.expandPath(paths.get(n));
+        activeTab.fullExpanded.clear();
+        Rectangle rect = tree.getVisibleRect();
+        rect.y = activeTab.fullTreeY;
+        tree.scrollRectToVisible(rect);
+        message("已返回完整布局");
+    }
+
     /** 切换节点的锁定状态：锁定后不可在画布或场景树中选中，点击会穿透到子节点 / 下层节点。 */
     // ════ 二、场景树编辑 ════
 
     private void toggleLock(Node node) {
-        if (loading || board.scene == null || node == null || node.parent == null) return;
+        if (loading || board.scene == null || node == null || node == board.editRoot()) return;
         boolean lock = !locked.contains(node);
         if (lock) {
             if (board.selected == node && !properties.apply()) return;
@@ -1008,9 +1123,9 @@ public final class LayoutStudio extends JFrame {
         Set<Node> result = new LinkedHashSet<>();
         if (additive) result.addAll(board.multi);
         result.addAll(nodes);
-        result.removeIf(n -> n.parent == null || locked.contains(n) || !paths.containsKey(n));
+        result.removeIf(n -> n == board.editRoot() || locked.contains(n) || !paths.containsKey(n));
         if (result.isEmpty()) {
-            select(board.scene.doc.root);
+            select(board.editRoot());
             return;
         }
         TreePath[] selection = result.stream().map(paths::get).toArray(TreePath[]::new);
@@ -1046,7 +1161,7 @@ public final class LayoutStudio extends JFrame {
     private Set<Node> editableSelection() {
         Set<Node> result = new LinkedHashSet<>(board.multi);
         if (board.selected != null) result.add(board.selected);
-        result.removeIf(n -> n.parent == null || locked.contains(n) || !paths.containsKey(n));
+        result.removeIf(n -> n == board.editRoot() || locked.contains(n) || !paths.containsKey(n));
         return result;
     }
 
@@ -1146,7 +1261,7 @@ public final class LayoutStudio extends JFrame {
     private void renameNode() {
         if (loading || file == null || board.device != null || board.selected == null) return;
         Node node = board.selected;
-        if (node.parent == null) {
+        if (node == board.editRoot()) {
             warning("画布根节点不能改名");
             return;
         }
@@ -1165,13 +1280,13 @@ public final class LayoutStudio extends JFrame {
     // 删除按钮 / 右键菜单共用的删除入口：走 History 记录，删完刷新场景树和属性面板。
     private void deleteSelection() {
         if (loading || file == null || board.device != null || board.selected == null) return;
-        if (board.selected.parent == null && board.multi.size() <= 1) return;
+        if (board.selected == board.editRoot() || board.multi.contains(board.editRoot())) return;
         if (!ready()) return;
         Set<Node> selection = new LinkedHashSet<>(board.multi);
         selection.add(board.selected);
         int removed = board.history.delete(board.scene, board.selected, selection);
         if (removed == 0) return;
-        rebuild(board.scene.doc.root);
+        rebuild(board.editRoot());
         updateHistory();
         message("已删除 " + removed + " 个节点    ·    Ctrl+Z 恢复");
     }
@@ -1192,6 +1307,7 @@ public final class LayoutStudio extends JFrame {
     private boolean moveSelection(Move move, int gap, Node target) {
         if (!ready()) return false;
         Node lead = board.selected;
+        if (lead == board.editRoot() || board.multi.contains(board.editRoot())) return false;
         Set<Node> selection = new LinkedHashSet<>(board.multi);
         try {
             boolean transfer = target != null && target != lead.parent;
@@ -1926,12 +2042,20 @@ public final class LayoutStudio extends JFrame {
             boolean resized = doc.syncSize();
             if (resized && com.badlogic.gdx.Gdx.graphics != null) board.fit();
             String name = activeTab.title();
-            title.setText((dirty ? "*  " : "") + name + "    /    " + (int) doc.width + " × " + (int) doc.height);
+            updateCanvasTitle();
             if (board.device != null) title.setText("预览  ·  " + board.device);
             setTitle((dirty ? "* " : "") + name + "  ·  Scene2D Layout Studio");
         }
         updateTabs();
         refreshInfo();
+    }
+
+    private void updateCanvasTitle() {
+        if (activeTab == null || board.scene == null || board.device != null) return;
+        LayoutDocument doc = board.scene.doc;
+        String detail = board.isolated() ? "独立编辑    " + board.editRoot()
+                : (int) doc.width + " × " + (int) doc.height;
+        title.setText((board.history.dirty() ? "*  " : "") + activeTab.title() + "    /    " + detail);
     }
 
     private void step(boolean forward) {
@@ -2687,51 +2811,55 @@ public final class LayoutStudio extends JFrame {
         return result;
     }
 
-    /** 属性面板「加动画调用 / 加点击监听」：切换当前节点的代码生成标记，写入撤销栈并刷新。 */
     // ════ 八、动画与代码生成 ════
 
     private void toggleCodeGen(Node node, String kind) {
-        if (board.blocked || node == null || node.parent == null) return;
-        if (file != null && !properties.apply()) return;
-        if (!CodeGenMarks.toggle(node, board.history, kind)) return;
-        board.committed.run();
-        boolean on = CodeGenMarks.animation(node) || CodeGenMarks.listener(node);
-        message((on ? "已标记 " : "已取消 ") + node + "    ·    "
-                + (CodeGenMarks.ANIMATION.equals(kind) ? "动画调用" : "点击监听")
-                + "    ·    生成代码时" + (on ? "会" : "不会") + "包含该节点");
+        if (board.blocked || node == null || node.parent == null || node != board.selected || !ready()) return;
+        try {
+            if (CodeGenMarks.EVENTS.equals(kind)) {
+                CodeGenMarks.Settings settings = new EventDialog(this, board.scene.doc.root, node).show();
+                if (settings == null || !CodeGenMarks.configure(node, board.history, settings)) return;
+                message("已更新 " + node + "    ·    " + settings.events.size() + " 个事件");
+            } else {
+                if (!CodeGenMarks.toggle(node, board.history, kind)) return;
+                message((CodeGenMarks.animation(node) ? "已启用 " : "已取消 ") + node + " 的初始化动画");
+            }
+            board.committed.run();
+            tree.repaint();
+        } catch (IllegalArgumentException ex) {
+            warning("无法设置事件    " + ex.getMessage());
+        }
     }
 
-    /** 为当前布局生成 dominoes 风格的 Java 加载代码（完整 Dialog 类 + initView 片段）。 */
     private void generateCode() {
         if (loading || file == null || file.path == null || board.scene == null) {
             warning("请先打开一个布局，再生成代码");
             return;
         }
-        if (!properties.apply()) return;
+        if (board.blocked || !ready()) return;
         LayoutDocument doc = board.scene.doc;
         if (doc == null) {
             warning("当前布局尚未加载，无法生成代码");
             return;
         }
-        LayoutCodeGen.Options options = LayoutCodeGen.defaults(doc);
+        LayoutCodeGen.Options options = LayoutCodeGen.defaultsForPath(file.path);
         if (index != null) {
             String rel = AssetIndex.relative(index.root, file.path);
             if (!rel.isEmpty() && !rel.startsWith("..")) options.cocosPath = rel.replaceFirst("(?i)[.]layout[.]json$", ".json");
         }
-        // 为标记了动画的节点复用动画面板的动作生成：以节点初始姿态换算 addAction 表达式。
+        // 事件也可播放其他节点的动画，无需为目标开启初始化播放。
         Prefab.walk(doc.root, node -> {
-            if (node.name == null || !CodeGenMarks.animation(node)) return;
+            if (node.name == null) return;
+            List<LayoutAnim.Clip> clips = LayoutAnim.read(node.data);
+            if (clips.isEmpty()) return;
             com.badlogic.gdx.scenes.scene2d.Actor actor = board.scene.actors.get(node);
             LayoutAnim.Initial initial = actor == null ? new LayoutAnim.Initial()
                     : new LayoutAnim.Initial(new Pose(node, actor));
-            List<LayoutAnim.Clip> clips = LayoutAnim.read(node.data);
-            options.animations.put(node.name.trim(), LayoutAnim.actionExpr(clips, initial, 2));
+            options.animations.put(node.name, LayoutAnim.actionExpr(clips, initial, 2));
         });
-        LayoutCodeGen.Result result = LayoutCodeGen.generate(doc, options);
-        CodeDialog dialog = new CodeDialog(this, file.path.getFileName().toString(), result.full, result.snippet);
-        dialog.show();
-        message("已生成代码    " + result.nodes + " 个标记节点 / " + result.clicks + " 个点击监听 / "
-                + result.animations + " 个动画调用");
+        Path dest = index == null ? null : index.projectRoot().resolve("core/src/com/tony/dominoes/dialog");
+        boolean dominoes = dest != null && Files.isRegularFile(dest.resolve("DmnBaseDialog.java"));
+        new CodeDialog(this, doc, options, dominoes, dominoes ? dest : null).show();
     }
 
     /**
@@ -3218,6 +3346,7 @@ public final class LayoutStudio extends JFrame {
 
     private void forgetTabs() {
         pendingTab = null;
+        lastNodeQuery = "";
         copiedNodes.clear();
         for (LayoutTab tab : new ArrayList<>(tabs)) removeTab(tab);
         activeTab = null;
@@ -3240,11 +3369,11 @@ public final class LayoutStudio extends JFrame {
         resumeTab(tab, null, null);
     }
 
-    private void resumeTab(LayoutTab tab, LayoutTab closing, ResourceReferences.Hit hit) {
+    private void resumeTab(LayoutTab tab, LayoutTab closing, NodeTarget hit) {
         resumeTab(tab, closing, hit, null);
     }
 
-    private void resumeTab(LayoutTab tab, LayoutTab closing, ResourceReferences.Hit hit, Runnable after) {
+    private void resumeTab(LayoutTab tab, LayoutTab closing, NodeTarget hit, Runnable after) {
         if (closing == null) rememberTab();
         switchingTo = tab;
         board.blocked = loading = switching = true;
@@ -3277,7 +3406,7 @@ public final class LayoutStudio extends JFrame {
         open(path, null);
     }
 
-    private void open(Path path, ResourceReferences.Hit hit) {
+    private void open(Path path, NodeTarget hit) {
         if (loading) return;
         if (activeTab != null && !ready()) {
             layouts.revealLoaded(file.path);
@@ -3297,7 +3426,7 @@ public final class LayoutStudio extends JFrame {
     private enum LoadMode { PROJECT, ADD, REPLACE, RELOAD }
 
     private void loadPage(Path path, AssetIndex next, Path directory, RecoveryDraft.Snapshot draft,
-                          ResourceReferences.Hit hit, LoadMode mode) {
+                          NodeTarget hit, LoadMode mode) {
         if (mode == LoadMode.ADD || mode == LoadMode.RELOAD) rememberTab();
         LayoutTab previous = activeTab;
         board.blocked = loading = true;
@@ -3350,8 +3479,8 @@ public final class LayoutStudio extends JFrame {
                         if (reload) {
                             library.reloadPreviews();
                             tab.locked.addAll(tab.remap(previous.locked));
-                            tab.expanded.addAll(tab.remap(previous.expanded));
-                            tab.treeY = previous.treeY;
+                            tab.expanded.addAll(tab.remap(previous.layoutExpanded()));
+                            tab.treeY = previous.layoutTreeY();
                             board.selected = LayoutTab.match(previous.page.selected, doc.root);
                             if (board.selected == null || tab.locked.contains(board.selected)) board.selected = doc.root;
                             board.multi.addAll(tab.remap(previous.page.multi));
@@ -3388,7 +3517,7 @@ public final class LayoutStudio extends JFrame {
         message("已恢复 " + tabs.size() + " 个布局" + (workspace.skipped == 0 ? "" : "    ·    跳过 " + workspace.skipped + " 个失效文件"));
     }
 
-    private void showTab(LayoutTab tab, Path directory, ResourceReferences.Hit hit, boolean restore) {
+    private void showTab(LayoutTab tab, Path directory, NodeTarget hit, boolean restore) {
         activeTab = tab;
         file = tab.file;
         locked.clear();
@@ -3464,16 +3593,42 @@ public final class LayoutStudio extends JFrame {
                     }
                     if (refresh) updateTabs();
                     // 连续两次检测到同一版本才尝试，避开保存一半的 JSON 和贴图。
-                    if (stable && !activeTab.reloadFailed && activeTab.pristine() && isActive()
+                    if (stable && !activeTab.reloadFailed && isActive()
                             && !board.interacting() && board.device == null && !properties.hasPendingInput()
                             && !(getFocusOwner() instanceof javax.swing.text.JTextComponent)
-                            && javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0)
-                        reloadTab(true);
+                            && javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0) {
+                        if (activeTab.pristine() && !board.isolated()) reloadTab(true);
+                        else if (activeTab.change.kind == LayoutWatch.Kind.RESOURCE) refreshEditedImage(activeTab);
+                    }
                 } catch (Exception ex) {
                     warning("检测磁盘变化失败    " + ex.getMessage());
                 }
             }
         }.execute();
+    }
+
+    private void refreshEditedImage(LayoutTab tab) {
+        LayoutWatch.Change change = tab.change;
+        tab.reloadFailed = true;
+        board.enqueue(() -> {
+            if (activeTab != tab || tab.change != change || loading) {
+                if (tab.change == change) tab.reloadFailed = false;
+                return;
+            }
+            try {
+                if (!tab.page.scene.refreshImage(change)) {
+                    warning("资源尺寸或类型已变化，请保存后手动重载    " + change.path.getFileName());
+                    return;
+                }
+                tab.change = null;
+                tab.reloadFailed = false;
+                library.reloadPreviews();
+                updateTabs();
+                message("图片已更新，保留当前修改和撤销记录    " + change.path.getFileName());
+            } catch (RuntimeException ex) {
+                warning("图片刷新失败    " + ex.getMessage());
+            }
+        });
     }
 
     private void reloadTab(boolean automatic) {
@@ -3615,6 +3770,7 @@ public final class LayoutStudio extends JFrame {
     // 设置画布预览分辨率，仅影响预览效果，不改动布局 JSON。
     private void resolution() {
         if (!ready()) return;
+        if (board.isolated()) restoreFullTree(board.editRoot());
         DeviceFrame d = board.device;
         JSpinner width = Style.spinner(new SpinnerNumberModel(d == null ? 1080 : d.width, 1, 16384, 1));
         JSpinner height = Style.spinner(new SpinnerNumberModel(d == null ? 1920 : d.height, 1, 16384, 1));
@@ -3683,6 +3839,7 @@ public final class LayoutStudio extends JFrame {
 
     private void arrange(int mode) {
         if (loading || file == null || !properties.apply()) return;
+        if (board.isolated() && (board.selected == board.editRoot() || board.multi.contains(board.editRoot()))) return;
         board.finish(true);
         try {
             Set<Node> selection = new LinkedHashSet<>();
@@ -3758,6 +3915,100 @@ public final class LayoutStudio extends JFrame {
         }
     }
 
+    private void batchReplace(AssetIndex.Art source) {
+        if (index == null || !source.texture() || board.device != null || !ready()) return;
+        rememberTab();
+        Path root = index.root;
+        List<Path> files = new ArrayList<>(index.files);
+        List<Path> remaining = new ArrayList<>(index.layouts);
+        List<TextureBatch> rows = new ArrayList<>();
+        for (LayoutTab tab : tabs) {
+            if (tab.file.path != null && tab.file.path.startsWith(root))
+                remaining.remove(root.relativize(tab.file.path));
+            rows.add(new TextureBatch(root, tab, null, source));
+        }
+        board.blocked = loading = true;
+        message("正在查找可替换的图片…");
+        new SwingWorker<List<AssetIndex.Art>, Void>() {
+            final List<String> errors = new ArrayList<>();
+
+            @Override protected List<AssetIndex.Art> doInBackground() {
+                for (Path rel : remaining) {
+                    try {
+                        LayoutDocument doc = LayoutDocument.read(root.resolve(rel));
+                        TextureBatch match = new TextureBatch(root, null, doc, source);
+                        if (!match.nodes.isEmpty()) rows.add(match);
+                    } catch (Exception e) { errors.add(rel + "    " + e.getMessage()); }
+                }
+                List<AssetIndex.Art> choices = new ArrayList<>(AssetIndex.collectTextures(root, files));
+                choices.removeIf(art -> art.file.equals(source.file) && java.util.Objects.equals(art.region, source.region));
+                return choices;
+            }
+
+            @Override protected void done() {
+                boolean queued = false;
+                try {
+                    List<AssetIndex.Art> choices = get();
+                    int lockedCount = rows.stream().mapToInt(row -> row.locked).sum();
+                    rows.removeIf(row -> row.nodes.isEmpty());
+                    String summary = "跳过 " + lockedCount + " 个锁定节点    ·    " + errors.size() + " 个文件读取失败";
+                    if (rows.isEmpty() || choices.isEmpty()) {
+                        String reason = (rows.isEmpty() ? "未找到可替换的图片节点" : "没有其他可用图片") + "    " + summary;
+                        warning(reason);
+                        if (!errors.isEmpty()) Dialogs.showContent(LayoutStudio.this, "批量替换图片", reason,
+                                AuditReport.page(errors), "关闭");
+                        return;
+                    }
+                    TextureBatchDialog dialog = new TextureBatchDialog(root, choices, rows);
+                    AssetIndex.Art target = dialog.show(LayoutStudio.this, AssetIndex.textureTooltip(source, root), summary, errors);
+                    if (target == null) {
+                        message("已取消批量替换");
+                        return;
+                    }
+                    List<TextureBatch> selected = dialog.selected();
+                    board.enqueue(() -> applyBatch(selected, target));
+                    queued = true;
+                } catch (Exception e) {
+                    warning("批量替换失败    " + e.getMessage());
+                } finally {
+                    if (!queued) board.blocked = loading = false;
+                }
+            }
+        }.execute();
+    }
+
+    private void applyBatch(List<TextureBatch> selected, AssetIndex.Art target) {
+        int changed = 0, count = 0;
+        TextureBatch current = null;
+        try {
+            // 只解码目标图，提前检查所有九宫格，避免在替换到一半时才发现尺寸不兼容。
+            PreviewScene probe = new PreviewScene(board.scene.doc, board.scene.base);
+            try {
+                com.badlogic.gdx.graphics.g2d.TextureRegion region = probe.textureRegion(target);
+                for (TextureBatch row : selected) {
+                    current = row;
+                    row.validate(region.getRegionWidth(), region.getRegionHeight());
+                }
+            } finally { probe.dispose(); }
+            for (TextureBatch row : selected) {
+                current = row;
+                LayoutTab tab = row.apply(target, board, this::warning);
+                if (row.open == null) tabs.add(tab);
+                changed++;
+                count += row.nodes.size();
+            }
+            message("已替换 " + count + " 处图片    ·    " + changed + " 个布局    ·    尚未保存，可在各页撤销");
+        } catch (RuntimeException e) {
+            warning("已更改 " + changed + " 个布局，替换中止    " + (current == null ? "" : current + "    ") + e.getMessage());
+        } finally {
+            board.blocked = loading = false;
+            if (changed > 0) {
+                rebuild(board.selected);
+                updateHistory();
+            }
+        }
+    }
+
     private void findReferences(Path resource, String region) {
         if (index == null || resource == null || !ready()) return;
         AssetIndex projectIndex = index;
@@ -3829,11 +4080,42 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
-    private void focusReference(ResourceReferences.Hit hit) {
+    private void findNodes(boolean global) {
+        if (welcomeShown || index == null || !ready()) return;
+        List<Path> remaining = new ArrayList<>(index.layouts);
+        List<LayoutTab> openTabs = new ArrayList<>(tabs);
+        NodeSearch search = new NodeSearch(index.root);
+        int active = openTabs.indexOf(activeTab);
+        // 当前页排在最前。含未保存修改和未命名标签，跳过它们对应的磁盘旧版本。
+        for (int i = 0; i < openTabs.size(); i++) {
+            int at = (i + active) % openTabs.size();
+            LayoutTab tab = openTabs.get(at);
+            if (tab.file.path != null && tab.file.path.startsWith(index.root))
+                remaining.remove(index.root.relativize(tab.file.path));
+            search.add(tab.page.scene.doc, tab.file.path, tab.title(), at);
+        }
+        NodeSearch.Result result;
+        board.blocked = loading = true;
+        try {
+            NodeFinder finder = new NodeFinder(this, index.root, search, active, remaining);
+            result = finder.show(global, lastNodeQuery);
+            lastNodeQuery = finder.query();
+        } finally { board.blocked = loading = false; }
+        if (result == null) return;
+        if (result.tab < 0) open(result.file, result);
+        else if (result.tab == active) focusReference(result);
+        else resumeTab(openTabs.get(result.tab), null, result);
+    }
+
+    private void focusReference(NodeTarget hit) {
         Node node = hit.locate(board.scene.doc);
+        if (node != null && !board.inScope(node)) restoreFullTree(board.editRoot());
         if (hit.address == null) message("仅资源清单中存在此引用，没有对应节点");
-        else if (node == null) warning("布局已发生变化，请重新查找引用");
-        else if (locked.contains(node)) warning("目标节点已锁定    " + node.name);
+        else if (node == null) warning("布局已发生变化，请重新查找");
+        else if (locked.contains(node)) {
+            tree.scrollPathToVisible(paths.get(node));
+            warning("已定位到场景树，目标节点已锁定    " + node.name);
+        }
         else {
             select(node);
             board.focusSelection();
@@ -3869,6 +4151,17 @@ public final class LayoutStudio extends JFrame {
             board.committed.run();
         } catch (RuntimeException ex) {
             warning("九宫格    " + ex.getMessage());
+        }
+    }
+
+    private void interactionPreview() {
+        if (board.blocked || board.scene == null || !ready()) return;
+        closeAnimationPreview();
+        board.blocked = true;
+        try {
+            new InteractionDialog().show(this, board);
+        } finally {
+            board.blocked = false;
         }
     }
 
@@ -4215,14 +4508,24 @@ public final class LayoutStudio extends JFrame {
     }
 
     private void rebuild(Node selected) {
-        boolean firstView = !paths.containsKey(board.scene.doc.root);
+        if (board.isolated() && (!board.scene.actors.containsKey(board.editRoot())
+                || selected != board.scene.doc.root && !board.inScope(selected))) {
+            restoreFullTree(selected);
+            return;
+        }
+        Node root = board.editRoot();
+        if (board.isolated() && selected == board.scene.doc.root) selected = root;
+        backToLayout.setVisible(board.isolated());
+        sceneTitle.setVisible(!board.isolated());
+        updateCanvasTitle();
+        boolean firstView = !paths.containsKey(root);
         Set<Node> expanded = new HashSet<>();
         for (Map.Entry<Node, TreePath> entry : paths.entrySet())
             if (tree.isExpanded(entry.getValue())) expanded.add(entry.getKey());
         paths.clear();
-        tree.setModel(new DefaultTreeModel(branch(board.scene.doc.root, null)));
+        tree.setModel(new DefaultTreeModel(branch(root, null)));
         tree.expandRow(0);
-        if (firstView && board.scene.doc.root.children.size() == 1) tree.expandRow(1);
+        if (firstView && root.children.size() == 1) tree.expandRow(1);
         for (Node node : expanded) if (paths.containsKey(node)) tree.expandPath(paths.get(node));
         count.setText(paths.size() + " 节点");
         select(selected);
@@ -4239,6 +4542,7 @@ public final class LayoutStudio extends JFrame {
 
     private void select(Node node) {
         if (node != null && locked.contains(node)) return;
+        if (node == null || !paths.containsKey(node)) return;
         board.selected = node;
         TreePath path = paths.get(node);
         if (tree.getSelectionCount() != 1 || !path.equals(tree.getSelectionPath())) {

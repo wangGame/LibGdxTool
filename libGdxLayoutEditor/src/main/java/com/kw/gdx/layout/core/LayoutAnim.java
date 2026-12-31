@@ -4,6 +4,9 @@ import com.kw.gdx.layout.core.LayoutDocument.Node;
 import com.kw.gdx.layout.core.Pose;
 
 
+import com.badlogic.gdx.math.Interpolation;
+import com.badlogic.gdx.scenes.scene2d.Action;
+import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.JsonWriter.OutputType;
@@ -354,7 +357,7 @@ public final class LayoutAnim {
 
     private static String interpolationCode(String value) {
         float[] p = curvePoints(value);
-        if (p == null) return "Interpolation." + validInterpolation(value);
+        if (p == null) return "Interpolation." + ("sineInOut".equals(value) ? "sine" : validInterpolation(value));
         return "new com.kw.gdx.besier.BseInterpolation(" + plain(p[0]) + "f, " + plain(p[1])
                 + "f, " + plain(p[2]) + "f, " + plain(p[3]) + "f)";
     }
@@ -780,14 +783,56 @@ public final class LayoutAnim {
 
     // ───────────────────────────── Java 代码生成 ─────────────────────────────
 
+    /** 预览与 Java 输出共享动作树，包括分轴换算和并行分支的起始状态。 */
     private static final class Act {
-        public final String name, leaf;
-        public final List<Act> children;
+        final String name, curve;
+        final float x, y, seconds;
+        final List<Act> children;
 
-        private Act(String name, String leaf, List<Act> children) {
+        Act(String name, float x, float y, float seconds, String curve, List<Act> children) {
             this.name = name;
-            this.leaf = leaf;
+            this.x = x;
+            this.y = y;
+            this.seconds = seconds;
+            this.curve = curve;
             this.children = children;
+        }
+
+        Action create() {
+            if (children != null) {
+                Action[] actions = new Action[children.size()];
+                for (int i = 0; i < actions.length; i++) actions[i] = children.get(i).create();
+                return "parallel".equals(name) ? Actions.parallel(actions) : Actions.sequence(actions);
+            }
+            if ("delay".equals(name)) return Actions.delay(seconds);
+            Interpolation easing = interpolation(curve);
+            switch (name) {
+                case "moveBy": return Actions.moveBy(x, y, seconds, easing);
+                case "moveTo": return Actions.moveTo(x, y, seconds, easing);
+                case "scaleBy": return Actions.scaleBy(x, y, seconds, easing);
+                case "scaleTo": return Actions.scaleTo(x, y, seconds, easing);
+                case "rotateBy": return Actions.rotateBy(x, seconds, easing);
+                case "rotateTo": return Actions.rotateTo(x, seconds, easing);
+                case "alpha": return Actions.alpha(x, seconds, easing);
+                default: throw new IllegalStateException(name);
+            }
+        }
+    }
+
+    private static Interpolation interpolation(String value) {
+        float[] p = curvePoints(value);
+        if (p != null) return new com.kw.gdx.besier.BseInterpolation(p[0], p[1], p[2], p[3]);
+        switch (validInterpolation(value)) {
+            case "linear": return Interpolation.linear;
+            case "fade": return Interpolation.fade;
+            case "smooth": return Interpolation.smooth;
+            case "sineInOut": return Interpolation.sine;
+            case "pow2Out": return Interpolation.pow2Out;
+            case "pow2In": return Interpolation.pow2In;
+            case "pow3Out": return Interpolation.pow3Out;
+            case "swingOut": return Interpolation.swingOut;
+            case "bounceOut": return Interpolation.bounceOut;
+            default: return Interpolation.sineOut;
         }
     }
 
@@ -803,12 +848,16 @@ public final class LayoutAnim {
         }
     }
 
-    private static Act leaf(String call) {
-        return new Act(null, call, null);
+    private static Act leaf(String method, float x, float y, float seconds, String curve) {
+        return new Act(method, x, y, seconds, curve, null);
+    }
+
+    private static Act leaf(String method, float x, float seconds, String curve) {
+        return leaf(method, x, Float.NaN, seconds, curve);
     }
 
     private static Act group(String name, List<Act> children) {
-        return children.size() == 1 ? children.get(0) : new Act(name, null, children);
+        return children.size() == 1 ? children.get(0) : new Act(name, 0, 0, 0, null, children);
     }
 
     private static String pad(int level) {
@@ -818,8 +867,12 @@ public final class LayoutAnim {
     }
 
     private static String render(Act act, int indent) {
-        if (act == null) return "Actions.sequence()";
-        if (act.leaf != null) return "Actions." + act.leaf;
+        if (act == null) return null;
+        if (act.children == null) {
+            if ("delay".equals(act.name)) return "Actions.delay(" + plain(act.seconds) + "f)";
+            return "Actions." + (Float.isNaN(act.y) ? call(act.name, act.x, act.seconds, act.curve)
+                    : call(act.name, act.x, act.y, act.seconds, act.curve));
+        }
         StringBuilder b = new StringBuilder("Actions.").append(act.name).append('(');
         for (int i = 0; i < act.children.size(); i++) {
             b.append('\n').append(pad(indent + 1)).append(render(act.children.get(i), indent + 1));
@@ -845,47 +898,47 @@ public final class LayoutAnim {
                 if (s.separate) {
                     float dx = s.mode == Mode.TO ? s.x - start.x : s.x;
                     float dy = s.mode == Mode.TO ? s.y - start.y : s.y;
-                    actions.add(leaf(call("moveBy", dx, 0f, s.durationX, s.interpolation)));
-                    actions.add(leaf(call("moveBy", 0f, dy, s.durationY, s.curveY())));
+                    actions.add(leaf("moveBy", dx, 0f, s.durationX, s.interpolation));
+                    actions.add(leaf("moveBy", 0f, dy, s.durationY, s.curveY()));
                     combined.x = start.x + dx;
                     combined.y = start.y + dy;
                 } else if (s.mode == Mode.TO) {
-                    actions.add(leaf(call("moveTo", s.x, s.y, s.durationX, s.interpolation)));
+                    actions.add(leaf("moveTo", s.x, s.y, s.durationX, s.interpolation));
                     combined.x = s.x;
                     combined.y = s.y;
                 } else {
-                    actions.add(leaf(call("moveBy", s.x, s.y, s.durationX, s.interpolation)));
+                    actions.add(leaf("moveBy", s.x, s.y, s.durationX, s.interpolation));
                     combined.x = start.x + s.x;
                     combined.y = start.y + s.y;
                 }
                 break;
             case SCALE:
                 if (s.separate) {
-                    // scaleBy 的参数是相对倍率增量：最终值 = 当前值 × (1 + amount)
-                    float ax = start.scaleX == 0f ? s.x - 1f : s.x / start.scaleX - 1f;
-                    float ay = start.scaleY == 0f ? s.y - 1f : s.y / start.scaleY - 1f;
-                    actions.add(leaf(call("scaleBy", ax, 0f, s.durationX, s.interpolation)));
-                    actions.add(leaf(call("scaleBy", 0f, ay, s.durationY, s.curveY())));
+                    // Actor.scaleBy 累加两个轴的差值。
+                    float ax = s.x - start.scaleX;
+                    float ay = s.y - start.scaleY;
+                    actions.add(leaf("scaleBy", ax, 0f, s.durationX, s.interpolation));
+                    actions.add(leaf("scaleBy", 0f, ay, s.durationY, s.curveY()));
                 } else {
-                    actions.add(leaf(call("scaleTo", s.x, s.y, s.durationX, s.interpolation)));
+                    actions.add(leaf("scaleTo", s.x, s.y, s.durationX, s.interpolation));
                 }
                 combined.scaleX = s.x;
                 combined.scaleY = s.y;
                 break;
             case ROTATE:
                 if (s.mode == Mode.TO) {
-                    actions.add(leaf(call("rotateTo", s.x, s.durationX, s.interpolation)));
+                    actions.add(leaf("rotateTo", s.x, s.durationX, s.interpolation));
                     combined.rotation = s.x;
                 } else {
-                    actions.add(leaf(call("rotateBy", s.x, s.durationX, s.interpolation)));
+                    actions.add(leaf("rotateBy", s.x, s.durationX, s.interpolation));
                     combined.rotation = start.rotation + s.x;
                 }
                 break;
             case DELAY:
-                actions.add(leaf("delay(" + plain(s.durationX) + "f)"));
+                actions.add(leaf("delay", 0, s.durationX, null));
                 break;
             default:
-                actions.add(leaf(call("alpha", s.x, s.durationX, s.interpolation)));
+                actions.add(leaf("alpha", s.x, s.durationX, s.interpolation));
                 combined.alpha = s.x;
                 break;
         }
@@ -954,6 +1007,16 @@ public final class LayoutAnim {
      * sequence。节点没有有效动画（全部空方案）时返回 null，调用方据此输出 TODO 占位。
      */
     public static String actionExpr(List<Clip> clips, Initial initial, int indent) {
+        return render(actionTree(clips, initial), indent);
+    }
+
+    /** 每次触发都返回新的 Action，不在多个 Actor 之间复用池化动作。 */
+    public static Action previewAction(List<Clip> clips, Initial initial) {
+        Act tree = actionTree(clips, initial);
+        return tree == null ? null : tree.create();
+    }
+
+    private static Act actionTree(List<Clip> clips, Initial initial) {
         if (clips == null || clips.isEmpty()) return null;
         List<Act> acts = new ArrayList<>();
         for (Clip clip : clips) {
@@ -961,8 +1024,7 @@ public final class LayoutAnim {
             acts.add(clipTree(clip, initial));
         }
         if (acts.isEmpty()) return null;
-        Act merged = acts.size() == 1 ? acts.get(0) : group("sequence", acts);
-        return render(merged, indent);
+        return group("sequence", acts);
     }
 
     /**

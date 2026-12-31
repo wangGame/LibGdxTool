@@ -137,9 +137,17 @@ public final class Artwork {
     }
 
     private static void applyTexture(PreviewScene scene, History history, Node node, AssetIndex.Art art) {
+        applyTexture(scene, history, node, art, null);
+    }
+
+    /** 后台标签尚未创建 Actor 时只改文档，首次打开直接按新引用加载。
+     * 之后撤销/重做再在 GL 帧中按当前引用重建 Drawable。 */
+    public static void applyTexture(PreviewScene scene, History history, Node node, AssetIndex.Art art,
+                                    java.util.function.Consumer<Runnable> enqueue) {
         if (scene == null || node == null) throw new IllegalArgumentException("请先选择一张图片");
         if (art == null || !art.texture()) throw new IllegalArgumentException("请选择图片或合图子图");
-        if (!(scene.actors.get(node) instanceof Image)) throw new IllegalArgumentException("请先选择一张图片");
+        boolean deferred = enqueue != null && scene.root == null;
+        if (!deferred && !(scene.actors.get(node) instanceof Image)) throw new IllegalArgumentException("请先选择一张图片");
         JsonValue file = node.data.get("FileData");
         if (file == null) throw new IllegalArgumentException("图片没有资源路径");
         Image image = (Image) scene.actors.get(node);
@@ -158,19 +166,28 @@ public final class Artwork {
         if (path.equals(oldPath) && plist.equals(oldPlist)) return;
 
         // 先加载新纹理并构建 Drawable，失败时不改动节点与 JSON
-        Drawable before = image.getDrawable();
-        Drawable after = drawable(node, scene.textureRegion(art));
+        Drawable before = deferred ? null : image.getDrawable();
+        Drawable after = deferred ? null : drawable(node, scene.textureRegion(art));
+        Runnable refresh = () -> {
+            if (scene.root == null) return;
+            enqueue.accept(() -> {
+                Actor actor = scene.actors.get(node);
+                if (actor instanceof Image) ((Image)actor).setDrawable(drawable(node, scene.imageRegion(node)));
+            });
+        };
         Runnable redo = () -> {
             put(file, "Path", path, true);
             put(file, "Plist", plist, true);
             put(file, "Type", type, true);
-            image.setDrawable(after);
+            if (deferred) refresh.run();
+            else image.setDrawable(after);
         };
         Runnable undo = () -> {
             put(file, "Path", oldPath, hadPath);
             put(file, "Plist", oldPlist, hadPlist);
             put(file, "Type", oldType, hadType);
-            image.setDrawable(before);
+            if (deferred) refresh.run();
+            else image.setDrawable(before);
         };
         redo.run();
         if (history != null) history.record(node, false, undo, redo);
