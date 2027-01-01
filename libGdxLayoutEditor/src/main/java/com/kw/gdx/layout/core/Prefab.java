@@ -54,6 +54,14 @@ public final class Prefab {
 
         public int size() { return copies.size(); }
 
+        public void visitCopies(java.util.function.BiConsumer<LayoutDocument, Path> visit) {
+            for (LayoutDocument doc : copies) visit.accept(doc, base);
+        }
+
+        public void relocateBase(Path from, Path to) {
+            if (base != null && base.startsWith(from)) base = to.resolve(from.relativize(base));
+        }
+
         public void copy(com.kw.gdx.layout.canvas.PreviewScene scene, Set<Node> nodes) {
             java.util.List<Node> roots = new java.util.ArrayList<>(nodes);
             roots.removeIf(n -> {

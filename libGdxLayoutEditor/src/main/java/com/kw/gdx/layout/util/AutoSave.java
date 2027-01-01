@@ -27,6 +27,7 @@ public final class AutoSave {
     private String name;
     private long revision = -1;
     private boolean writing, closed;
+    private long generation;
 
     public AutoSave(Path directory, Consumer<String> warning) {
         this.directory = directory;
@@ -42,20 +43,23 @@ public final class AutoSave {
             name = file == null ? root + " / 未命名布局" : file.toString();
         }
         RecoveryDraft target = active;
+        long version = generation;
         RecoveryDraft.Snapshot snapshot = new RecoveryDraft.Snapshot(root, base, name, doc);
         writing = true;
         IO.execute(() -> {
             try {
                 target.write(snapshot);
                 SwingUtilities.invokeLater(() -> {
-                    if (active != target) return;
+                    if (active != target || version != generation) return;
                     revision = current;
                     saved.run();
                 });
             } catch (Exception ex) {
                 report("自动保存失败    " + ex.getMessage());
             } finally {
-                SwingUtilities.invokeLater(() -> writing = false);
+                SwingUtilities.invokeLater(() -> {
+                    if (version == generation) writing = false;
+                });
             }
         });
     }
@@ -66,8 +70,18 @@ public final class AutoSave {
         name = label;
     }
 
+    /** 路径变更不增加撤销版本。允许立即排队重写，并将旧草稿保留到原子替换成功。 */
+    public void invalidatePaths(Path root, Path file) {
+        generation++;
+        revision = -1;
+        writing = false;
+        name = file == null ? root + " / 未命名布局" : file.toString();
+    }
+
     public void clear() {
         RecoveryDraft old = active;
+        generation++;
+        writing = false;
         active = null;
         revision = -1;
         if (old != null) IO.execute(() -> {

@@ -7,6 +7,8 @@ import com.kw.gdx.layout.core.LayoutDocument;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.utils.JsonValue;
+import com.badlogic.gdx.utils.JsonWriter;
+import java.nio.charset.StandardCharsets;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -47,17 +49,29 @@ public final class FinalExport {
         public final Path out;
         public final Map<Path, Path> layouts = new LinkedHashMap<>(), resources = new LinkedHashMap<>();
         public final Set<String> missing = new LinkedHashSet<>();
+        public final List<String> repairs = new ArrayList<>();
+        private final Map<Path, LayoutDocument> repaired = new LinkedHashMap<>();
         public final Set<String> overwrite = new LinkedHashSet<>();
         public long bytes;
 
         public Plan(Path out) { this.out = out; }
+
+        LayoutDocument document(Path path) throws IOException {
+            LayoutDocument doc = repaired.get(path.toAbsolutePath().normalize());
+            return doc != null ? doc : LayoutDocument.read(path);
+        }
+
+        private static byte[] encoded(LayoutDocument doc) {
+            return (doc.json.prettyPrint(JsonWriter.OutputType.json, 0) + "\n").getBytes(StandardCharsets.UTF_8);
+        }
 
         private void inspect(Map<Path, Path> files) throws IOException {
             for (Map.Entry<Path, Path> entry : files.entrySet()) {
                 Path relative = entry.getValue();
                 Path target = target(relative);
                 if (Files.exists(target)) overwrite.add(relative.toString());
-                bytes += Files.size(entry.getKey());
+                LayoutDocument doc = repaired.get(entry.getKey());
+                bytes += doc == null ? Files.size(entry.getKey()) : encoded(doc).length;
             }
         }
 
@@ -75,13 +89,19 @@ public final class FinalExport {
             for (Map.Entry<Path, Path> entry : files.entrySet()) {
                 Path target = target(entry.getValue());
                 Files.createDirectories(target.getParent());
-                if (overwrite.contains(entry.getValue().toString()))
+                LayoutDocument doc = repaired.get(entry.getKey());
+                boolean replace = overwrite.contains(entry.getValue().toString());
+                if (doc != null) CsdFormat.writeOutput(encoded(doc), target, replace);
+                else if (replace)
                     Files.copy(entry.getKey(), target, StandardCopyOption.REPLACE_EXISTING);
                 else Files.copy(entry.getKey(), target);
             }
         }
 
         public Result write() throws IOException {
+            for (LayoutDocument doc : repaired.values())
+                if (!java.util.Arrays.equals(doc.source, Files.readAllBytes(doc.file)))
+                    throw new IOException("布局已更改，请重新检查后再导出    " + doc.file);
             copy(resources);
             copy(layouts);
             return new Result(layouts.size(), resources.size(), missing);
@@ -119,13 +139,15 @@ public final class FinalExport {
             throw new IOException("输出目录不能放在项目目录内部    " + out);
 
         Plan plan = new Plan(out);
+        AtlasFallback fallback = new AtlasFallback(base);
         Set<Path> dependencies = new LinkedHashSet<>();
         for (Path layout : layouts) {
             Path rel = relative(base, layout, plan.missing);
             if (rel == null) continue;
             try {
                 LayoutDocument doc = LayoutDocument.read(layout);
-                Path resourceBase = doc.resourceBase();
+                Path resourceBase = doc.resourceBase(base);
+                if (fallback.repair(doc, plan.repairs)) plan.repaired.put(doc.file, doc);
                 Set<Path> refs = new LinkedHashSet<>();
                 LayoutDocument.resourcePaths(doc.root.data,
                         item -> refs.add(resourceBase.resolve(item.asString().replace('\\', '/')).normalize()));

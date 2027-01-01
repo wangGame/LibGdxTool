@@ -171,7 +171,25 @@ public final class AtlasManifest {
     public static Atlas read(Path file) throws IOException {
         Path manifest = abs(file);
         if (!Files.isRegularFile(manifest)) throw new IOException("合图文件不存在  " + manifest);
-        String text = Files.readString(manifest, StandardCharsets.UTF_8);
+        return parse(manifest, Files.readAllBytes(manifest));
+    }
+
+    static Atlas forUpdate(Path file, ResourceWrites writes) throws IOException {
+        Path manifest = abs(file);
+        byte[] bytes = writes.watch(manifest);
+        if (bytes == null) throw new IOException("合图文件不存在  " + file);
+        Atlas atlas = parse(manifest, bytes);
+        String stem = baseName(manifest);
+        if (!isManifest(manifest) || !atlas.plist.equals(manifest.resolveSibling(stem + ".plist"))
+                || !atlas.page.equals(manifest.resolveSibling(stem + ".png")))
+            throw new IOException("合图输出必须是同目录下的同名 plist 和 png  " + manifest);
+        writes.watch(atlas.page);
+        writes.watch(atlas.plist);
+        return atlas;
+    }
+
+    private static Atlas parse(Path manifest, byte[] bytes) throws IOException {
+        String text = new String(bytes, StandardCharsets.UTF_8);
         if (text.startsWith("\uFEFF")) text = text.substring(1);
         JsonValue json;
         try {
@@ -270,9 +288,16 @@ public final class AtlasManifest {
         return addAll(manifestFile, Collections.singletonList(sourceFile), assetRoot).get(0);
     }
 
+    public static final class Conflict extends IOException {
+        Conflict(Path source, Path owner) {
+            super("图片 " + source + " 已加入 " + owner + "。如需放入另一张合图，请先复制原图并改名，或先从原合图移除。本批未写入。");
+        }
+    }
+
     /** 单次拖入的图片先全部检查，再统一打包；已有条目保留原子图名。 */
     public static List<AddResult> addAll(Path manifestFile, List<Path> sources, Path assetRoot) throws IOException {
-        Atlas atlas = read(manifestFile);
+        ResourceWrites writes = new ResourceWrites();
+        Atlas atlas = forUpdate(manifestFile, writes);
         Path manifest = atlas.file;
         Path root = assetRoot == null ? manifest.getParent() : abs(assetRoot);
         List<Entry> next = new ArrayList<>(atlas.entries);
@@ -304,12 +329,29 @@ public final class AtlasManifest {
         }
         int width = 0, height = 0;
         if (!added.isEmpty()) {
+            // 写入前以磁盘清单为准，避免旧索引或异步刷新漏检。旧项目已有的重复仅提示，不修改归属。
+            Set<Path> incoming = new HashSet<>();
+            for (Entry entry : added) incoming.add(sourceFor(atlas, entry));
+            try (java.util.stream.Stream<Path> files = Files.walk(root)) {
+                java.util.Iterator<Path> manifests = files.filter(AtlasManifest::isManifest)
+                        .filter(Files::isRegularFile).iterator();
+                while (manifests.hasNext()) {
+                    Path other = manifests.next();
+                    if (other.equals(manifest)) continue;
+                    Atlas owner = read(other);
+                    for (Entry item : owner.entries) {
+                        Path file = sourceFor(owner, item);
+                        if (incoming.contains(file)) throw new Conflict(root.relativize(file), root.relativize(other));
+                    }
+                }
+            }
             Packed packed = pack(manifest, atlas, next);
             byte[] manifestBytes = manifestBytes(relative(manifest.getParent(), atlas.plist),
                     relative(manifest.getParent(), atlas.page), next);
-            writeAtomic(atlas.page, packed.page);
-            writeAtomic(atlas.plist, packed.plist);
-            writeAtomic(manifest, manifestBytes);
+            writes.replace(atlas.page, packed.page);
+            writes.replace(atlas.plist, packed.plist);
+            writes.replace(manifest, manifestBytes);
+            writes.commit();
             atlas = new Atlas(manifest, atlas.plist, atlas.page, next);
             width = packed.width;
             height = packed.height;
@@ -325,7 +367,13 @@ public final class AtlasManifest {
      * 移除失败（例如剩余条目的来源单图缺失）时不改写任何文件。
      */
     public static RemoveResult remove(Path manifestFile, String region) throws IOException {
-        Atlas atlas = read(manifestFile);
+        ResourceWrites writes = new ResourceWrites();
+        RemoveResult result = prepareRemoval(forUpdate(manifestFile, writes), region, writes);
+        writes.commit();
+        return result;
+    }
+
+    static RemoveResult prepareRemoval(Atlas atlas, String region, ResourceWrites writes) throws IOException {
         if (region == null || region.isEmpty()) throw new IOException("请指定要移除的子图");
         Entry target = null;
         List<Entry> next = new ArrayList<>();
@@ -343,9 +391,9 @@ public final class AtlasManifest {
         Packed packed = pack(manifest, atlas, next);
         byte[] manifestBytes = manifestBytes(relative(manifest.getParent(), atlas.plist),
                 relative(manifest.getParent(), atlas.page), next);
-        writeAtomic(atlas.page, packed.page);
-        writeAtomic(atlas.plist, packed.plist);
-        writeAtomic(manifest, manifestBytes);
+        writes.replace(atlas.page, packed.page);
+        writes.replace(atlas.plist, packed.plist);
+        writes.replace(manifest, manifestBytes);
         return new RemoveResult(new Atlas(manifest, atlas.plist, atlas.page, next), target,
                 packed.width, packed.height);
     }
@@ -376,7 +424,7 @@ public final class AtlasManifest {
         return (root.prettyPrint(OutputType.json, 0) + "\n").getBytes(StandardCharsets.UTF_8);
     }
 
-    private static void writeAtomic(Path target, byte[] bytes) throws IOException {
+    static void writeAtomic(Path target, byte[] bytes) throws IOException {
         Path dir = target.getParent();
         if (dir == null || !Files.isDirectory(dir)) throw new IOException("输出目录不存在  " + dir);
         Path tmp = Files.createTempFile(dir, ".atlas-", ".tmp");
@@ -443,6 +491,8 @@ public final class AtlasManifest {
         BufferedImage sheet = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = sheet.createGraphics();
         try {
+            // 合图区域不重叠，直接复制像素，避免 SrcOver 对半透明边缘做乘除取整。
+            g.setComposite(java.awt.AlphaComposite.Src);
             for (Placed p : placed) g.drawImage(p.image, p.x, p.y, null);
         } finally {
             g.dispose();

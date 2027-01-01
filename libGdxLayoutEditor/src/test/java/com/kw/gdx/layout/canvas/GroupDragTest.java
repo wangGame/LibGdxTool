@@ -8,6 +8,7 @@ import com.kw.gdx.layout.core.LayoutDocument.Node;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplication;
 import com.badlogic.gdx.backends.lwjgl.LwjglApplicationConfiguration;
@@ -294,7 +295,90 @@ public class GroupDragTest {
             board.history.step(false);
             verifyPageSwitching();
             verifyGroupScope();
+            verifyPrecisionDrag();
         } finally {
+            scene.dispose();
+        }
+    }
+
+    private void verifyPrecisionDrag() throws Exception {
+        Board board = new Board(n -> {}, s -> { throw new AssertionError(s); }, s -> {});
+        Input original = Gdx.input;
+        java.util.Set<Integer> keys = new java.util.HashSet<>();
+        PreviewScene scene = new PreviewScene(LayoutDocument.blank(600, 400), project);
+        try {
+            scene.create();
+            board.scene = scene;
+            board.fit();
+            board.zoom(1);
+            Node a = scene.insert(scene.doc.root, null, 220f, 200f);
+            Node b = scene.insert(scene.doc.root, null, 380f, 200f);
+            Actor lead = scene.actors.get(a), other = scene.actors.get(b);
+            lead.setBounds(216, 196, 8, 8);
+            other.setBounds(376, 196, 8, 8);
+            board.selected = a;
+            board.multi.add(a);
+            board.multi.add(b);
+            Field field = Board.class.getDeclaredField("input");
+            field.setAccessible(true);
+            InputAdapter input = (InputAdapter) field.get(board);
+            Gdx.input = (Input) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{Input.class}, (proxy, method, args) -> {
+                        if ("isKeyPressed".equals(method.getName())) return keys.contains(args[0]);
+                        if ("isButtonPressed".equals(method.getName())) return true;
+                        return method.invoke(original, args);
+                    });
+            int[] down = screen(board, 220, 200);
+            board.snapping = false;
+            input.touchDown(down[0], down[1], 0, 0);
+            input.touchDragged(down[0] + 24, down[1] - 10, 0);
+            assertEquals(240, lead.getX(), .001);
+            assertEquals(400, other.getX(), .001);
+            assertEquals(8, lead.getWidth(), .001);
+            assertEquals(206, lead.getY(), .001);
+            keys.add(Input.Keys.SHIFT_LEFT);
+            input.keyDown(Input.Keys.SHIFT_LEFT);
+            assertEquals(196, lead.getY(), .001);
+            input.touchDragged(down[0] + 24, down[1] - 50, 0);
+            assertEquals(196, other.getY(), .001);
+            keys.clear();
+            input.keyUp(Input.Keys.SHIFT_LEFT);
+            assertEquals(246, other.getY(), .001);
+            float cx = board.centerX();
+            input.touchDragged(board.glWidth() - 1, down[1], 0);
+            board.advanceDrag(.02f);
+            assertTrue(board.centerX() > cx);
+            input.keyDown(Input.Keys.ESCAPE);
+            assertEquals(cx, board.centerX(), .001);
+            assertEquals(216, lead.getX(), .001);
+            assertEquals(376, other.getX(), .001);
+            assertFalse(board.history.canUndo());
+
+            // 按着 Ctrl 起拖也要带上同级选区。松开 Ctrl 时立即按整体最右边吸附。
+            board.snapping = true;
+            board.addGuide(0, 412f);
+            keys.add(Input.Keys.CONTROL_LEFT);
+            input.touchDown(down[0], down[1], 0, 0);
+            input.touchDragged(down[0] + 24, down[1], 0);
+            assertEquals(400, other.getX(), .001);
+            keys.clear();
+            input.keyUp(Input.Keys.CONTROL_LEFT);
+            assertEquals(404, other.getX(), .001);
+            input.touchUp(down[0] + 24, down[1], 0, 0);
+            board.history.step(false);
+            assertEquals(216, lead.getX(), .001);
+            assertEquals(376, other.getX(), .001);
+            assertFalse(board.history.canUndo());
+
+            int[] guide = screen(board, 412, 200);
+            keys.add(Input.Keys.ALT_LEFT);
+            input.touchDown(guide[0], guide[1], 0, 0);
+            input.touchDragged(guide[0] + 30, guide[1], 0);
+            assertEquals(442, board.guides(0).get(0), .001);
+            input.keyDown(Input.Keys.ESCAPE);
+            assertEquals(412, board.guides(0).get(0), .001);
+        } finally {
+            Gdx.input = original;
             scene.dispose();
         }
     }

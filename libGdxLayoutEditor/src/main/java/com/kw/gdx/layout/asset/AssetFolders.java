@@ -111,15 +111,10 @@ public final class AssetFolders {
             throw new IllegalArgumentException((Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)
                     ? "文件夹已存在  " : "同名文件已存在  ") + name);
 
-        // 先在旧路径上改写引用：此时布局 / manifest 仍能被索引的相对路径找到。
         AssetRename.Result references;
         try {
-            references = AssetRename.rewrite(index, dir, target);
-        } catch (IOException ex) {
-            throw new IllegalArgumentException("改写资源引用失败  " + detail(ex));
-        }
-        try {
-            Files.move(dir, target);
+            if (!dir.toRealPath().startsWith(index.root.toRealPath())) throw new IOException("目录在资源目录外");
+            references = AssetRename.rename(index, dir, target);
         } catch (Exception ex) {
             throw new IllegalArgumentException("重命名文件夹失败  " + name + "  " + detail(ex));
         }

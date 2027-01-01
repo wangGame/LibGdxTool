@@ -15,10 +15,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import com.kw.gdx.layout.core.LayoutDocument;
 import com.kw.gdx.layout.core.LayoutFile;
-import com.kw.gdx.layout.asset.AtlasManifest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.w3c.dom.Document;
@@ -279,31 +281,69 @@ public final class CsdFormat {
 
     /** 把运行时 JSON 转成 .csd XML 文本。 */
     public static byte[] toCsd(JsonValue json) throws IOException {
+        return toCsd(json, null, new StudioGeometry(null), new StudioImages(null));
+    }
+
+    private static byte[] toCsd(JsonValue json, Path source, StudioGeometry geometry, StudioImages images) throws IOException {
         if (json == null) throw new IOException("布局为空，无法导出 .csd");
         JsonValue content = json.get("Content");
         JsonValue inner = content == null ? null : content.get("Content");
         JsonValue object = inner == null ? null : inner.get("ObjectData");
         if (object == null) throw new IOException("找不到 Content.Content.ObjectData，无法导出 .csd");
-        StringBuilder sb = new StringBuilder();
-        sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-        sb.append("<GameFile");
-        scalarAttrs(json, sb, "Name", "Type", "Version", "ID");
-        sb.append(">\n");
-        sb.append("  <Content ctype=\"").append(xml(content == null ? "" : content.getString("ctype", "GameProjectContent"))).append("\">\n");
+        // Studio 从 PropertyGroup 读取元数据，放在 GameFile 属性上会导致 Type 为空。
+        String fallback = source == null ? "Layout" : source.getFileName().toString().replaceFirst("(?i)[.]json$", "");
+        String name = json.getString("Name", "").trim();
+        if (name.isEmpty()) name = fallback;
+        String type = json.getString("Type", "").trim();
+        if (type.isEmpty()) type = "Scene";
+        String id = json.getString("ID", "");
+        try { id = UUID.fromString(id).toString(); }
+        catch (IllegalArgumentException badId) {
+            String key = source == null ? name + "\n" + object.toJson(JsonWriter.OutputType.json)
+                    : source.toAbsolutePath().normalize().toString().replace('\\', '/');
+            id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+        }
+        StringBuilder sb = new StringBuilder("<GameFile>\n");
+        sb.append("  <PropertyGroup Name=\"").append(xml(name)).append("\" Type=\"").append(xml(type))
+                .append("\" ID=\"").append(id).append("\" Version=\"3.10.0.0\" />\n");
+        sb.append("  <Content ctype=\"GameProjectContent\">\n");
         sb.append("    <Content>\n");
         // Animation
         JsonValue anim = inner.get("Animation");
         if (anim != null) sb.append(animationXml(anim, 6));
         else sb.append(indent(6)).append("<Animation Duration=\"0\" Speed=\"1.0000\" />\n");
-        // AnimationList / UsedResources
-        sb.append(listXml(inner.get("AnimationList"), "AnimationList", 6));
-        sb.append(listXml(inner.get("UsedResources"), "UsedResources", 6, "Path"));
-        // 根节点（强制 ObjectData 标签，Cocos Studio 约定）
+        JsonValue list = inner.get("AnimationList");
+        if (list != null && list.size > 0) sb.append(listXml(list, "AnimationList", 6));
+        // 只转换导出副本。运行时 UsedResources 已由导出规划器用于复制依赖。
+        object = new JsonReader().parse(object.toJson(JsonWriter.OutputType.json));
+        object.remove("ctype");
+        object.addChild("ctype", new JsonValue("GameNodeObjectData"));
+        new StudioNodes().prepare(object, geometry, images);
         sb.append(nodeXml(object, "ObjectData", 6, true));
         sb.append("    </Content>\n");
         sb.append("  </Content>\n");
         sb.append("</GameFile>\n");
         return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static final class StudioNodes {
+        private int nextTag = 1;
+        private final Set<Integer> tags = new HashSet<>();
+
+        void prepare(JsonValue node, StudioGeometry geometry, StudioImages images) throws IOException {
+            node.remove("CodeGenMarks");
+            node.remove("LayoutAnimations");
+            int tag = node.getInt("Tag", 0);
+            if (tag == 0 || !tags.add(tag)) {
+                while (!tags.add(nextTag)) nextTag++;
+                node.remove("Tag");
+                node.addChild("Tag", new JsonValue(nextTag++));
+            }
+            geometry.prepare(node);
+            images.single(node);
+            JsonValue children = node.get("Children");
+            if (children != null) for (JsonValue child : children) prepare(child, geometry, images);
+        }
     }
 
     private static String animationXml(JsonValue anim, int indent) {
@@ -361,7 +401,7 @@ public final class CsdFormat {
         List<JsonValue> children = new ArrayList<>();
         for (JsonValue child : node) children.add(child);
         boolean hasChildren = children.stream().anyMatch(c ->
-                !"Children".equals(c.name) && !isScalar(c) && !(c.name != null && c.name.startsWith("_")));
+                !isScalar(c) && !(c.name != null && c.name.startsWith("_")));
         if (!hasChildren) {
             sb.append(" />\n");
             return sb.toString();
@@ -445,10 +485,11 @@ public final class CsdFormat {
         return name == null ? "" : name;
     }
 
-    private static String xml(String s) {
+    static String xml(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replace("\"", "&quot;").replace("'", "&apos;");
+                .replace("\"", "&quot;").replace("'", "&apos;")
+                .replace("\r", "&#xD;").replace("\n", "&#xA;").replace("\t", "&#x9;");
     }
 
     private static String indent(int spaces) {
@@ -468,11 +509,49 @@ public final class CsdFormat {
 
     /** 校验转换结果后再替换目标文件。 */
     public static void exportFile(Path source, Path target, boolean replace) throws IOException {
-        writeChecked(jsonFileToCsd(source), source.getParent(), target, replace);
+        exportFile(source, target, replace, null);
+    }
+
+    public static void exportFile(Path source, Path target, boolean replace, Path assets) throws IOException {
+        if (Files.exists(target) && !replace) throw new java.nio.file.FileAlreadyExistsException(target.toString());
+        LayoutDocument doc = LayoutDocument.read(source);
+        Path root = assets != null && doc.file.startsWith(assets) ? assets : LayoutDocument.assetRoot(doc.file.getParent());
+        if (root == null) root = doc.resourceBase();
+        Path out = target.toAbsolutePath().normalize().getParent();
+        for (Path p = out; p != null && p.getFileName() != null; p = p.getParent())
+            if (p.getFileName().toString().equalsIgnoreCase("cocosstudio")) { out = p; break; }
+        if (out.startsWith(root)) {
+            StudioImages images = new StudioImages(root);
+            new AtlasFallback(root).repair(doc, new ArrayList<>());
+            byte[] content = projectCsd(doc, root, new StudioGeometry(root), images);
+            // 在项目内另存时直接复用单图，只补充尚不存在的拆图和清单。
+            images.export(new FinalExport.Plan(root), false, new ExportResult());
+            writeChecked(content, root, target, replace);
+            return;
+        }
+        ExportResult result = export(root, java.util.Collections.singletonList(root.relativize(doc.file)), out,
+                replace, target.toAbsolutePath().normalize(), replace);
+        if (!result.errors.isEmpty()) throw new IOException(String.join("\n", result.errors));
+        if (result.written != 1) throw new IOException("没有生成 CSD  " + target);
     }
 
     private static void writeChecked(byte[] bytes, Path base, Path target, boolean replace) throws IOException {
         csdToJsonBytes(bytes, base);
+        writeOutput(bytes, target, replace);
+    }
+
+    static void writeResource(byte[] bytes, Path target, boolean replace, ExportResult result) throws IOException {
+        boolean exists = Files.exists(target);
+        if (exists && (!replace || (Files.size(target) == bytes.length
+                && java.util.Arrays.equals(bytes, Files.readAllBytes(target))))) {
+            result.skippedResources++;
+            return;
+        }
+        writeOutput(bytes, target, exists);
+        result.resources++;
+    }
+
+    static void writeOutput(byte[] bytes, Path target, boolean replace) throws IOException {
         Files.createDirectories(target.getParent());
         Path tmp = Files.createTempFile(target.getParent(), ".csd-out-", ".tmp");
         try {
@@ -497,6 +576,11 @@ public final class CsdFormat {
 
     /** 输入为项目资源索引的相对路径，单个文件失败时继续导出其余布局。 */
     public static ExportResult exportAll(Path root, List<Path> layouts, Path out, boolean replace) {
+        return export(root, layouts, out, replace, null, replace);
+    }
+
+    private static ExportResult export(Path root, List<Path> layouts, Path out, boolean replace,
+                                       Path single, boolean replaceLayout) {
         root = root.toAbsolutePath().normalize();
         out = out.toAbsolutePath().normalize();
         ExportResult result = new ExportResult();
@@ -515,6 +599,27 @@ public final class CsdFormat {
             return result;
         }
         result.errors.addAll(plan.missing);
+        StudioImages images = new StudioImages(root);
+        StudioGeometry geometry = new StudioGeometry(root);
+        java.util.Map<Path, byte[]> converted = new java.util.LinkedHashMap<>();
+        for (Path rel : plan.layouts.values()) {
+            try {
+                Path target = single == null
+                        ? plan.target(rel.resolveSibling(rel.getFileName().toString().replaceFirst("(?i)[.]json$", ".csd")))
+                        : plan.target(out.relativize(single));
+                if (converted.containsKey(target)) throw new IOException("输出文件重名");
+                converted.put(target, projectCsd(plan.document(root.resolve(rel)), root, geometry, images));
+            } catch (Exception ex) {
+                result.errors.add(rel + "    " + ex.getMessage());
+            }
+        }
+        if (single != null && !result.errors.isEmpty()) return result;
+        try {
+            images.export(plan, replace, result);
+        } catch (Exception ex) {
+            result.errors.add("导出合图单图失败    " + ex.getMessage());
+            return result;
+        }
         for (java.util.Map.Entry<Path, Path> entry : plan.resources.entrySet()) {
             try {
                 Path target = plan.target(entry.getValue());
@@ -523,52 +628,41 @@ public final class CsdFormat {
                     result.skippedResources++;
                     continue;
                 }
-                Files.createDirectories(target.getParent());
-                if (exists) Files.copy(entry.getKey(), target, StandardCopyOption.REPLACE_EXISTING);
-                else Files.copy(entry.getKey(), target);
-                result.resources++;
+                writeResource(Files.readAllBytes(entry.getKey()), target, replace, result);
             } catch (Exception ex) {
                 result.errors.add(entry.getValue() + "    " + ex.getMessage());
             }
         }
-        java.util.Set<Path> targets = new java.util.HashSet<>();
-        for (Path rel : plan.layouts.values()) {
+        if (single != null && !result.errors.isEmpty()) return result;
+        for (java.util.Map.Entry<Path, byte[]> entry : converted.entrySet()) {
+            Path target = entry.getKey();
             try {
-                Path target = plan.target(rel.resolveSibling(rel.getFileName().toString().replaceFirst("(?i)[.]json$", ".csd")));
-                if (!targets.add(target)) throw new IOException("输出文件重名");
                 boolean exists = Files.exists(target);
-                if (exists && !replace) {
+                if (exists && !replaceLayout) {
                     result.skipped++;
                     continue;
                 }
-                writeChecked(projectCsd(root.resolve(rel), root), root, target, exists);
+                writeChecked(entry.getValue(), root, target, exists);
                 result.written++;
             } catch (Exception ex) {
-                result.errors.add(rel + "    " + ex.getMessage());
+                result.errors.add(target + "    " + ex.getMessage());
             }
         }
         return result;
     }
 
-    private static byte[] projectCsd(Path source, Path root) throws IOException {
-        LayoutDocument doc = LayoutDocument.read(source);
-        byte[] encoded = new LayoutFile(doc, doc.resourceBase()).encode(root);
+    private static byte[] projectCsd(LayoutDocument doc, Path root, StudioGeometry geometry, StudioImages images) throws IOException {
+        byte[] encoded = new LayoutFile(doc, doc.resourceBase(root)).encode(root);
         JsonValue json = new JsonReader().parse(new String(encoded, StandardCharsets.UTF_8));
-        JsonValue content = json.get("Content").get("Content");
-        // Cocos Studio 使用生成的 plist，子图名保持不变。
-        java.util.function.Consumer<JsonValue> convert = item -> {
-            Path path = root.resolve(item.asString());
-            if (AtlasManifest.isManifest(path))
-                item.set(root.relativize(AtlasManifest.atlasPath(path)).toString().replace('\\', '/'));
-        };
-        LayoutDocument.resourcePaths(content.get("ObjectData"), convert);
-        for (JsonValue item : content.get("UsedResources")) convert.accept(item);
-        return toCsd(json);
+        return toCsd(json, doc.file, geometry, images);
     }
 
     /** 从布局 JSON 文件生成 .csd 字节。 */
     public static byte[] jsonFileToCsd(Path jsonFile) throws IOException {
-        return toCsd(new JsonReader().parse(new String(Files.readAllBytes(jsonFile), StandardCharsets.UTF_8)));
+        LayoutDocument doc = LayoutDocument.read(jsonFile);
+        Path root = doc.resourceBase();
+        new AtlasFallback(root).repair(doc, new ArrayList<>());
+        return toCsd(doc.json, jsonFile, new StudioGeometry(root), new StudioImages(root));
     }
 
     // ---------- DOM 辅助 ----------

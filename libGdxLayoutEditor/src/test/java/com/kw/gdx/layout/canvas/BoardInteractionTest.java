@@ -9,6 +9,15 @@ import static org.junit.Assert.*;
 public class BoardInteractionTest {
     private final Board board = new Board(n -> {}, s -> fail(s), s -> {});
 
+    @Test public void edgePanIncreasesGraduallyAndStopsWhenReturningInside() {
+        assertEquals(0, Board.edgeSpeed(500, 200, 800), 0);
+        assertEquals(0, Board.edgeSpeed(799, 794, 800), 0);
+        assertEquals(0, Board.edgeSpeed(780, 799, 800), 0);
+        assertTrue(Board.edgeSpeed(790, 200, 800) > Board.edgeSpeed(774, 200, 800));
+        assertEquals(-540, Board.edgeSpeed(-4, 200, 800), .001);
+        assertEquals(540, Board.edgeSpeed(805, 200, 800), .001);
+    }
+
     @Test public void wheelAccumulatesAroundPointerAndCanBeInterrupted() {
         long start = 1_000_000_000L;
         board.wheel(-1, 100, -50, start);

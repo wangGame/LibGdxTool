@@ -249,17 +249,29 @@ public final class History {
         }
     }
 
+    /** 旧操作可能恢复移动前的合图路径。仅对已有记录执行修正，之后可复用旧文件名。 */
+    public void afterExistingSteps(Runnable fix) {
+        for (Entry entry : past) entry.addFix(fix);
+        for (Entry entry : future) entry.addFix(fix);
+    }
+
     public Node step(boolean redo) {
         if (!past.isEmpty()) past.peek().gesture = null;
         Entry entry = (redo ? future : past).pop();
         entry.gesture = null;
         (redo ? entry.redo : entry.undo).run();
+        if (entry.fixes != null) entry.fixes.forEach(Runnable::run);
         (redo ? past : future).push(entry);
         revision = redo ? entry.after : entry.before;
         return redo ? entry.redoSelection : entry.undoSelection;
     }
 
     private static final class Entry {
+        List<Runnable> fixes;
+        void addFix(Runnable fix) {
+            if (fixes == null) fixes = new ArrayList<>();
+            fixes.add(fix);
+        }
         Object gesture;
         Set<String> fields;
         public long before, after;

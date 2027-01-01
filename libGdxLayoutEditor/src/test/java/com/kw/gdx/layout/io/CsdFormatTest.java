@@ -18,6 +18,67 @@ import static org.junit.Assert.*;
 
 /** .csd (XML) 与 cocos 运行时 JSON 的双向转换测试。 */
 public class CsdFormatTest {
+    @Test public void studioUsesTexturePixelsForEdgesAndSpriteScale() throws Exception {
+        Path root = Files.createTempDirectory("csd-pixels");
+        Path image = root.resolve("panel.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(229, 99, 2), "png", image.toFile());
+        Path manifest = root.resolve("ui.atlas.json");
+        com.kw.gdx.layout.asset.AtlasManifest.create(manifest);
+        com.kw.gdx.layout.asset.AtlasManifest.add(manifest, image, root);
+        LayoutDocument doc = LayoutDocument.blank();
+        for (String atlas : new String[]{"", "ui.plist"}) {
+            JsonValue data = doc.insert(doc.root, "part", "panel.png", atlas, 0, 0, 230, 428.5f).data;
+            data.addChild("Scale9Enable", new JsonValue(true));
+            data.addChild("Scale9OriginX", new JsonValue(33));
+            data.addChild("Scale9OriginY", new JsonValue(0));
+            data.addChild("Scale9Width", new JsonValue(196));
+            data.addChild("Scale9Height", new JsonValue(4));
+            data.addChild("BottomEage", new JsonValue(0));
+        }
+        JsonValue sprite = doc.insert(doc.root, "icon", "panel.png", "", 0, 0, 114.5f, 198).data;
+        sprite.addChild("Scale", new JsonReader().parse("{ScaleX:-1,ScaleY:0.75}"));
+        Path file = root.resolve("test.json");
+        new com.kw.gdx.layout.core.LayoutFile(doc, root).save(file, false);
+        JsonValue nodes = CsdFormat.fromCsd(CsdFormat.jsonFileToCsd(file), root)
+                .get("Content").get("Content").get("ObjectData").get("Children");
+        for (int i = 0; i < 2; i++) {
+            JsonValue patch = nodes.get(i);
+            assertEquals(33, patch.getInt("LeftEage"));
+            assertEquals(0, patch.getInt("RightEage"));
+            assertEquals(0, patch.getInt("TopEage"));
+            assertEquals(95, patch.getInt("BottomEage"));
+            assertEquals(428.5, patch.get("Size").getDouble("Y"), 0.001);
+        }
+        assertEquals(229, nodes.get(2).get("Size").getInt("X"));
+        assertEquals(-0.5, nodes.get(2).get("Scale").getDouble("ScaleX"), 0.001);
+        assertEquals(1.5, nodes.get(2).get("Scale").getDouble("ScaleY"), 0.001);
+    }
+
+    @Test public void exportStudioSceneWithMetadataAndDistinctTags() throws Exception {
+        LayoutDocument doc = LayoutDocument.blank();
+        LayoutDocument.Node button = doc.insert(doc.root, "play", "btn.png", "", 12, 18, 20, 20);
+        button.data.addChild("LabelText", new JsonValue("Line 1\nLine 2\t&继续"));
+        button.data.addChild("Scale9Enable", new JsonValue(true));
+        button.data.addChild("CodeGenMarks", new JsonReader().parse("{Listener:true}"));
+        doc.insert(doc.root, "title", null, "", 0, 0, 64, 64);
+        String before = doc.json.toJson(JsonWriter.OutputType.json);
+        byte[] data = CsdFormat.toCsd(doc.json);
+        String xml = new String(data, StandardCharsets.UTF_8);
+        assertTrue(xml.startsWith("<GameFile>\n  <PropertyGroup "));
+        assertFalse(xml.contains("CodeGenMarks"));
+        assertTrue(xml.contains("ctype=\"GameNodeObjectData\""));
+        assertTrue(xml.contains("ctype=\"ImageViewObjectData\""));
+        JsonValue copy = CsdFormat.fromCsd(data);
+        assertEquals("Scene", copy.getString("Type"));
+        java.util.UUID.fromString(copy.getString("ID"));
+        assertArrayEquals(data, CsdFormat.toCsd(doc.json));
+        JsonValue root = copy.get("Content").get("Content").get("ObjectData");
+        assertEquals("SingleNodeObjectData", root.getString("ctype"));
+        assertNotEquals(root.get("Children").get(0).getInt("Tag"), root.get("Children").get(1).getInt("Tag"));
+        assertEquals("Line 1\nLine 2\t&继续", root.get("Children").get(0).getString("LabelText"));
+        assertEquals(before, doc.json.toJson(JsonWriter.OutputType.json));
+    }
+
     @Test public void batchKeepsFoldersAndContinuesAfterFailure() throws Exception {
         Path root = Files.createTempDirectory("csd-layouts");
         Path out = Files.createTempDirectory("csd-output");

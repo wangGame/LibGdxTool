@@ -31,6 +31,7 @@ public final class ResourceReferences {
                 if (target.equals(atlas.file) || target.equals(atlas.plist) || target.equals(atlas.page)) {
                     aliases.add(atlas.file);
                     aliases.add(atlas.plist);
+                    if (region == null && target.equals(atlas.file)) aliases.add(atlas.page);
                 }
                 if (region == null) for (AtlasManifest.Entry entry : atlas.entries) {
                     if (!target.equals(AtlasManifest.sourceFor(atlas, entry))) continue;
@@ -49,7 +50,7 @@ public final class ResourceReferences {
             if (file.equals(current)) continue;
             try {
                 LayoutDocument doc = LayoutDocument.read(file);
-                inspect(doc, doc.resourceBase(), file, false);
+                inspect(doc, doc.resourceBase(root), file, false);
             } catch (Exception ex) {
                 issues.add(rel + "    " + ex.getMessage());
             }

@@ -134,7 +134,6 @@ final class Workspace {
 
         Entry(LayoutDocument doc, JsonValue view) {
             this.doc = doc;
-            doc.resourceBase();
             locked = resolveAll(view.get("locked"));
             locked.remove(doc.root);
             expanded = resolveAll(view.get("expanded"));

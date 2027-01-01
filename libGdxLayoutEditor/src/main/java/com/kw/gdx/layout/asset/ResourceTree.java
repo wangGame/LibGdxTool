@@ -39,7 +39,7 @@ import javax.swing.tree.TreeSelectionModel;
 public final class ResourceTree {
     public final JTree tree = new SceneTree(true);
     private final Map<Path, DefaultMutableTreeNode> nodes = new HashMap<>();
-    private Path hoverAtlas;
+    private Object hoverAtlas;
 
     public ResourceTree(Consumer<Object> select) {
         tree.setModel(null);
@@ -89,7 +89,7 @@ public final class ResourceTree {
             } else {
                 name = "";
             }
-            boolean dropHover = key instanceof Path && key.equals(hoverAtlas);
+            boolean dropHover = key != null && key.equals(hoverAtlas);
             JLabel cell = label(name, SMALL, selected || dropHover ? MINT : color);
             cell.setIcon(treeIcon(kind, selected || dropHover ? MINT : color));
             cell.setBorder(new EmptyBorder(0, 2, 0, 6));
@@ -212,7 +212,7 @@ public final class ResourceTree {
     }
 
     /** 拖动单图经过可编辑合图文件时高亮目标行；传 null 清除。 */
-    public void hoverAtlas(Path relative) {
+    public void hoverAtlas(Object relative) {
         if (java.util.Objects.equals(hoverAtlas, relative)) return;
         hoverAtlas = relative;
         tree.repaint();

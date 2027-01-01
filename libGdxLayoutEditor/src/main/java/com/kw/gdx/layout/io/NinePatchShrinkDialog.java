@@ -53,6 +53,10 @@ public final class NinePatchShrinkDialog {
 
     /** 打开弹窗；无图或读图失败时通过状态栏反馈并返回。 */
     public void show() {
+        show(source.getParent(), folder -> {});
+    }
+
+    public void show(Path directory, Consumer<Path> exported) {
         BufferedImage image;
         try {
             image = ImageIO.read(source.toFile());
@@ -156,8 +160,8 @@ public final class NinePatchShrinkDialog {
                 for (int i = 0; i < 4; i++) values[i] = (Integer) inputs[i].getValue();
                 final NinePatchShrink.Result result = NinePatchShrink.shrink(image, values[0], values[1], values[2], values[3]);
                 File picked = Dialogs.saveFile(owner, "导出九宫格小图",
-                        source.getParent().toFile(),
-                        new File(source.getParent().toFile(), baseName(source) + "_9.png"),
+                        directory.toFile(),
+                        new File(directory.toFile(), baseName(source) + "_9.png"),
                         new javax.swing.filechooser.FileNameExtensionFilter("PNG 图片", "png"), "导出");
                 if (picked == null) return;
                 Path png = picked.toPath();
@@ -167,6 +171,7 @@ public final class NinePatchShrinkDialog {
                 if (Files.exists(png) && !Dialogs.confirm(owner, "覆盖文件",
                         "已存在：" + png.getFileName() + "\n\n是否覆盖？", "覆盖", true)) return;
                 NinePatchShrink.write(result, png, json);
+                exported.accept(png.toAbsolutePath().getParent());
                 if (status != null) status.accept("已导出九宫格小图    " + result.width() + " × " + result.height()
                         + "    ·    " + png.getFileName() + " + " + json.getFileName());
                 sheet.close();

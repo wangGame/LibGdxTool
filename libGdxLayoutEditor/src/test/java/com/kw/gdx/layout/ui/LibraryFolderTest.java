@@ -234,6 +234,23 @@ public class LibraryFolderTest {
                 assertFalse(index.folders.contains(Path.of("tmp")));
                 Object fallback = ((DefaultMutableTreeNode) tree.getLastSelectedPathComponent()).getUserObject();
                 assertEquals("被删目录的浏览应回到全部资源", ResourceTree.Category.ALL, fallback);
+                library.moveImages = (files, folder) -> { };
+                tree.setSelectionPath(findPath(tree, Path.of("images")));
+                list.setSelectedIndex(0);
+                firePopup(listMenu);
+                assertTrue(item(listMenu, "移动到目录").isVisible());
+                assertEquals(javax.swing.TransferHandler.COPY_OR_MOVE, list.getTransferHandler().getSourceActions(list));
+                Path source = images.resolve("a.png");
+                com.kw.gdx.layout.asset.ImageMove moved = new com.kw.gdx.layout.asset.ImageMove(
+                        index, java.util.Collections.singletonList(source), home);
+                library.imagesMoved(moved.paths);
+                assertEquals(Path.of("home/a.png"), list.getSelectedValue());
+                assertEquals(home, library.currentFolder());
+                tree.setSelectionPath(findPath(tree, Path.of("cocos")));
+                list.setSelectedIndex(0);
+                firePopup(listMenu);
+                assertFalse(item(listMenu, "移动到目录").isVisible());
+                assertEquals(javax.swing.TransferHandler.MOVE, list.getTransferHandler().getSourceActions(list));
             } catch (Exception ex) {
                 throw new RuntimeException(ex);
             }

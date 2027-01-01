@@ -44,6 +44,20 @@ final class LibraryView {
         return data;
     }
 
+    boolean relocate(Path root, java.util.Map<Path, Path> paths) {
+        Set<String> next = new LinkedHashSet<>();
+        for (String key : stars) {
+            int end = key.indexOf('\n');
+            String name = end < 0 ? key : key.substring(0, end);
+            Path moved = paths.get(root.resolve(name).normalize());
+            next.add(moved == null ? key : AssetIndex.relative(root, moved) + key.substring(name.length()));
+        }
+        if (stars.equals(next)) return false;
+        stars.clear();
+        stars.addAll(next);
+        return true;
+    }
+
     boolean renameFolder(Path from, Path to) {
         String prefix = from.toString().replace('\\', '/') + "/";
         String replacement = to.toString().replace('\\', '/') + "/";

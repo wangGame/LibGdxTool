@@ -78,6 +78,23 @@ public class RecoveryDraftTest {
         assertTrue(RecoveryDraft.available(dir).isEmpty());
     }
 
+    @Test public void pathChangeReplacesPendingDraftAtSameRevision() throws Exception {
+        Path root = temp.newFolder("assets").toPath(), dir = temp.newFolder("drafts").toPath();
+        AtomicReference<String> error = new AtomicReference<>();
+        AutoSave auto = new AutoSave(dir, error::set);
+        LayoutDocument doc = LayoutDocument.blank();
+        CountDownLatch saved = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            auto.capture(root, root, null, doc, 1, () -> error.set("旧草稿"));
+            Path file = root.resolve("moved.json");
+            auto.invalidatePaths(root, file);
+            auto.capture(root, root, file, doc, 1, saved::countDown);
+        });
+        assertTrue(saved.await(5, TimeUnit.SECONDS));
+        assertNull(error.get());
+        auto.shutdown().get(5, TimeUnit.SECONDS);
+    }
+
     @Test public void corruptDraftDoesNotHideOtherUnsavedLayouts() throws IOException {
         Path dir = temp.newFolder("drafts").toPath();
         Files.write(dir.resolve("invalid.draft"), new byte[0]);

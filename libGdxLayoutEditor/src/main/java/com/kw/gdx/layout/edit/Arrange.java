@@ -495,22 +495,54 @@ public final class Arrange {
         public static final class Targets {
             private final Actor parent;
             private final List<Box> boxes = new ArrayList<>();
+            private final Box selection;
+            private final float originX, originY;
+            private float lastX = Float.NaN, lastY = Float.NaN;
+            private float lineX, lineY;
+            private int guideX, guideY;
 
             public Targets(PreviewScene scene, Node moving) {
+                this(scene, moving, null, Collections.emptyMap());
+            }
+
+            /** 多选使用按下时的整体外框，排除随动节点，避免吸附到自己。 */
+            public Targets(PreviewScene scene, Node moving, Pose start, Map<Node, Pose> companions) {
                 parent = scene.actors.get(moving.parent);
+                originX = start == null ? 0 : start.x;
+                originY = start == null ? 0 : start.y;
+                selection = companions.isEmpty() ? null : new Box(start);
+                for (Pose pose : companions.values()) {
+                    Box b = new Box(pose);
+                    selection.include(b.l, b.b);
+                    selection.include(b.r, b.t);
+                }
                 Box container = new Box();
                 container.include(0, 0);
                 container.include(parent.getWidth(), parent.getHeight());
                 boxes.add(container);
                 for (Node sibling : moving.parent.children) {
                     Actor a = scene.actors.get(sibling);
-                    if (sibling != moving && a != null && a.isVisible())
+                    if (sibling != moving && !companions.containsKey(sibling) && a != null && a.isVisible())
                         boxes.add(new Box(new Pose(sibling, a)));
                 }
+            }
+
+            private Box bounds(Pose pose) {
+                if (selection == null) return new Box(pose);
+                Box translated = new Box();
+                float dx = pose.x - originX, dy = pose.y - originY;
+                translated.include(selection.l + dx, selection.b + dy);
+                translated.include(selection.r + dx, selection.t + dy);
+                return translated;
             }
         }
 
         public void move(Targets targets, Pose pose, float pixels, List<Float> vertical, List<Float> horizontal) {
+            move(targets, pose, pixels, vertical, horizontal, true, true);
+        }
+
+        public void move(Targets targets, Pose pose, float pixels, List<Float> vertical, List<Float> horizontal,
+                         boolean allowX, boolean allowY) {
             clear();
             Actor parent = targets.parent;
             // 把吸附距离从 Stage 坐标换算成父容器局部坐标。
@@ -520,8 +552,10 @@ public final class Arrange {
             Vector2 ey = parent.localToStageCoordinates(new Vector2(0, 1)).sub(o);
             float kx = ex.len();
             float ky = ey.len();
-            float dx = pixels / Math.max(.001f, kx), dy = pixels / Math.max(.001f, ky);
-            Box self = new Box(pose);
+            float limitX = allowX ? pixels / Math.max(.001f, kx) : 0;
+            float limitY = allowY ? pixels / Math.max(.001f, ky) : 0;
+            float dx = limitX, dy = limitY;
+            Box self = targets.bounds(pose);
             for (Box other : targets.boxes) {
                 for (int i = 0; i < 3; i++)
                     for (int j = 0; j < 3; j++) {
@@ -546,7 +580,7 @@ public final class Arrange {
                     float local = (vertical.get(g) - o.x) / ex.x;
                     for (int i = 0; i < 3; i++) {
                         float a = local - self.at(i);
-                        if (Math.abs(a) < Math.abs(dx)) {
+                        if (Math.abs(a) < Math.abs(dx) || (a == dx && !Float.isNaN(x))) {
                             dx = a;
                             x = local;
                             xGuide = g;
@@ -557,13 +591,27 @@ public final class Arrange {
                     float local = (horizontal.get(g) - o.y) / ey.y;
                     for (int i = 3; i < 6; i++) {
                         float a = local - self.at(i);
-                        if (Math.abs(a) < Math.abs(dy)) {
+                        if (Math.abs(a) < Math.abs(dy) || (a == dy && !Float.isNaN(y))) {
                             dy = a;
                             y = local;
                             yGuide = g;
                         }
                     }
                 }
+            }
+            // 两条线接近时，指针越过中点约一个屏幕像素才切换，避免微小抖动反复换线。
+            float oldX = targets.lastX - pose.x, oldY = targets.lastY - pose.y;
+            if (dx != 0 && Math.abs(oldX) < limitX && Math.abs(oldX) < Math.abs(dx) + .28f * limitX
+                    && (targets.guideX < 0 || targets.guideX < vertical.size())) {
+                dx = oldX;
+                x = targets.lineX;
+                xGuide = targets.guideX;
+            }
+            if (dy != 0 && Math.abs(oldY) < limitY && Math.abs(oldY) < Math.abs(dy) + .28f * limitY
+                    && (targets.guideY < 0 || targets.guideY < horizontal.size())) {
+                dy = oldY;
+                y = targets.lineY;
+                yGuide = targets.guideY;
             }
             // 同等距离优先保留已有对齐，手工参考线命中后不改为间距吸附。
             if (xGuide < 0) gapX = spacing(targets.boxes, self, 0, dx, !Float.isNaN(x));
@@ -576,6 +624,12 @@ public final class Arrange {
                 if (gapY.delta != dy) y = Float.NaN;
                 pose.y += gapY.delta;
             } else if (!Float.isNaN(y)) pose.y += dy;
+            targets.lastX = Float.isNaN(x) ? Float.NaN : pose.x;
+            targets.lastY = Float.isNaN(y) ? Float.NaN : pose.y;
+            targets.lineX = x;
+            targets.lineY = y;
+            targets.guideX = xGuide;
+            targets.guideY = yGuide;
         }
     }
 }

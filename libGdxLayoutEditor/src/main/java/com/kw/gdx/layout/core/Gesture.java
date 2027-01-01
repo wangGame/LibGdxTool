@@ -27,6 +27,7 @@ public final class Gesture {
     public final int handle;
     private final Vector2 down;
     private final boolean stretch, linked;
+    private float rotationDelta;
 
     public Gesture(Node node, Actor actor, Vector2 stagePoint, int handle, boolean scale) {
         this(node, actor, stagePoint, handle, scale, false);
@@ -61,20 +62,41 @@ public final class Gesture {
         return actor.hasParent() ? actor.getParent().stageToLocalCoordinates(stage.cpy()) : stage.cpy();
     }
 
+    /** 小图保持真实轮廓，仅把操作手柄向外推，让中心仍可抓取。单位为舞台坐标。 */
+    public static void spaceHandles(Vector2[] points, float px) {
+        float min = 28 * px;
+        if (points[0].dst2(points[2]) >= min * min && points[0].dst2(points[6]) >= min * min) return;
+        Vector2 x = points[2].cpy().sub(points[0]);
+        Vector2 y = points[6].cpy().sub(points[0]);
+        if (x.isZero()) x.set(1, 0);
+        if (y.isZero()) y.set(0, 1);
+        x.setLength(Math.max(0, min - x.len()));
+        y.setLength(Math.max(0, min - y.len()));
+        for (int i = 0; i < 8; i++)
+            points[i].mulAdd(x, U[i] - .5f).mulAdd(y, V[i] - .5f);
+        points[ROTATE].mulAdd(y, .5f);
+    }
+
     public Pose update(Vector2 stage, boolean snap) {
         Vector2 point = parent(stage);
         Vector2 delta = point.cpy().sub(down);
         Pose p = new Pose(start);
-        if (delta.isZero()) return p;
+        if (delta.isZero() && handle != ROTATE) return p;
         if (handle == MOVE) {
             p.x += delta.x;
             p.y += delta.y;
         } else if (handle == ROTATE) {
             Vector2 center = start.point(start.ax, start.ay);
-            float angle = point.sub(center).angleDeg() - down.cpy().sub(center).angleDeg();
-            p.rotation = (start.rotation + angle) % 360;
+            Vector2 from = down.cpy().sub(center);
+            point.sub(center);
+            // atan2 在正负 180° 处换符号，取离上一帧最近的一圈。指针经过锚点时保持角度。
+            if (!point.isZero() && !from.isZero()) {
+                float angle = (float)Math.toDegrees(Math.atan2(from.crs(point), from.dot(point)));
+                rotationDelta = angle + 360f * Math.round((rotationDelta - angle) / 360f);
+            }
+            p.rotation = start.rotation + rotationDelta;
             if (snap) p.rotation = 15 * Math.round(p.rotation / 15f);
-            p.transform = true;
+            if (p.rotation != start.rotation) p.transform = true;
         } else {
             delta.rotateDeg(-start.rotation);
             if (handle == ANCHOR) {

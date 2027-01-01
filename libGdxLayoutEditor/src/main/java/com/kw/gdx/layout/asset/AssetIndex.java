@@ -39,7 +39,17 @@ public final class AssetIndex {
     public final Set<Path> folders = new TreeSet<>();
     //布局
     public final List<Path> layouts = new ArrayList<>(), files = new ArrayList<>();
+    // 预制体不显示在布局树中，但同样需要跟随项目资源移动。
+    final List<Path> prefabs = new ArrayList<>();
+
+    List<Path> resourceDocuments() {
+        List<Path> documents = new ArrayList<>(layouts);
+        documents.addAll(prefabs);
+        return documents;
+    }
     private List<Art> textures;
+    private Map<Path, List<Art>> packed;
+    private final Map<Path, Map<String, Art>> packedFrames = new HashMap<>();
     public LayoutAudit.Sources sources;
 
     public AssetIndex(Path directory) throws IOException {
@@ -76,6 +86,7 @@ public final class AssetIndex {
                 String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
                 boolean manifest = AtlasManifest.isManifest(file);
                 if (name.endsWith(".fnt")) checkFont(file, rel);
+                if (name.endsWith(".prefab")) prefabs.add(rel);
                 // Photoshop 切图脚本产出的 Spine 描述 JSON 只是中间产物，布局列表里只展示可打开的布局。
                 boolean slicedSource = name.endsWith(".json") && !name.endsWith(".layout.json")
                         && SlicedImportFormat.isSlicedJson(file);
@@ -102,14 +113,20 @@ public final class AssetIndex {
 
     /** 新建 / 修改 .atlas.json 后刷新索引：登记 manifest 本身并清掉纹理缓存。 */
     public void registerAtlas(Path manifest) {
+        invalidateTextures();
         Path file = manifest.toAbsolutePath().normalize();
         if (!file.startsWith(root)) return;
+        for (Path output : AtlasManifest.outputs(file)) {
+            if (!output.startsWith(root)) continue;
+            Path relative = root.relativize(output);
+            generated.add(relative);
+            files.remove(relative);
+        }
         Path rel = root.relativize(file);
         if (!files.contains(rel)) {
             files.add(rel);
             Collections.sort(files);
         }
-        textures = null;
     }
 
     /** 登记从系统资源管理器导入 / 项目内新增的单图，并清掉纹理选择器缓存。 */
@@ -155,6 +172,77 @@ public final class AssetIndex {
     /** 合图内容重新打包后清掉纹理缓存，让纹理选择器读到新的子图。 */
     public void invalidateTextures() {
         textures = null;
+        packed = null;
+        packedFrames.clear();
+    }
+
+    /** 在后台线程对独立索引预读，避免第一次拖入时在 Swing 线程解析整个项目。 */
+    public AssetIndex prepareTextures() {
+        packedFrames.clear();
+        Set<Path> duplicates = new HashSet<>();
+        for (Art art : textures()) {
+            if (art.region == null) continue;
+            Map<String, Art> frames = packedFrames.computeIfAbsent(art.file, key -> new HashMap<>());
+            if (frames.put(art.region, art) != null)
+                duplicates.add(art.file);
+        }
+        // 重名的合图交给 packedFrame 原有的严格检查，不能静默选中一张。
+        duplicates.forEach(packedFrames::remove);
+        try { indexOwners(); }
+        catch (IOException | RuntimeException ignored) { /* 实际使用时保留原有的错误提示 */ }
+        return this;
+    }
+
+    public void useTextures(AssetIndex prepared) {
+        invalidateTextures();
+        if (!root.equals(prepared.root) || !files.equals(prepared.files)) return;
+        textures = prepared.textures;
+        packed = prepared.packed;
+        packedFrames.putAll(prepared.packedFrames);
+    }
+
+    private void indexOwners() throws IOException {
+        if (packed == null) {
+            Map<Path, List<Art>> next = new HashMap<>();
+            for (Path path : files) {
+                if (!AtlasManifest.isManifest(path)) continue;
+                AtlasManifest.Atlas atlas = AtlasManifest.read(root.resolve(path));
+                for (AtlasManifest.Entry item : atlas.entries) {
+                    Path single = AtlasManifest.sourceFor(atlas, item);
+                    next.computeIfAbsent(single, k -> new ArrayList<>()).add(
+                            new Art(atlas.plist, atlas.page, item.region, 0, 0, 0, 0, false));
+                }
+            }
+            packed = next;
+        }
+    }
+
+    /** 仅信任编辑器清单中的源路径。旧工程可能有多个所有者，由 UI 让用户明确选择。 */
+    public List<Art> packedVersions(Art source) throws IOException {
+        if (source == null || source.region != null || !source.texture()) return Collections.emptyList();
+        indexOwners();
+        return packed.getOrDefault(source.file.toAbsolutePath().normalize(), Collections.emptyList());
+    }
+
+    /** 选定归属后再解析该合图。连续拖入同一合图里的图片时复用实际子图和尺寸。 */
+    public Art packedFrame(Art owner) throws IOException {
+        if (!owner.file.startsWith(root) || !owner.page.startsWith(root))
+            throw new IOException("合图不在当前资源目录内  " + owner.file);
+        if (!Files.isRegularFile(owner.page) || !Files.isRegularFile(owner.file))
+            throw new IOException("缺少合图或贴图  " + owner.file);
+        Map<String, Art> frames = packedFrames.get(owner.file);
+        if (frames == null) {
+            frames = new HashMap<>();
+            for (Art frame : regions(owner.file)) {
+                if (frames.put(frame.region, frame) != null) throw new IOException("重复子图  " + frame.region);
+            }
+            packedFrames.put(owner.file, frames);
+        }
+        Art frame = frames.get(owner.region);
+        if (frame == null) throw new IOException("合图缺少子图  " + owner.region);
+        if (!owner.page.equals(frame.page.toAbsolutePath().normalize()))
+            throw new IOException("合图贴图与清单不一致  " + owner.file);
+        return frame;
     }
 
     /**

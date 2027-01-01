@@ -114,6 +114,16 @@ public class EditingTest {
         near(corner,actor.localToParentCoordinates(new Vector2()));
     }
 
+    @Test public void continuousRotationCrossesHalfTurnAndKeepsAngleAtPivot() {
+        Gesture g = new Gesture(node, actor, new Vector2(100,25), Gesture.ROTATE, false);
+        for (int degrees : new int[]{90, 179, 181, 270, 359, 360, 361}) {
+            Vector2 point = new Vector2(50,0).rotateDeg(degrees).add(50,25);
+            assertEquals(degrees, g.update(point, false).rotation, .01);
+        }
+        assertEquals(361, g.update(new Vector2(50,25), false).rotation, .01);
+        assertEquals(360, g.update(new Vector2(50,25), true).rotation, .01);
+    }
+
     @Test public void rotationAndAnchorGestureKeepPivotAndVisualRespectively() {
         Pose start=new Pose(node,actor);
         Pose turned=new Gesture(node,actor,new Vector2(50,75),Gesture.ROTATE,false).update(new Vector2(0,25),true);

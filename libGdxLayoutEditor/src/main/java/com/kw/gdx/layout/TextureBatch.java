@@ -64,7 +64,7 @@ final class TextureBatch {
 
     TextureBatch(Path root, LayoutTab tab, LayoutDocument disk, Art source, Map<Path, Art> atlas) {
         open = tab;
-        scene = tab == null ? new PreviewScene(disk, disk.resourceBase()) : tab.page.scene;
+        scene = tab == null ? new PreviewScene(disk, disk.resourceBase(root)) : tab.page.scene;
         Set<Node> locks = tab == null ? Collections.emptySet() : tab.locked;
         Path file = tab == null ? disk.file : tab.file.path;
         label = (tab == null ? "" : "已打开    ") + (file == null ? tab.title() : AssetIndex.relative(root, file));

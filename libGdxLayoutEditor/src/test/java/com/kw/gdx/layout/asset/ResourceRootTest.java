@@ -82,6 +82,52 @@ public class ResourceRootTest {
         assertArrayEquals(saved,Files.readAllBytes(source));
     }
 
+    @Test public void portableProjectResolvesNestedLayoutsAndPreservesRootOnSaveAndMove() throws Exception {
+        Path folder = temp.newFolder("cocos").toPath();
+        Path images = Files.createDirectories(folder.resolve("images"));
+        Path png = Files.createFile(images.resolve("icon.png"));
+        Path dialog = Files.createDirectories(folder.resolve("GameObject")).resolve("Dialog.json");
+        LayoutDocument doc = LayoutDocument.blank();
+        doc.insert(doc.root, "icon", "images/icon.png", "", 1, 2, 10, 10);
+        doc.json.addChild("ResourceRoot", new com.badlogic.gdx.utils.JsonValue("assets"));
+        Files.writeString(dialog, doc.json.toJson(com.badlogic.gdx.utils.JsonWriter.OutputType.json));
+        LayoutDocument loaded = LayoutDocument.read(dialog);
+        assertEquals(folder, loaded.resourceBase());
+        assertEquals(folder, loaded.resourceBase(folder));
+        LayoutFile file = new LayoutFile(loaded, loaded.resourceBase(folder));
+        file.save(dialog, true);
+        assertEquals("assets", LayoutDocument.read(dialog).json.getString("ResourceRoot"));
+        assertFalse(Files.readString(dialog).contains("../images/"));
+        byte[] original = Files.readAllBytes(dialog);
+        Path dest = Files.createDirectories(folder.resolve("widgets/nested")).resolve("Dialog.json");
+        file.move(dest, false);
+        assertArrayEquals(original, Files.readAllBytes(dest));
+        assertEquals(folder, LayoutDocument.read(dest).resourceBase());
+        Path out = temp.newFolder("export").toPath();
+        com.kw.gdx.layout.io.FinalExport.Plan plan = com.kw.gdx.layout.io.FinalExport.plan(new AssetIndex(folder), out);
+        assertTrue(plan.missing.toString(), plan.missing.isEmpty());
+        assertTrue(plan.resources.containsKey(png));
+        plan.write();
+        assertEquals(out, LayoutDocument.read(out.resolve("widgets/nested/Dialog.json")).resourceBase());
+        new ImageMove(new AssetIndex(folder), Collections.singletonList(png), folder);
+        assertEquals("icon.png", LayoutDocument.read(dest).root.children.get(0).resource());
+    }
+
+    @Test public void explicitRootWorksEvenWithMissingImagesAndLegacyPathsStillUseLayoutFolder() throws Exception {
+        Path folder = temp.newFolder("standalone").toPath();
+        Path nested = Files.createDirectories(folder.resolve("widgets"));
+        Path page = nested.resolve("empty.json");
+        LayoutBrowser.createScene(page, 100, 200);
+        LayoutDocument doc = LayoutDocument.read(page);
+        assertEquals(nested, doc.resourceBase(folder));
+        doc.json.addChild("ResourceRoot", new com.badlogic.gdx.utils.JsonValue("assets"));
+        doc.insert(doc.root, "missing", "images/missing.png", "", 0, 0, 10, 10);
+        assertEquals(folder, doc.resourceBase(folder));
+        new LayoutFile(doc, doc.resourceBase(folder)).save(page, true);
+        assertEquals("assets", LayoutDocument.read(page).json.getString("ResourceRoot"));
+        assertEquals("images/missing.png", LayoutDocument.read(page).root.children.get(0).resource());
+    }
+
     @Test public void collisionAndExternalChangePreserveBothFiles() throws Exception {
         Path root=temp.newFolder("assets").toPath();
         Path a=root.resolve("A.json"),b=root.resolve("B.json");

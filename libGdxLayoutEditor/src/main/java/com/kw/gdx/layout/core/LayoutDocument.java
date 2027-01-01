@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -25,7 +26,7 @@ public final class LayoutDocument {
             "LabelAtlasFileImage_CNB", "NodeDisableFileData", "NodeNormalFileData", "NormalBackFileData",
             "NormalFileData", "PressedBackFileData", "PressedFileData", "TextureFile"};
 
-    public final Path file;
+    public Path file;
     public final JsonValue json;
     public final Node root;
     public float width, height;
@@ -77,9 +78,19 @@ public final class LayoutDocument {
     }
 
     public static LayoutDocument read(Path file) throws IOException {
+        return read(file, false);
+    }
+
+    /** 资源批处理可跳过混放的普通配置 JSON，布局数据损坏仍应报错。 */
+    public static LayoutDocument read(Path file, boolean skipConfig) throws IOException {
         byte[] bytes = Files.readAllBytes(file);
         String text = new String(bytes, StandardCharsets.UTF_8);
         JsonValue json = new JsonReader().parse(text.startsWith("\uFEFF") ? text.substring(1) : text);
+        if (skipConfig && json != null) {
+            JsonValue outer = json.get("Content");
+            JsonValue inner = outer == null ? null : outer.get("Content");
+            if (inner == null || !inner.has("ObjectData")) return null;
+        }
         LayoutDocument doc = new LayoutDocument(file.toAbsolutePath().normalize(), json);
         doc.source = bytes;
         return doc;
@@ -127,15 +138,40 @@ public final class LayoutDocument {
     }
 
     public Path resourceBase() {
+        return resourceBase(null);
+    }
+
+    /** ResourceRoot 是寻址方式。标准工程优先使用 assets，独立资源工程使用打开的项目根目录。 */
+    public Path resourceBase(Path projectRoot) {
         Path directory = file.getParent();
-        if (!"assets".equals(json.getString("ResourceRoot", ""))) {
-            return directory;
-        }
+        if (!"assets".equals(json.getString("ResourceRoot", ""))) return directory;
         Path assets = assetRoot(directory);
-        if (assets == null) {
-            throw new IllegalArgumentException("此布局使用 assets 根路径，请放在项目 assets 目录中打开");
+        if (assets != null) return assets;
+        if (projectRoot != null) {
+            Path root = projectRoot.toAbsolutePath().normalize();
+            if (directory.startsWith(root)) return root;
         }
-        return assets;
+        // 直接打开单个 JSON 时尚无项目索引。用文件里的相对路径探测，不递归扫描磁盘。
+        Set<Path> probes = new LinkedHashSet<>();
+        Consumer<JsonValue> add = item -> {
+            if (probes.size() >= 16 || !item.isString() || item.asString().isEmpty()) return;
+            Path ref = directory.getFileSystem().getPath(item.asString().replace('\\', '/')).normalize();
+            if (ref.getRoot() == null && !ref.startsWith("..")) probes.add(ref);
+        };
+        resourcePaths(root.data, add);
+        JsonValue used = json.get("Content").get("Content").get("UsedResources");
+        if (used != null) for (JsonValue item : used) add.accept(item);
+        Path best = directory;
+        int matches = 0;
+        for (Path dir = directory; dir != null && dir.getParent() != null && matches < probes.size(); dir = dir.getParent()) {
+            int count = 0;
+            for (Path ref : probes) if (Files.isRegularFile(dir.resolve(ref))) count++;
+            if (count > matches) {
+                best = dir;
+                matches = count;
+            }
+        }
+        return best;
     }
 
     public Node insert(Node parent, String name, String path, String atlas, float x, float y, float w, float h) {

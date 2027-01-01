@@ -26,7 +26,7 @@ import java.util.Set;
  */
 public final class LayoutFile {
     private final LayoutDocument doc;
-    private final Path base;
+    private Path base;
     public Path path;
     private byte[] last;
     private boolean rootedOnDisk;
@@ -46,6 +46,17 @@ public final class LayoutFile {
     /** 在编辑线程冻结路径和最近保存的字节，后台检测期间另存为或切换标签不会混用版本。 */
     public DiskVersion diskVersion() {
         return new DiskVersion(path, last);
+    }
+
+    /** 路径迁移只更新磁盘基线，画布上的其他未保存修改仍由历史栈管理。 */
+    public void acceptRewrite(byte[] before, byte[] after) {
+        if (Arrays.equals(last, before)) doc.source = last = after;
+    }
+
+    public void relocate(Path nextFile, Path nextBase) {
+        path = nextFile;
+        doc.file = nextFile;
+        base = nextBase;
     }
 
     public static final class DiskVersion {
@@ -73,8 +84,8 @@ public final class LayoutFile {
             throw new IOException("源文件已在外部更改，请重新打开");
         if (Files.exists(out, LinkOption.NOFOLLOW_LINKS))
             throw new FileAlreadyExistsException(out.toString());
-        Path assets = LayoutDocument.assetRoot(source.getParent());
-        if (!dirty && rootedOnDisk && assets != null && assets.equals(LayoutDocument.assetRoot(out.getParent()))) {
+        Path sourceRoot = saveRoot(source);
+        if (!dirty && rootedOnDisk && sourceRoot != null && sourceRoot.equals(saveRoot(out))) {
             Files.move(source, out);
         } else {
             // Publish the validated copy before removing the original. Do not overwrite concurrent changes.
@@ -88,10 +99,18 @@ public final class LayoutFile {
         path = out;
     }
 
-    private String relative(Path directory, String value) {
+    private Path saveRoot(Path out) {
+        if (!out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")) return null;
+        Path assets = LayoutDocument.assetRoot(out.getParent());
+        if (assets != null) return assets;
+        // 独立资源工程中，保留原有根路径标记。另存到工程外时仍按目标目录重算相对路径。
+        return rootedOnDisk && out.startsWith(base) ? base : null;
+    }
+
+    private String relative(Path directory, String value, boolean rooted) {
         if (value.isEmpty()) return value;
         Path relative = directory.relativize(base.resolve(value.replace('\\', '/')).normalize());
-        if (directory.equals(LayoutDocument.assetRoot(directory)) && relative.startsWith(".."))
+        if ((rooted || directory.equals(LayoutDocument.assetRoot(directory))) && relative.startsWith(".."))
             throw new IllegalArgumentException("资源位于 assets 目录之外    " + value);
         return relative.toString().replace('\\', '/');
     }
@@ -108,7 +127,7 @@ public final class LayoutFile {
         Map<String, String> current = new LinkedHashMap<>();
         LayoutDocument.resourcePaths(content.get("ObjectData"), item -> {
             String path = item.asString().replace('\\', '/');
-            item.set(current.computeIfAbsent(path, key -> relative(directory, key)));
+            item.set(current.computeIfAbsent(path, key -> relative(directory, key, rooted)));
         });
         // 保留无法从节点推导的手工依赖。已换图或删除的节点由当前引用重新生成。
         Set<String> names = new LinkedHashSet<>();
@@ -117,7 +136,7 @@ public final class LayoutFile {
             String path = item.asString().replace('\\', '/');
             if (path.isEmpty()) continue;
             if (current.containsKey(path)) names.add(current.get(path));
-            else if (!doc.originalResources.contains(path)) names.add(relative(directory, path));
+            else if (!doc.originalResources.contains(path)) names.add(relative(directory, path, rooted));
         }
         names.addAll(current.values());
         JsonValue used = new JsonValue(JsonValue.ValueType.array);
@@ -129,8 +148,7 @@ public final class LayoutFile {
     public void save(Path target, boolean replace) throws IOException {
         Path out = target.toAbsolutePath().normalize();
         Path dir = out.getParent();
-        Path assets = out.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")
-                ? LayoutDocument.assetRoot(dir) : null;
+        Path assets = saveRoot(out);
         byte[] bytes = assets == null ? encode(dir) : encode(assets, true);
         Path tmp = Files.createTempFile(dir, ".layout-", ".tmp");
         try {

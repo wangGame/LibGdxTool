@@ -36,6 +36,45 @@ public class GuideSnapTest {
         return new Pose(n, scene.actors.get(n));
     }
 
+    @Test public void groupSnapsAtOuterEdgeAndIgnoresMovingMembers() {
+        Node a = scene.insert(root, null, 160f, 200f);
+        Node b = scene.insert(root, null, 440f, 200f);
+        Pose start = pose(a);
+        Snap.Targets targets = new Snap.Targets(scene, a, start, Collections.singletonMap(b, pose(b)));
+        Snap snap = new Snap();
+        Pose p = pose(a);
+        p.x += 38;
+        snap.move(targets, p, 7, Collections.emptyList(), Collections.emptyList());
+        assertEquals(start.x + 38, p.x, .001);
+        assertTrue(Float.isNaN(snap.x));
+        // 整体右边缘 560 + 38，贴齐 600。锁定 Y 时即使有参考线也不改 Y。
+        snap.move(targets, p, 7, Collections.singletonList(600f), Collections.singletonList(start.y + 4), true, false);
+        assertEquals(start.x + 40, p.x, .001);
+        assertEquals(start.y, p.y, .001);
+        assertEquals(0, snap.xGuide);
+        assertEquals(-1, snap.yGuide);
+        assertTrue(Float.isNaN(snap.y));
+    }
+
+    @Test public void closeGuidesDoNotSwitchOnTinyPointerJitter() {
+        Node a = scene.insert(root, null, 200f, 200f);
+        Snap.Targets targets = new Snap.Targets(scene, a);
+        Snap snap = new Snap();
+        Pose p = pose(a);
+        List<Float> guides = Arrays.asList(100f, 106f);
+        for (float x : new float[]{101, 103.4f, 102.8f, 103.6f}) {
+            p.x = x;
+            snap.move(targets, p, 7, guides, Collections.emptyList());
+            assertEquals(100, p.x, .001);
+        }
+        p.x = 105;
+        snap.move(targets, p, 7, guides, Collections.emptyList());
+        assertEquals(106, p.x, .001);
+        p.x = 114;
+        snap.move(targets, p, 7, guides, Collections.emptyList());
+        assertEquals(114, p.x, .001);
+    }
+
     @Test public void centerAndExtendEqualGapsWithGuidePriority() {
         Node first = scene.insert(root, null, 160f, 200f);
         Node second = scene.insert(root, null, 720f, 200f);

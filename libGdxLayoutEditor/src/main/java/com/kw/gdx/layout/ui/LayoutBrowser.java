@@ -121,7 +121,7 @@ public final class LayoutBrowser {
     }
 
     /** 取消延迟打开；selectAt / reveal / refresh 等程序化选中不应触发打开。 */
-    private void cancelOpen() {
+    public void cancelOpen() {
         pendingOpen = null;
         openTimer.stop();
     }
@@ -160,7 +160,13 @@ public final class LayoutBrowser {
     /** 右键定位条目：只把单击目标设为选中项，不触发打开或切换布局。 */
     public Path selectAt(Point point) {
         TreePath path = tree.getPathForLocation(point.x, point.y);
-        if (path == null || !(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) return null;
+        if (path == null) {
+            cancelOpen();
+            selection = null;
+            tree.clearSelection();
+            return null;
+        }
+        if (!(path.getLastPathComponent() instanceof DefaultMutableTreeNode)) return null;
         Object value = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
         if (!(value instanceof Path)) return null;
         Path target = (Path) value;

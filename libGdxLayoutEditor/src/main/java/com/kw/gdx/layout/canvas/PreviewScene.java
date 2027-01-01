@@ -1,5 +1,6 @@
 package com.kw.gdx.layout.canvas;
 import com.kw.gdx.layout.asset.AssetIndex;
+import com.kw.gdx.layout.asset.AssetRename;
 import com.kw.gdx.layout.core.LayoutDocument;
 import com.kw.gdx.layout.core.LayoutDocument.Node;
 import com.kw.gdx.layout.core.Pose;
@@ -43,7 +44,7 @@ import java.util.Set;
  */
 public final class PreviewScene implements Disposable {
     public final LayoutDocument doc;
-    public final Path base;
+    public Path base;
     public final Map<Node, Actor> actors = new IdentityHashMap<>();
     public final Map<Actor, Node> nodes = new IdentityHashMap<>();
     public final Set<String> warnings = new LinkedHashSet<>();
@@ -54,6 +55,25 @@ public final class PreviewScene implements Disposable {
 
     public Map<Path, Long> sourceTimes() {
         return Collections.unmodifiableMap(sourceTimes);
+    }
+
+    public void relocateFolder(Path from, Path to) {
+        Map<Path, Path> changes = new HashMap<>();
+        for (Path path : assets.keySet()) if (path.startsWith(from)) changes.put(path, AssetRename.shifted(path, from, to));
+        for (Path path : sourceTimes.keySet()) if (path.startsWith(from)) changes.put(path, AssetRename.shifted(path, from, to));
+        relocateAssets(changes);
+        base = AssetRename.shifted(base, from, to);
+    }
+
+    public void relocateAssets(Map<Path, Path> paths) {
+        paths.forEach((from, to) -> {
+            if (sourceTimes.remove(from) != null) observe(to);
+            Disposable loaded = assets.remove(from);
+            if (loaded != null) {
+                Disposable stale = assets.put(to, loaded);
+                if (stale != null && stale != loaded) extras.add(stale);
+            }
+        });
     }
 
     /** 在 GL 帧中替换像素，保持所有 Drawable 和撤销记录引用的 Texture 身份不变。 */
@@ -127,6 +147,8 @@ public final class PreviewScene implements Disposable {
     private TextureRegion region(Path path, String name) {
         //格式化
         Path key = path.normalize();
+        if (name != null && com.kw.gdx.layout.asset.AtlasManifest.isManifest(key))
+            key = com.kw.gdx.layout.asset.AtlasManifest.atlasPath(key);
         FileHandle file = new FileHandle(key.toFile());
         Disposable loaded = assets.get(key);
         if (loaded == null) {
@@ -231,7 +253,9 @@ public final class PreviewScene implements Disposable {
      */
     public void invalidateAtlas(Path file) {
         if (file == null) return;
-        Disposable old = assets.remove(file.toAbsolutePath().normalize());
+        Path key = file.toAbsolutePath().normalize();
+        sourceTimes.remove(key);
+        Disposable old = assets.remove(key);
         if (old != null) extras.add(old);
     }
 

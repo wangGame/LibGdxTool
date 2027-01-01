@@ -70,7 +70,7 @@ public final class AuditReport {
         for (Path path : layouts) {
             try {
                 LayoutDocument doc = LayoutDocument.read(path);
-                LayoutAudit next = new LayoutAudit(doc.resourceBase());
+                LayoutAudit next = new LayoutAudit(doc.resourceBase(root));
                 next.check(doc);
                 known.addAll(next.names.keySet());
                 for (String issue : next.issues)

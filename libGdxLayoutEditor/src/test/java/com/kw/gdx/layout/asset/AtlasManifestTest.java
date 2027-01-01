@@ -51,6 +51,37 @@ public class AtlasManifestTest {
         return null;
     }
 
+    @Test public void uniqueOwnershipAndIndexRefresh() throws Exception {
+        Path root = temp.newFolder("assets").toPath();
+        Path a = AtlasManifest.destination(root, "first");
+        Path b = AtlasManifest.destination(root, "second");
+        AtlasManifest.create(a);
+        AtlasManifest.create(b);
+        Path png = image(root.resolve("icons/play.png"), 12, 12, Color.RED);
+        Path other = image(root.resolve("other/play.png"), 12, 12, Color.BLUE);
+        AssetIndex index = new AssetIndex(root);
+        Art single = new Art(png, png, null, 0, 0, 0, 0, false);
+        assertTrue(index.packedVersions(single).isEmpty());
+        AtlasManifest.add(a, png, root);
+        index.invalidateTextures();
+        Art frame = index.packedVersions(single).get(0);
+        assertEquals("icons/play", frame.region);
+        assertEquals(root.resolve("first.plist"), frame.file);
+        assertEquals(12, index.packedFrame(frame).w);
+        assertSame(index.packedFrame(frame), index.packedFrame(frame));
+        assertTrue(index.packedVersions(frame).isEmpty());
+        AtlasManifest.Conflict ex = assertThrows(AtlasManifest.Conflict.class,
+                () -> AtlasManifest.addAll(b, java.util.Arrays.asList(other, png), root));
+        assertTrue(ex.getMessage().contains("first.atlas.json"));
+        assertTrue(AtlasManifest.read(b).entries.isEmpty());
+        assertTrue(AtlasManifest.add(b, other, root).added);
+        assertFalse(AtlasManifest.add(a, png, root).added);
+        AtlasManifest.remove(a, frame.region);
+        index.invalidateTextures();
+        assertTrue(index.packedVersions(single).isEmpty());
+        assertTrue(AtlasManifest.add(b, png, root).added);
+    }
+
     @Test
     public void createAndDragSingleImagesIntoAtlas() throws Exception {
         Path root = Files.createDirectories(temp.newFolder("assets").toPath());

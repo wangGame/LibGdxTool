@@ -24,7 +24,14 @@ import static com.kw.gdx.layout.ui.Style.scroll;
 import com.kw.gdx.layout.LayoutStudio;
 import com.kw.gdx.layout.animation.AnimationEditor;
 import com.kw.gdx.layout.animation.AnimationPreviewDialog;
-import com.kw.gdx.layout.asset.AssetFiles;
+import com.kw.gdx.layout.asset.ImageMove;
+import com.kw.gdx.layout.asset.AtlasMove;
+import com.kw.gdx.layout.asset.AtlasRemoval;
+import com.kw.gdx.layout.asset.AssetRename;
+import com.kw.gdx.layout.util.EditorSettings;
+import com.kw.gdx.layout.asset.ProjectDeletion;
+import com.kw.gdx.layout.asset.TrashEntry;
+import com.kw.gdx.layout.asset.ResourceTree;
 import com.kw.gdx.layout.asset.AssetFolders;
 import com.kw.gdx.layout.asset.AssetIndex;
 import com.kw.gdx.layout.asset.AtlasExport;
@@ -57,6 +64,7 @@ import com.kw.gdx.layout.edit.LayerOrder;
 import com.kw.gdx.layout.edit.PropertyClipboard;
 import com.kw.gdx.layout.edit.Reparent;
 import com.kw.gdx.layout.io.CsdFormat;
+import com.kw.gdx.layout.io.CsdProject;
 import com.kw.gdx.layout.io.FinalExport;
 import com.kw.gdx.layout.io.NinePatchShrinkDialog;
 import com.kw.gdx.layout.io.PsBatch;
@@ -363,6 +371,8 @@ public final class LayoutStudio extends JFrame {
         library.batchReplace = this::batchReplace;
         library.syncAtlas = manifest -> replaceImages(null, manifest);
         library.addManyToAtlas = this::addImagesToAtlas;
+        library.moveAtlas = this::moveAtlas;
+        library.moveImages = this::moveImages;
 
         JPanel main = panel(BACK, 1);
 
@@ -387,6 +397,7 @@ public final class LayoutStudio extends JFrame {
         formatMenu.addSeparator();
         menuItem(formatMenu, "导出 CSD", "把当前布局导出为 Cocos Studio .csd（原 JSON 不变）", this::exportCsd);
         menuItem(formatMenu, "全部导出 CSD", "按项目资源目录结构导出所有布局", this::exportAllCsd);
+        menuItem(formatMenu, "导出 Cocos 工程（含场景尺寸）…", "导出可直接打开的 .ccs 工程，按布局尺寸设置画布并复制资源", this::exportCocosProject);
         formatMenu.addSeparator();
         menuItem(formatMenu, "恢复草稿…", "打开上次异常退出时自动保存的布局副本", () -> recover(false));
         menuItem(formatMenu, "导入 PSD", "扫描目录里的 .psd 并转换成布局（纯 Java，不烘焙图层样式）", this::importPsd);
@@ -448,7 +459,7 @@ public final class LayoutStudio extends JFrame {
 
         JCheckBox snap = Style.check("吸附", true);
         snap.addActionListener(e -> board.snapping = snap.isSelected());
-        snap.setToolTipText("移动时吸附父容器、同级节点和参考线的边缘或中心，Ctrl 临时关闭；拖动参考线也会吸附到画布与节点边缘/中心");
+        snap.setToolTipText("同级多选按整体外框吸附。拖动中按 Shift 锁定方向，Ctrl 暂停吸附，Esc 取消");
         JButton prefab = button("预制体");
         JPopupMenu components = new JPopupMenu();
         components.setLightWeightPopupEnabled(false);
@@ -699,6 +710,7 @@ public final class LayoutStudio extends JFrame {
         title.add(new ToolRow(folder, scene, move, rename), BorderLayout.CENTER);
         layouts.enableMove(this::moveLayout);
         layouts.tree.registerKeyboardAction(e -> renameLayout(), KeyStroke.getKeyStroke("F2"), JComponent.WHEN_FOCUSED);
+        layouts.tree.registerKeyboardAction(e -> deleteLayout(), KeyStroke.getKeyStroke("DELETE"), JComponent.WHEN_FOCUSED);
         JPopupMenu fileMenu = new JPopupMenu();
         fileMenu.setLightWeightPopupEnabled(false);
         JMenuItem fileOpen = fileMenu.add("打开布局");
@@ -715,6 +727,16 @@ public final class LayoutStudio extends JFrame {
         fileMenu.addSeparator();
         JMenuItem fileReveal = fileMenu.add("在资源管理器中显示");
         fileReveal.addActionListener(e -> revealLayout());
+        fileMenu.addSeparator();
+        JMenuItem fileDelete = fileMenu.add("删除布局…    Delete");
+        fileDelete.addActionListener(e -> deleteLayout());
+        fileMenu.add("回收站…").addActionListener(e -> showTrash());
+        fileMenu.add("打开删除备份").addActionListener(e -> {
+            if (index == null) return;
+            Path backups = ProjectDeletion.backups(index.root);
+            if (Files.isDirectory(backups)) SystemFiles.reveal(backups, this::warning);
+            else message("当前项目没有删除备份");
+        });
         fileMenu.addPopupMenuListener(new PopupMenuListener() {
             @Override
             public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
@@ -724,6 +746,7 @@ public final class LayoutStudio extends JFrame {
                 fileMove.setEnabled(file);
                 fileRename.setEnabled(selected != null);
                 fileSize.setEnabled(file);
+                fileDelete.setEnabled(file && !loading);
                 fileReveal.setEnabled(selected != null);
                 fileReveal.setText(selected != null && Files.isDirectory(selected) ? "在资源管理器中打开" : "在资源管理器中显示");
             }
@@ -1254,7 +1277,8 @@ public final class LayoutStudio extends JFrame {
     // Delete 键删除当前选中的节点；焦点在输入框时不触发。
     private void deleteFromKeyboard() {
         Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-        if (focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus != tree))
+        if (focus instanceof javax.swing.text.JTextComponent || (focus instanceof JTree && focus != tree)
+                || (focus != null && SwingUtilities.isDescendingFrom(focus, library)))
             return;
         deleteSelection();
     }
@@ -1393,7 +1417,7 @@ public final class LayoutStudio extends JFrame {
             LayoutFile moving = opened == null ? null : opened.file;
             if (moving == null) {
                 LayoutDocument doc = LayoutDocument.read(source);
-                moving = new LayoutFile(doc, doc.resourceBase());
+                moving = new LayoutFile(doc, doc.resourceBase(index.root));
             }
             moving.move(target, dirty);
             if (opened != null) opened.saved();
@@ -1502,7 +1526,7 @@ public final class LayoutStudio extends JFrame {
                     }
                     putSize(size, "X", nextW);
                     putSize(size, "Y", nextH);
-                    new LayoutFile(fileDoc, fileDoc.resourceBase()).save(target, true);
+                    new LayoutFile(fileDoc, fileDoc.resourceBase(index.root)).save(target, true);
                     fileDoc.syncSize();
                     message("已设置 " + target.getFileName() + " 的画布尺寸    " + numberText(nextW) + " × " + numberText(nextH));
                 }
@@ -2022,6 +2046,8 @@ public final class LayoutStudio extends JFrame {
             if (actor != null) box = new float[]{actor.getX(), actor.getY(), actor.getWidth(), actor.getHeight()};
         }
         String info = selectionInfo(selected, doc.root, board.multi.size(), doc.width, doc.height, box);
+        String movement = board.moveFeedback();
+        if (!movement.isEmpty()) info = movement + "    " + info;
         if (board.snap.gapX != null) info += "   水平间距 " + numberText(board.snap.gapX.length);
         if (board.snap.gapY != null) info += "   垂直间距 " + numberText(board.snap.gapY.length);
         infoSelection.setText(info);
@@ -2134,73 +2160,315 @@ public final class LayoutStudio extends JFrame {
         message("已删除空文件夹  " + folderLabel(target));
     }
 
-    /**
-     * 重命名资源目录，并同步布局 / 合图里指向该目录的图片引用。
-     * 若当前打开的布局位于目录内或其引用被改写，会重新加载该布局让画布与磁盘一致。
-     */
+    /** 只迁移引用，保持所有打开页面的未保存编辑、选区与撤销记录。 */
     private void renameAssetFolder(Path folder) {
-        if (loading || index == null) return;
-        Path source = folder == null ? null : folder.toAbsolutePath().normalize();
-        if (source == null || !source.startsWith(index.root) || source.equals(index.root)
-                || !Files.isDirectory(source)) {
-            warning("请选择项目资源目录内的文件夹再重命名");
-            return;
-        }
-        // 磁盘上的布局将被改写引用，先让用户处理当前布局的未保存修改，避免之后被覆盖。
-        if (!welcomeShown && !discard()) return;
-        String oldName = source.getFileName().toString();
-        String input = Dialogs.input(this, "重命名资源目录",
-                "新名称（布局 / 合图中的图片引用会自动同步）", oldName);
-        if (input == null || input.trim().isEmpty()) return;
-
-        AssetFolders.RenameResult renamed;
-        try {
-            renamed = AssetFolders.rename(index, source, input);
-        } catch (IllegalArgumentException ex) {
-            warning(ex.getMessage());
-            return;
-        }
-        Path target = renamed.target;
-        boolean activeMoved = file != null && file.path != null && file.path.startsWith(source);
-        if (activeMoved) file.path = target.resolve(source.relativize(file.path));
-
-        Path oldRel = index.root.relativize(source), newRel = index.root.relativize(target);
-        library.folderRenamed(oldRel, newRel);
-        refreshFiles();
-        layouts.reveal(file == null ? null : file.path);
-        filter.setText("");
-
-        int refs = renamed.references.references;
-        message("已重命名目录    " + oldName + " → " + target.getFileName()
-                + "    ·    同步 " + refs + " 处资源引用"
-                + (refs > 0 ? "（" + renamed.references.updatedFiles.size() + " 个文件）" : ""));
-
-        // 当前布局的引用已写到磁盘，重新载入使预览与文档树读取到新路径。
-        if (file != null && file.path != null && Files.isRegularFile(file.path)) {
-            Path active = file.path;
-            board.blocked = loading = true;
-            loadPage(active, index, null, null, null, LoadMode.PROJECT);
-        }
+        if (folder == null || loading || index == null || board.blocked || (file != null && !ready())) return;
+        Path source = folder.toAbsolutePath().normalize();
+        String name = source.getFileName().toString();
+        String input = Dialogs.input(this, "重命名资源目录", "新名称（同步布局和合图引用）", name);
+        if (input == null || input.trim().isEmpty() || name.equals(input.trim())) return;
+        rememberTab();
+        Path project = index.projectRoot();
+        board.blocked = loading = true;
+        message("正在检查布局和合图引用…");
+        new SwingWorker<AssetFolders.RenameResult, Void>() {
+            private AssetIndex disk;
+            @Override protected AssetFolders.RenameResult doInBackground() throws IOException {
+                disk = new AssetIndex(project);
+                AssetFolders.RenameResult result = AssetFolders.rename(disk, source, input);
+                disk.prepareTextures();
+                return result;
+            }
+            @Override protected void done() {
+                board.blocked = loading = false;
+                AssetFolders.RenameResult result;
+                try { result = get(); }
+                catch (Exception ex) {
+                    warning("目录改名失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                    return;
+                }
+                Path target = result.target;
+                AssetRename.migrateIndex(index, source, target);
+                index.useTextures(disk);
+                for (LayoutTab tab : tabs) {
+                    PreviewScene scene = tab.page.scene;
+                    Path base = scene.base;
+                    result.references.sync(tab.file);
+                    Runnable fix = () -> AssetRename.remap(scene.doc, base, source, target);
+                    fix.run();
+                    tab.page.history.afterExistingSteps(fix);
+                    scene.relocateFolder(source, target);
+                    tab.file.relocate(AssetRename.shifted(tab.file.path, source, target), scene.base);
+                    if (tab.dirty()) {
+                        tab.drafts.invalidatePaths(index.root, tab.file.path);
+                        captureDraft(tab);
+                    }
+                }
+                copiedNodes.visitCopies((doc, base) -> AssetRename.remap(doc, base, source, target));
+                copiedNodes.relocateBase(source, target);
+                library.folderRenamed(index.root.relativize(source), index.root.relativize(target));
+                layouts.rename(source, target);
+                refreshFiles();
+                if (file != null) {
+                    layouts.revealLoaded(file.path);
+                    properties.refresh();
+                }
+                updateTabs();
+                message("已重命名目录    " + name + " → " + target.getFileName()
+                        + "    ·    同步 " + result.references.references + " 处引用");
+            }
+        }.execute();
     }
 
-    /** 删除资源列表选中的图片 / 字体文件：先校验、确认，再删除并刷新资源索引。 */
-    private void deleteResourceFile(Path file) {
-        if (loading) return;
-        String reject = AssetFiles.reject(index, file);
-        if (reject != null) {
-            warning(reject);
+    private void moveImages(List<Path> images, Path directory) {
+        if (loading || index == null || board.blocked || images.isEmpty() || (file != null && !ready())) return;
+        Path folder = directory.toAbsolutePath().normalize();
+        if (images.stream().allMatch(image -> folder.equals(image.getParent()))) {
+            message("所选单图已在此目录");
             return;
         }
-        Path abs = file.toAbsolutePath().normalize();
-        String prompt = "确定删除文件？\n\n    " + abs + "\n\n删除后不可恢复；合图文件请用「从合图移除」。";
-        if (!Dialogs.confirm(this, "删除文件", prompt, "删除", true)) return;
-        try {
-            AssetFiles.delete(index, abs);
-            library.assetsChanged();
-            message("已删除文件  " + index.root.relativize(abs));
-        } catch (Exception ex) {
-            warning("删除失败  " + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+        rememberTab();
+        Path root = index.projectRoot();
+        board.blocked = loading = true;
+        message("正在移动 " + images.size() + " 张单图并检查布局、预制体和合图引用…");
+        new SwingWorker<ImageMove, Void>() {
+            private AssetIndex disk;
+            @Override protected ImageMove doInBackground() throws IOException {
+                disk = new AssetIndex(root);
+                ImageMove move = new ImageMove(disk, images, folder);
+                disk.prepareTextures();
+                return move;
+            }
+            @Override protected void done() {
+                board.blocked = loading = false;
+                ImageMove move;
+                try { move = get(); }
+                catch (Exception ex) {
+                    warning("移动单图失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                    return;
+                }
+                move.updateIndex(index);
+                index.useTextures(disk);
+                syncMovedAssets(move.paths, move.references::sync);
+                library.imagesMoved(move.paths);
+                String name = folder.equals(index.root) ? "资源根目录" : index.root.relativize(folder).toString();
+                message("已移动 " + move.paths.size() + " 张单图到 " + name
+                        + "    ·    更新 " + move.references.updatedFiles.size() + " 个引用文件");
+            }
+        }.execute();
+    }
+
+    private void syncMovedAssets(Map<Path, Path> moved, java.util.function.Consumer<LayoutFile> sync) {
+        for (LayoutTab tab : tabs) {
+            PreviewScene scene = tab.page.scene;
+            sync.accept(tab.file);
+            scene.relocateAssets(moved);
+            if (AssetRename.remap(scene.doc, scene.base, moved) > 0 && tab.dirty()) {
+                tab.drafts.invalidatePaths(index.root, tab.file.path);
+                captureDraft(tab);
+            }
+            tab.page.history.afterExistingSteps(() -> AssetRename.remap(scene.doc, scene.base, moved));
         }
+        copiedNodes.visitCopies((doc, base) -> AssetRename.remap(doc, base, moved));
+        if (file != null) properties.refresh();
+        updateTabs();
+    }
+
+    private void moveAtlas(Path source, Path folder) {
+        if (loading || index == null || board.blocked || !ready()) return;
+        if (folder.equals(source.getParent())) { message("合图已在此目录"); return; }
+        Path root = index.projectRoot();
+        board.blocked = loading = true;
+        message("正在移动合图并更新布局引用…");
+        new SwingWorker<AtlasMove, Void>() {
+            @Override protected AtlasMove doInBackground() throws IOException {
+                return AtlasMove.move(new AssetIndex(root), source, folder);
+            }
+            @Override protected void done() {
+                board.blocked = loading = false;
+                AtlasMove move;
+                try { move = get(); }
+                catch (Exception ex) {
+                    warning("移动合图失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                    return;
+                }
+                move.updateIndex(index);
+                Map<Path, Path> moved = move.paths;
+                syncMovedAssets(moved, move::sync);
+                library.atlasMoved(moved.get(source), moved);
+                message("已移动到 " + index.root.relativize(moved.get(source)) + "    ·    更新 " + move.layouts + " 个布局或预制体");
+            }
+        }.execute();
+    }
+
+    private void showTrash() {
+        if (index == null || loading || board.blocked) return;
+        Path backups = ProjectDeletion.backups(index.root);
+        board.blocked = loading = true;
+        new SwingWorker<List<TrashEntry>, Void>() {
+            @Override protected List<TrashEntry> doInBackground() throws IOException {
+                return TrashEntry.list(backups);
+            }
+            @Override protected void done() {
+                board.blocked = loading = false;
+                try {
+                    List<TrashEntry> entries = get();
+                    if (entries.isEmpty()) { message("当前项目没有删除备份"); return; }
+                    javax.swing.JList<TrashEntry> list = new javax.swing.JList<>(entries.toArray(new TrashEntry[0]));
+                    int choice = Dialogs.choose(LayoutStudio.this, "回收站", "恢复到原目录，保留备份，不覆盖已有文件。",
+                            resultList(list), new String[]{"取消", "恢复所选版本"}, 0);
+                    if (choice == 1 && list.getSelectedValue() != null) restoreEntry(list.getSelectedValue());
+                } catch (Exception ex) {
+                    warning("打开回收站失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void restoreEntry(TrashEntry entry) {
+        Path project = index.projectRoot();
+        if (findTab(index.root.resolve(entry.relative)) != null) {
+            warning("请先关闭同名布局标签，再恢复备份");
+            return;
+        }
+        board.blocked = loading = true;
+        message("正在恢复    " + entry.relative);
+        new SwingWorker<AssetIndex, Void>() {
+            boolean restored;
+            @Override protected AssetIndex doInBackground() throws IOException {
+                entry.restore(new AssetIndex(project));
+                restored = true;
+                return new AssetIndex(project).prepareTextures();
+            }
+            @Override protected void done() {
+                board.blocked = loading = false;
+                try {
+                    index = get();
+                    library.open(index);
+                    refreshFiles();
+                    if (index.files.contains(entry.relative)) library.reveal(entry.relative);
+                    else layouts.reveal(index.root.resolve(entry.relative));
+                    message("已恢复    " + entry.relative);
+                } catch (Exception ex) {
+                    warning((restored ? "已恢复，刷新目录失败    " : "恢复失败    ")
+                            + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void deleteLayout() {
+        Path path = layouts.selectedFile();
+        if (path == null || loading) return;
+        layouts.cancelOpen();
+        deleteProjectFile(path);
+    }
+
+    // 磁盘上和未保存的布局都要检查。删除合图不会顺带改写布局。
+    private void deleteProjectFile(Path path) {
+        if (index == null || loading || board.blocked || (file != null && !ready())) return;
+        AssetIndex project = index;
+        boolean atlas = ResourceTree.pack(path);
+        boolean resource = atlas || !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json");
+        LayoutTab opened = resource ? null : findTab(path);
+        List<RecoveryDraft.Snapshot> live = new ArrayList<>();
+        if (resource) for (LayoutTab tab : tabs) {
+            if (tab.dirty() || tab.file.path == null)
+                live.add(new RecoveryDraft.Snapshot(project.root, tab.page.scene.base, tab.location(), tab.page.scene.doc));
+        }
+        board.blocked = loading = true;
+        message(resource ? "正在检查资源引用…" : "正在检查布局文件…");
+        new SwingWorker<ProjectDeletion, Void>() {
+            ResourceReferences refs;
+            @Override protected ProjectDeletion doInBackground() throws IOException {
+                AssetIndex disk = resource ? new AssetIndex(project.projectRoot()) : project;
+                ProjectDeletion plan = resource && !atlas ? ProjectDeletion.resource(disk, path) : new ProjectDeletion(disk, path);
+                if (resource) {
+                    refs = new ResourceReferences(disk.root, path, null, disk.files);
+                    refs.scan(disk.layouts, null);
+                    for (RecoveryDraft.Snapshot s : live)
+                        refs.inspect(s.document(), s.base, null, true, "未保存    " + s.name);
+                }
+                return plan;
+            }
+
+            @Override protected void done() {
+                boolean started = false;
+                try {
+                    ProjectDeletion plan = get();
+                    StringBuilder prompt = new StringBuilder("将以下文件移到删除备份：");
+                    for (Path item : plan.paths()) prompt.append("\n").append(project.root.relativize(item));
+                    boolean dirty = opened != null && opened.dirty();
+                    if (resource) {
+                        if (atlas) prompt.append("\n\n保留原始单图。");
+                        if (atlas && !AtlasManifest.isManifest(path)) prompt.append("外部合图只移走描述文件，保留贴图。");
+                        if (!refs.hits.isEmpty()) {
+                            prompt.append("\n仍有 ").append(refs.hits.size()).append(" 处引用，删除后会缺失资源。");
+                            for (int i = 0; i < Math.min(3, refs.hits.size()); i++)
+                                prompt.append("\n").append(brief(refs.hits.get(i).toString(), 65));
+                            prompt.append("\n建议先取消，通过「查找资源引用」替换后再删除。");
+                        }
+                        if (!refs.issues.isEmpty()) prompt.append("\n有 ").append(refs.issues.size()).append(" 项无法检查，可能还有其他引用。");
+                    } else {
+                        if (dirty) prompt.append("\n此标签有未保存的修改，将单独备份并关闭标签。");
+                        prompt.append("\n不会删除图片、字体，也不会修改游戏代码。");
+                    }
+                    prompt.append("\n可在布局树右键选择「回收站」恢复。");
+                    boolean risk = resource && (!refs.hits.isEmpty() || !refs.issues.isEmpty());
+                    int choice = Dialogs.choose(LayoutStudio.this, atlas ? "删除合图" : resource ? "删除资源" : "删除布局",
+                            prompt.toString(), new String[]{"取消", risk ? "仍然删除" : "备份并删除"}, 0, true);
+                    if (choice != 1) {
+                        message("已取消删除");
+                        return;
+                    }
+                    archiveProjectFile(plan, path, opened, dirty ? opened.file.encode(path.getParent()) : null);
+                    started = true;
+                } catch (Exception ex) {
+                    warning("无法删除    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                } finally {
+                    if (!started) board.blocked = loading = false;
+                }
+            }
+        }.execute();
+    }
+
+    private void archiveProjectFile(ProjectDeletion plan, Path path, LayoutTab opened, byte[] unsaved) {
+        Path backups = ProjectDeletion.backups(index.root);
+        message("正在备份并删除    " + path.getFileName());
+        new SwingWorker<Path, Void>() {
+            @Override protected Path doInBackground() throws IOException {
+                return plan.archive(backups, unsaved);
+            }
+
+            @Override protected void done() {
+                board.blocked = loading = false;
+                Path backup;
+                try {
+                    backup = get();
+                } catch (Exception ex) {
+                    warning("删除失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                    return;
+                }
+                if (plan.atlas || !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")) {
+                    for (Path removed : plan.paths()) index.unregisterFile(index.root.relativize(removed));
+                    index.invalidateTextures();
+                    if (plan.atlas) library.atlasDeleted(path);
+                    else library.assetsChanged();
+                    if (file != null) properties.refresh();
+                } else {
+                    index.layouts.remove(index.root.relativize(path));
+                    refreshFiles();
+                    if (opened != null) closeConfirmed(opened);
+                    else if (file != null) layouts.revealLoaded(file.path);
+                }
+                refreshInfo();
+                message("已删除 " + path.getFileName() + "    ·    备份 " + backup);
+            }
+        }.execute();
+    }
+
+    private void deleteResourceFile(Path path) {
+        if (path != null) deleteProjectFile(path.toAbsolutePath().normalize());
     }
 
     /** 资源列表右键「九宫格压缩导出」：把大图四角拼成小 PNG 并写出九宫格参数 JSON。 */
@@ -2211,7 +2479,8 @@ public final class LayoutStudio extends JFrame {
             warning("请选择一张图片再导出九宫格");
             return;
         }
-        new NinePatchShrinkDialog(this, abs, this::message).show();
+        new NinePatchShrinkDialog(this, abs, this::message).show(exportDirectory("patch", abs.getParent()),
+                dir -> rememberExport("patch", dir));
     }
 
     /** 新建可编辑合图文件（.atlas.json + 空白 .plist / .png），已有合图文件保持不变。 */
@@ -2291,11 +2560,16 @@ public final class LayoutStudio extends JFrame {
         new SwingWorker<Map<Path, AssetIndex.Art>, Void>() {
             String summary;
             boolean repacked;
+            AssetIndex disk;
+            AtlasManifest.Atlas atlas;
 
             @Override protected Map<Path, AssetIndex.Art> doInBackground() throws IOException {
+                disk = new AssetIndex(root);
                 List<AtlasManifest.AddResult> results = AtlasManifest.addAll(manifest, new ArrayList<>(sources), root);
+                atlas = results.get(0).atlas;
                 long added = results.stream().filter(item -> item.added).count();
                 repacked = added != 0;
+                disk.prepareTextures();
                 summary = manifest.getFileName() + "    ·    新增 " + added + " 张，已有 "
                         + (sources.size() - added) + " 张" + suffix;
                 Map<Path, AssetIndex.Art> frames = TextureBatch.atlasSources(root, manifest);
@@ -2307,22 +2581,22 @@ public final class LayoutStudio extends JFrame {
                 boolean queued = false;
                 try {
                     Map<Path, AssetIndex.Art> frames = get();
-                    index.invalidateTextures();
+                    index.useTextures(disk);
                     library.atlasUpdated(root.relativize(manifest.toAbsolutePath().normalize()));
-                    if (current == null || activeTab != current) {
-                        message(summary);
-                        return;
-                    }
-                    TextureBatch row = new TextureBatch(root, current, null, null, frames);
-                    if (row.nodes.isEmpty()) {
-                        message(summary + "    ·    右键合图可切换其他布局的引用"
-                                + (row.locked == 0 ? "" : "    ·    跳过 " + row.locked + " 个锁定节点"));
-                        return;
-                    }
                     board.enqueue(() -> {
                         try {
+                            if (repacked) refreshAtlas(atlas.file, atlas.plist, atlas.page, null);
+                            if (current == null || activeTab != current) {
+                                message(summary);
+                                return;
+                            }
+                            TextureBatch row = new TextureBatch(root, current, null, null, frames);
+                            if (row.nodes.isEmpty()) {
+                                message(summary + "    ·    右键合图可切换其他布局的引用"
+                                        + (row.locked == 0 ? "" : "    ·    跳过 " + row.locked + " 个锁定节点"));
+                                return;
+                            }
                             row.validateAtlas();
-                            if (repacked) row.scene.invalidateAtlas(frames.values().iterator().next().file);
                             row.apply(null, board, LayoutStudio.this::warning);
                             board.committed.run();
                             message(summary + "    ·    当前布局已切换 " + row.nodes.size()
@@ -2334,6 +2608,10 @@ public final class LayoutStudio extends JFrame {
                     queued = true;
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() == null ? ex : ex.getCause();
+                    if (cause instanceof AtlasManifest.Conflict) {
+                        Dialogs.choose(LayoutStudio.this, "这张图片已属于其他合图", cause.getMessage(),
+                                new String[]{"知道了"}, 0, true);
+                    }
                     warning((repacked ? "合图已生成，切换引用失败    " : "合入合图失败    ") + cause.getMessage());
                 } finally {
                     if (!queued) board.blocked = loading = false;
@@ -2342,67 +2620,85 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
-    /** 移除子图并重新打包，当前布局中的目标引用恢复为单图。 */
+    private void refreshAtlas(Path manifest, Path plist, Path page, Path restored) {
+        int failures = 0;
+        for (LayoutTab tab : tabs)
+            failures += Artwork.refreshAtlas(tab.page.scene, manifest, plist, page, restored);
+        if (failures > 0) warning("有 " + failures + " 张图片未能刷新，请检查布局资源");
+    }
+
     private void removeFromAtlas(Path manifestFile, String region) {
-        if (loading || index == null || manifestFile == null || region == null || region.isEmpty()) return;
-        Path manifest = manifestFile.toAbsolutePath().normalize();
-        if (!AtlasManifest.isManifest(manifest) || !manifest.startsWith(index.root)) {
-            warning("只能从项目内的可编辑合图（.atlas.json）移除图片");
-            return;
-        }
-        AtlasManifest.Atlas before;
-        try {
-            before = AtlasManifest.read(manifest);
-        } catch (Exception ex) {
-            warning("移除合图图片失败    " + ex.getMessage());
-            return;
-        }
-        AtlasManifest.Entry target = null;
-        for (AtlasManifest.Entry entry : before.entries)
-            if (entry.region.equals(region)) {
-                target = entry;
-                break;
+        if (loading || board.blocked || index == null || manifestFile == null || region == null || region.isEmpty()) return;
+        if (file != null && !ready()) return;
+        rememberTab();
+        Path project = index.projectRoot();
+        board.blocked = loading = true;
+        message("正在检查所有布局并准备重新打包…");
+        new SwingWorker<AtlasRemoval, Void>() {
+            private AssetIndex disk;
+            @Override protected AtlasRemoval doInBackground() throws IOException {
+                disk = new AssetIndex(project);
+                return new AtlasRemoval(disk, manifestFile, region);
             }
-        if (target == null) {
-            warning("合图中没有子图    " + region);
-            return;
-        }
-        boolean canRebind = file != null && board.scene != null && !board.blocked;
-        if (canRebind && !ready()) return;
-        AtlasManifest.RemoveResult result;
-        try {
-            result = AtlasManifest.remove(manifest, region);
-        } catch (Exception ex) {
-            warning("移除合图图片失败    " + ex.getMessage());
-            return;
-        }
-        index.invalidateTextures();
-        Path rel = index.root.relativize(manifest);
-        library.atlasUpdated(rel);
-        Path source = AtlasManifest.sourceFor(before, target);
-        boolean sourceOk = Files.isRegularFile(source);
-        String summary = "已从合图移除 " + region + " ← " + manifest.getFileName()
-                + "    ·    剩余 " + result.atlas.entries.size() + " 张"
-                + (result.atlas.entries.isEmpty() ? "（合图为空）" : "");
-        if (!canRebind) {
-            message(summary);
-            return;
-        }
-        PreviewScene current = board.scene;
-        board.enqueue(() -> {
-            if (board.scene != current) return;
-            try {
-                int count = rebindRemovedRegion(current, result.atlas.plist, region, source);
-                if (count > 0) {
-                    board.history.touch();
-                    board.committed.run();
+            @Override protected void done() {
+                try {
+                    AtlasRemoval plan = get();
+                    String affected = "将从合图中移除 " + region + "，保留原始单图。\n磁盘上的 "
+                            + plan.layouts.size() + " 个布局或预制体共 " + plan.references + " 处引用将切回单图。"
+                            + "\n打开的标签也会同步，其他未保存的修改将保留。";
+                    if (Dialogs.confirm(LayoutStudio.this, "移除合图子图", affected, "移除并切回单图", true)) {
+                        commitRemoval(plan, disk);
+                        return;
+                    }
+                    message("已取消移除");
+                } catch (Exception ex) {
+                    warning("移除子图失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
                 }
-                message(summary + (count > 0 ? "    ·    当前布局 " + count + " 个节点已改回单图" : "")
-                        + (!sourceOk ? "    ·    原单图不存在，当前布局引用需手动替换" : ""));
-            } catch (RuntimeException ex) {
-                warning("合图已更新，但当前布局纹理刷新失败    " + ex.getMessage());
+                board.blocked = loading = false;
             }
-        });
+        }.execute();
+    }
+
+    private void commitRemoval(AtlasRemoval plan, AssetIndex disk) {
+        message("正在写入合图和 " + plan.layouts.size() + " 个布局或预制体…");
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws IOException {
+                plan.commit();
+                disk.prepareTextures();
+                return null;
+            }
+            @Override protected void done() {
+                try { get(); }
+                catch (Exception ex) {
+                    board.blocked = loading = false;
+                    warning("移除子图失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                    return;
+                }
+                AtlasRemoval.Link link = plan.link;
+                index.useTextures(disk);
+                library.atlasUpdated(index.root.relativize(link.manifest));
+                board.enqueue(() -> {
+                    try {
+                        for (LayoutTab tab : tabs) {
+                            plan.sync(tab.file);
+                            PreviewScene scene = tab.page.scene;
+                            if (link.restore(scene.doc, scene.base) > 0 && tab.dirty()) {
+                                tab.drafts.invalidatePaths(index.root, tab.file.path);
+                                captureDraft(tab);
+                            }
+                            tab.page.history.afterExistingSteps(() -> link.restore(scene.doc, scene.base));
+                        }
+                        copiedNodes.visitCopies(link::restore);
+                        if (activeTab != null) board.committed.run();
+                        message("已移除 " + link.region + "    ·    更新 " + plan.layouts.size()
+                                + " 个布局或预制体    ·    合图剩余 " + plan.remaining + " 张");
+                        refreshAtlas(link.manifest, link.plist, link.page, link.source);
+                    } catch (RuntimeException ex) {
+                        warning("已写入磁盘，刷新布局失败    " + ex.getMessage());
+                    } finally { board.blocked = loading = false; }
+                });
+            }
+        }.execute();
     }
 
     /**
@@ -2434,7 +2730,7 @@ public final class LayoutStudio extends JFrame {
     private void exportAtlas() {
         if (!ready()) return;
         String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
-        Path root = file.path == null ? board.scene.base : file.path.getParent();
+        Path root = exportDirectory("atlas", file.path == null ? board.scene.base : file.path.getParent());
         java.io.File picked = Dialogs.saveFile(this, "导出合图 · 输入新目录名，保留原布局", root.toFile(),
                 root.resolve(name.replaceFirst("(?i)[.]json$", "") + "_packed").toFile(), null, "导出到新目录");
         if (picked == null) return;
@@ -2459,6 +2755,7 @@ public final class LayoutStudio extends JFrame {
             protected void done() {
                 try {
                     message("已打包 " + get() + " 张单图    " + folder.resolve(name));
+                    rememberExport("atlas", folder.getParent());
                 } catch (Exception ex) {
                     warning("合图导出失败    " + ex.getMessage());
                 }
@@ -2884,7 +3181,7 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         if (choice != 0) return;
-        Path dir = file.path == null ? board.scene.base : file.path.getParent();
+        Path dir = exportDirectory("json", file.path == null ? board.scene.base : file.path.getParent());
         String name = file.path == null ? "Layout.json" : file.path.getFileName().toString();
         java.io.File picked = Dialogs.saveFile(this, "导出当前 JSON 副本", dir.toFile(),
                 dir.resolve("Copy_" + name).toFile(),
@@ -2902,6 +3199,7 @@ public final class LayoutStudio extends JFrame {
             }
             if (exists && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + "？", "覆盖", true)) return;
             new LayoutFile(board.scene.doc, board.scene.base).save(target, exists);
+            rememberExport("json", target.getParent());
             message("已导出当前布局副本    " + target);
         } catch (Exception ex) {
             warning("导出 JSON 失败    " + ex.getMessage());
@@ -2924,7 +3222,7 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         java.io.File picked = Dialogs.chooseDirectory(this, single ? "导出当前 JSON 和资源" : "完成导出：选择输出目录（建议空目录）",
-                index.projectRoot().toFile());
+                exportDirectory("jsonFolder", index.projectRoot()).toFile());
         if (picked == null) return;
         Path out = picked.toPath().toAbsolutePath().normalize();
         if (out.startsWith(index.root)) {
@@ -2945,6 +3243,7 @@ public final class LayoutStudio extends JFrame {
                     FinalExport.Plan plan = get();
                     List<String> lines = new ArrayList<>();
                     lines.add("输出目录    " + out);
+                    for (String fix : plan.repairs) lines.add("仅修复导出副本    " + fix);
                     for (String issue : plan.missing) lines.add("缺失或异常    " + issue);
                     for (String path : plan.overwrite) lines.add("将覆盖    " + path);
                     for (Path path : plan.layouts.values()) lines.add("布局    " + path);
@@ -2958,7 +3257,8 @@ public final class LayoutStudio extends JFrame {
                     String summary = String.format(Locale.ROOT, "%d 个布局  /  %d 个资源  /  %.2f MB  /  %d 个问题  /  覆盖 %d 项",
                             plan.layouts.size(), plan.resources.size(), plan.bytes / 1048576.0,
                             plan.missing.size(), plan.overwrite.size());
-                    String action = plan.missing.isEmpty() ? "确认导出" : "仍导出可用文件";
+                    String action = !plan.missing.isEmpty() ? "仍导出可用文件"
+                            : plan.repairs.isEmpty() ? "确认导出" : "导出修复后的副本";
                     int choice = Dialogs.choose(LayoutStudio.this, "导出前检查", summary,
                             AuditReport.page(lines), new String[]{action, "取消"},
                             plan.missing.isEmpty() && plan.overwrite.isEmpty() ? 0 : 1);
@@ -2984,6 +3284,7 @@ public final class LayoutStudio extends JFrame {
                 board.blocked = loading = false;
                 try {
                     FinalExport.Result result = get();
+                    rememberExport("jsonFolder", out);
                     String note = "已完成导出    " + out + "    ·    " + result.layouts
                             + " 个布局 / " + result.resources + " 个资源";
                     if (!result.missing.isEmpty()) {
@@ -2999,12 +3300,84 @@ public final class LayoutStudio extends JFrame {
         }.execute();
     }
 
+    private Path exportDirectory(String type, Path fallback) {
+        if (index == null) return fallback;
+        JsonValue data = EditorSettings.read(EditorSettings.file(index.root, "exports"));
+        for (String key : new String[]{type, "last"}) {
+            String path = data.getString(key, "");
+            try {
+                if (!path.isEmpty() && Files.isDirectory(Paths.get(path))) return Paths.get(path);
+            } catch (java.nio.file.InvalidPathException ignored) { /* 设置来自其他电脑时回退 */ }
+        }
+        return fallback;
+    }
+
+    private void rememberExport(String type, Path directory) {
+        if (index == null || directory == null) return;
+        Path store = EditorSettings.file(index.root, "exports");
+        JsonValue data = EditorSettings.read(store);
+        for (String key : new String[]{type, "last"}) {
+            data.remove(key);
+            data.addChild(key, new JsonValue(directory.toString()));
+        }
+        try { EditorSettings.write(store, data); }
+        catch (IOException ex) { warning("保存导出目录失败    " + ex.getMessage()); }
+    }
+
     private boolean prepareDiskExport(boolean single) {
         if (!ready()) return false;
         if (single ? !board.history.dirty() : tabs.stream().noneMatch(LayoutTab::dirty)) return true;
         int choice = Dialogs.choose(this, "导出前保存", (single ? "当前布局" : "已打开的布局") + "有未保存的修改。导出只读取磁盘文件。",
                 new String[]{"保存并继续", "使用磁盘版本", "取消"}, 0, true);
         return choice == 1 || (choice == 0 && (single ? save(false) : saveAll()));
+    }
+
+    private void exportCocosProject() {
+        if (loading || index == null || !ready()) return;
+        int choice = Dialogs.choose(this, "导出 Cocos 工程", "Cocos Studio 的画布尺寸由工程统一设置。\n"
+                + "全部导出会按场景宽高分组，每组新建一个工程，分别复制所需资源。\n"
+                + "用生成的 .ccs 打开工程即可应用尺寸。已有工程会保留。",
+                new String[]{"当前布局", "全部布局（按尺寸分组）", "取消"}, 0, false);
+        if (choice != 0 && choice != 1) return;
+        boolean single = choice == 0;
+        if (!prepareDiskExport(single)) return;
+        Path root = index.root;
+        if (single && (file.path == null || !file.path.startsWith(root))) {
+            warning("请先将当前布局保存到项目资源目录");
+            return;
+        }
+        List<Path> scenes = single ? Collections.singletonList(root.relativize(file.path)) : new ArrayList<>(index.layouts);
+        if (scenes.isEmpty()) { warning("项目中没有可导出的布局"); return; }
+        java.io.File picked = Dialogs.chooseDirectory(this, "选择新建 Cocos 工程的父目录", exportDirectory("project", index.projectRoot()).toFile());
+        if (picked == null) return;
+        Path out = picked.toPath().toAbsolutePath().normalize();
+        board.blocked = loading = true;
+        message("正在按场景尺寸导出 Cocos 工程…");
+        new SwingWorker<CsdProject.Result, Void>() {
+            @Override protected CsdProject.Result doInBackground() throws IOException {
+                return CsdProject.export(root, scenes, out);
+            }
+
+            @Override protected void done() {
+                board.blocked = loading = false;
+                try {
+                    CsdProject.Result result = get();
+                    if (!result.projects.isEmpty()) rememberExport("project", out);
+                    String summary = "已导出 " + result.scenes + " 个布局，" + result.projects.size() + " 个 Cocos 工程";
+                    Path location = result.projects.size() == 1 ? result.projects.get(0) : out;
+                    message(summary + "    " + location);
+                    if (!result.errors.isEmpty()) {
+                        Dialogs.showContent(LayoutStudio.this, "工程导出问题", summary, AuditReport.page(result.errors), "关闭");
+                    } else if (Dialogs.choose(LayoutStudio.this, "工程导出完成", summary + "\n" + location
+                            + "\n请打开工程内的 .ccs，让 Cocos 读取同目录的 .cfg 场景尺寸。",
+                            new String[]{"打开所在目录", "关闭"}, 0, false) == 0) {
+                        SystemFiles.reveal(location, LayoutStudio.this::warning);
+                    }
+                } catch (Exception ex) {
+                    warning("导出 Cocos 工程失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void exportAllCsd() {
@@ -3020,7 +3393,7 @@ public final class LayoutStudio extends JFrame {
             return;
         }
         Path root = index.root;
-        java.io.File picked = Dialogs.chooseDirectory(this, "全部导出 CSD · 选择输出目录", index.projectRoot().toFile());
+        java.io.File picked = Dialogs.chooseDirectory(this, "全部导出 CSD · 选择输出目录", exportDirectory("csdAll", index.projectRoot()).toFile());
         if (picked == null) return;
         Path out = picked.toPath().toAbsolutePath().normalize();
         int choice = Dialogs.choose(this, "全部导出 CSD", "按资源目录结构导出 " + layouts.size()
@@ -3039,6 +3412,7 @@ public final class LayoutStudio extends JFrame {
                 refreshInfo();
                 try {
                     CsdFormat.ExportResult result = get();
+                    if (result.written + result.skipped > 0) rememberExport("csdAll", out);
                     String summary = "CSD " + result.written + "（跳过 " + result.skipped + "）    资源 "
                             + result.resources + "（跳过 " + result.skippedResources + "）    问题 " + result.errors.size();
                     message(summary + "    " + out);
@@ -3053,27 +3427,44 @@ public final class LayoutStudio extends JFrame {
 
     /** 把当前布局导出为 Cocos Studio 的 .csd（XML）。保留当前 JSON 布局不变。 */
     private void exportCsd() {
-        if (!ready() || file == null || file.path == null) {
+        if (!prepareDiskExport(true)) return;
+        if (file == null || file.path == null) {
             warning("请先打开一个布局再导出 CSD");
             return;
         }
         Path current = file.path;
         String name = current.getFileName().toString().replaceFirst("(?i)[.]json$", ".csd");
-        java.io.File picked = Dialogs.saveFile(this, "导出为 Cocos Studio .csd", current.getParent().toFile(),
-                current.resolveSibling(name).toFile(),
+        Path dir = exportDirectory("csd", current.getParent());
+        java.io.File picked = Dialogs.saveFile(this, "导出为 Cocos Studio .csd", dir.toFile(),
+                dir.resolve(name).toFile(),
                 new javax.swing.filechooser.FileNameExtensionFilter("Cocos Studio .csd", "csd"), "导出");
         if (picked == null) return;
         Path target = picked.toPath().toAbsolutePath().normalize();
         if (!target.toString().toLowerCase(Locale.ROOT).endsWith(".csd"))
             target = target.resolveSibling(target.getFileName() + ".csd");
         boolean exists = Files.exists(target);
-        if (exists && !Dialogs.confirm(this, "文件已存在", "覆盖 " + target + " ？", "覆盖", true)) return;
-        try {
-            CsdFormat.exportFile(current, target, exists);
-            message("已导出 Cocos Studio 布局  " + target);
-        } catch (Exception ex) {
-            error("导出 CSD 失败    " + ex.getMessage());
-        }
+        if (exists && !Dialogs.confirm(this, "覆盖导出", "覆盖 " + target
+                + " ？\n导出到项目外时，将同步更新内容有变化的同名资源和 .csi。", "覆盖并更新", true)) return;
+        Path output = target;
+        Path assets = index == null ? null : index.root;
+        board.blocked = loading = true;
+        message("正在导出 CSD 和单图…");
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws IOException {
+                CsdFormat.exportFile(current, output, exists, assets);
+                return null;
+            }
+            @Override protected void done() {
+                board.blocked = loading = false;
+                try {
+                    get();
+                    rememberExport("csd", output.getParent());
+                    message("已导出 Cocos Studio 布局  " + output);
+                } catch (Exception ex) {
+                    warning("导出 CSD 失败    " + (ex.getCause() == null ? ex : ex.getCause()).getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void captureDraft() {
@@ -3135,7 +3526,7 @@ public final class LayoutStudio extends JFrame {
                         snapshot = draft.read();
                         if (!Files.isDirectory(snapshot.root))
                             throw new java.io.IOException("项目目录不存在，草稿已保留    " + snapshot.root);
-                        return new AssetIndex(snapshot.root);
+                        return new AssetIndex(snapshot.root).prepareTextures();
                     }
                     protected void done() {
                         try { loadPage(null, get(), null, snapshot, null, LoadMode.PROJECT); }
@@ -3255,7 +3646,7 @@ public final class LayoutStudio extends JFrame {
             protected AssetIndex doInBackground() throws Exception {
                 // 刷新时自动把新切图脚本产出的描述 JSON 转成布局，省去再点一次「导入切图」。
                 convertSlices(root);
-                return new AssetIndex(root);
+                return new AssetIndex(root).prepareTextures();
             }
 
             protected void done() {
@@ -3297,7 +3688,10 @@ public final class LayoutStudio extends JFrame {
         if (welcomeShown) welcome.message("正在打开项目  " + path + " …", false);
         new SwingWorker<AssetIndex, Void>() {
             protected AssetIndex doInBackground() throws Exception {
-                return new AssetIndex(path);
+                Path root = path;
+                if (file != null && path.equals(file.getParent()) && LayoutDocument.assetRoot(path) == null)
+                    root = LayoutDocument.read(file).resourceBase();
+                return new AssetIndex(root).prepareTextures();
             }
 
             protected void done() {
@@ -3395,6 +3789,10 @@ public final class LayoutStudio extends JFrame {
                     new String[]{"保存", "放弃修改", "取消"}, 0, true);
             if (answer != 1 && (answer != 0 || !saveTab(tab, false))) return;
         }
+        closeConfirmed(tab);
+    }
+
+    private void closeConfirmed(LayoutTab tab) {
         int at = tabs.indexOf(tab);
         if (tab != activeTab) {
             removeTab(tab);
@@ -3449,7 +3847,7 @@ public final class LayoutStudio extends JFrame {
             @Override protected void done() {
                 try {
                     LayoutDocument doc = get();
-                    Path base = draft != null ? draft.base : doc.file != null ? doc.resourceBase() :
+                    Path base = draft != null ? draft.base : doc.file != null ? doc.resourceBase(next == null ? null : next.root) :
                             next == null ? Paths.get(".").toAbsolutePath() :
                             Files.isDirectory(next.root.resolve("cocos")) ? next.root.resolve("cocos") : next.root;
                     boolean reload = mode == LoadMode.RELOAD;
@@ -3506,7 +3904,7 @@ public final class LayoutStudio extends JFrame {
         LayoutTab selectedTab = null;
         for (Workspace.Entry entry : workspace.entries) {
             boolean selected = entry == workspace.active;
-            Path base = entry.doc.resourceBase();
+            Path base = entry.doc.resourceBase(index.root);
             PreviewScene scene = selected ? board.scene : new PreviewScene(entry.doc, base);
             Board.Page page = entry.page(scene, selected ? board.history : new History());
             board.restorePage(page);
@@ -3996,7 +4394,9 @@ public final class LayoutStudio extends JFrame {
                         return;
                     }
                     List<TextureBatch> selected = dialog.selected();
-                    board.enqueue(() -> applyBatch(selected, target));
+                    AssetIndex.Art resolved = resolveTexture(target);
+                    if (resolved == null) return;
+                    board.enqueue(() -> applyBatch(selected, resolved));
                     queued = true;
                 } catch (Exception e) {
                     Throwable cause = e.getCause() == null ? e : e.getCause();
@@ -4359,7 +4759,9 @@ public final class LayoutStudio extends JFrame {
             AssetIndex.Art art = new AssetIndex.Art(item.target, item.target, null, 0, 0, 0, 0, false);
             Point at = drop == null ? null : new Point(drop.x + i * 18, drop.y + i * 18);
             i++;
-            board.insert(art, at, node -> {
+            AssetIndex.Art resolved = resolveTexture(art);
+            if (resolved == null) continue;
+            board.insert(resolved, at, node -> {
                 updateHistory();
                 rebuild(node);
                 message("已导入并添加 " + node + " 到 " + node.parent
@@ -4414,6 +4816,30 @@ public final class LayoutStudio extends JFrame {
         addImagesToAtlas(target, images, skippedSuffix(result));
     }
 
+    private AssetIndex.Art resolveTexture(AssetIndex.Art art) {
+        if (index == null || art == null || art.region != null || !art.texture()) return art;
+        try {
+            List<AssetIndex.Art> owners = index.packedVersions(art);
+            if (owners.isEmpty()) return art;
+            AssetIndex.Art owner = owners.get(0);
+            if (owners.size() > 1) {
+                JComboBox<String> choice = Style.combo();
+                for (AssetIndex.Art candidate : owners) choice.addItem(AssetIndex.textureTooltip(candidate, index.root));
+                choice.setPreferredSize(new Dimension(530, 32));
+                int answer = Dialogs.choose(this, "单图已被多张合图使用", AssetIndex.relative(index.root, art.file),
+                        Dialogs.column(Dialogs.labeled("选择本次使用的合图", choice),
+                                label("已有重复不会自动删除。清理前请先检查各合图的资源引用。", SMALL, GOLD)),
+                        new String[]{"使用所选合图", "取消"}, 0);
+                if (answer != 0) return null;
+                owner = owners.get(choice.getSelectedIndex());
+            }
+            return index.packedFrame(owner);
+        } catch (IOException | RuntimeException failure) {
+            warning("无法解析合图引用，请检查清单或按 F5 刷新    " + failure.getMessage());
+            return null;
+        }
+    }
+
     // 把资源面板拖入的图片 / Group 插入当前布局；图片一律新增节点，不替换已有节点。
     private void place(AssetIndex.Art art, Point drop) {
         if (loading || file == null) return;
@@ -4433,10 +4859,13 @@ public final class LayoutStudio extends JFrame {
             warning("请在分辨率中返回编辑再添加节点");
             return;
         }
-        board.insert(art, drop, node -> {
+        AssetIndex.Art resolved = resolveTexture(art);
+        if (art != null && resolved == null) return;
+        board.insert(resolved, drop, node -> {
             updateHistory();
             rebuild(node);
-            message("已添加 " + node + " 到 " + node.parent);
+            message("已添加 " + node + " 到 " + node.parent + (resolved == art ? ""
+                    : "    ·    已使用合图 " + AssetIndex.relative(index.root, resolved.file)));
         });
     }
 
@@ -4522,8 +4951,9 @@ public final class LayoutStudio extends JFrame {
      * 下拉选择、双击、拖放三条入口共用的纹理切换：先提交未落盘的属性编辑，
      * 再在 GL 线程复用 Artwork.replaceTexture 的 History 撤销链路，并即时刷新预览。
      */
-    private void switchTexture(Node image, AssetIndex.Art art) {
+    private void switchTexture(Node image, AssetIndex.Art selectedArt) {
         if (loading || file == null || !properties.apply()) return;
+        AssetIndex.Art art = resolveTexture(selectedArt);
         if (image == null || art == null || !art.texture() || board.scene == null
                 || !Artwork.replaceable(board.scene, image)) return;
         if (image != board.selected && paths.containsKey(image)) select(image);

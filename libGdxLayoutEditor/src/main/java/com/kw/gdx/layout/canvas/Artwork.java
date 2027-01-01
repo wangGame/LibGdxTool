@@ -193,6 +193,30 @@ public final class Artwork {
         if (history != null) history.record(node, false, undo, redo);
     }
 
+    /** 仅在 GL 帧重建受影响的 Drawable，不重建节点或改变它的尺寸和选区。 */
+    public static int refreshAtlas(PreviewScene scene, Path manifest, Path plist, Path page, Path restored) {
+        scene.invalidateAtlas(plist);
+        scene.invalidateAtlas(page);
+        int failures = 0;
+        for (Map.Entry<Node, Actor> entry : scene.actors.entrySet()) {
+            if (!(entry.getValue() instanceof Image)) continue;
+            Node node = entry.getKey();
+            JsonValue data = node.data.get("FileData");
+            if (data == null) continue;
+            try {
+                String pack = AssetIndex.normalizePath(data.getString("Plist", ""));
+                Path ref = scene.base.resolve(pack.isEmpty()
+                        ? AssetIndex.normalizePath(data.getString("Path", "")) : pack).normalize();
+                if (!ref.equals(plist) && !ref.equals(manifest) && !ref.equals(page) && !ref.equals(restored)) continue;
+                ((Image)entry.getValue()).setDrawable(drawable(node, scene.imageRegion(node)));
+            } catch (RuntimeException ex) {
+                scene.warnings.add(node.name + "    " + ex.getMessage());
+                failures++;
+            }
+        }
+        return failures;
+    }
+
     /** 按节点九宫格设置把纹理区域包装为 Drawable（与加载器 / 九宫格对话框规则一致）。 */
     private static Drawable drawable(Node node, TextureRegion region) {
         if (node.data.getBoolean("Scale9Enable", false)) {

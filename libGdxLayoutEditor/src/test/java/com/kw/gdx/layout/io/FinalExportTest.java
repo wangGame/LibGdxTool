@@ -102,11 +102,13 @@ public class FinalExportTest {
         Path csd = Files.createTempDirectory("csd-assets");
         CsdFormat.ExportResult batch = CsdFormat.exportAll(root, index.layouts, csd, false);
         assertTrue(batch.errors.toString(), batch.errors.isEmpty());
-        assertTrue(batch.resources == result.resources);
+        assertTrue(batch.resources == 3);
         String xml = new String(Files.readAllBytes(csd.resolve("cocos/page.csd")), StandardCharsets.UTF_8);
         assertTrue(xml.contains("images/bg.png") && !xml.contains("../images"));
-        assertTrue(xml.contains("atlas/ui.plist"));
-        assertTrue(Files.isRegularFile(csd.resolve("atlas/ui.png")));
+        assertTrue(xml.contains("images/icon.png") && !xml.contains("ui.plist"));
+        assertTrue(Files.isRegularFile(csd.resolve("images/icon.png")));
+        assertTrue(Files.readString(csd.resolve("atlas/ui.csi")).contains("Path=\"images/icon.png\""));
+        assertFalse(Files.exists(csd.resolve("atlas/ui.png")));
         assertFalse(Files.exists(csd.resolve("images/unused.png")));
         Files.delete(csd.resolve("images/bg.png"));
         CsdFormat.ExportResult retry = CsdFormat.exportAll(root, index.layouts, csd, false);

@@ -142,7 +142,14 @@ public class AtlasPreviewTest {
             for (Art art : AssetIndex.regions(project.resolve("ui.atlas.json")))
                 if ("images/b".equals(art.region)) regionB = art;
             assertNotNull("重新打包后应包含新子图", regionB);
-            scene.invalidateAtlas(project.resolve("ui.plist"));
+            Image existing = (Image) scene.actors.get(atlasNode);
+            Object drawable = existing.getDrawable();
+            float width = existing.getWidth();
+            assertEquals(0, Artwork.refreshAtlas(scene, project.resolve("ui.atlas.json"),
+                    project.resolve("ui.plist"), project.resolve("ui.png"), null));
+            assertTrue(drawable != existing.getDrawable());
+            assertTrue(first.getTexture() != scene.imageRegion(atlasNode).getTexture());
+            assertEquals(width, existing.getWidth(), 0f);
             History history = new History();
             Artwork.replaceTexture(scene, history, singleNode, regionB);
             stage.draw();
